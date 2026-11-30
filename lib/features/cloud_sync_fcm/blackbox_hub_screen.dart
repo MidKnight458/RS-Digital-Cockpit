@@ -358,8 +358,11 @@ class BlackboxHubScreen extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // 4. Historial completo de sesiones Blackbox Cloud
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'HISTORIAL DE SESIONES (${sessions.length})',
@@ -427,6 +430,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 7,
