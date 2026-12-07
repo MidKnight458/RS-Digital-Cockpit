@@ -15,6 +15,7 @@ import 'features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'features/onboarding/onboarding_provider.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/splash/rs_splash_screen.dart';
+import 'features/telemetry/providers/telemetry_providers.dart';
 import 'firebase_options.dart';
 
 /// Punto de entrada principal de **RS Digital Cockpit** (`com.rs.digital.cockpit`).
@@ -44,11 +45,35 @@ Future<void> main() async {
   );
 }
 
-class RsDigitalCockpitApp extends ConsumerWidget {
+class RsDigitalCockpitApp extends ConsumerStatefulWidget {
   const RsDigitalCockpitApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RsDigitalCockpitApp> createState() =>
+      _RsDigitalCockpitAppState();
+}
+
+class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        ref.read(obdConnectionModeProvider.notifier).onAppResumed();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final splashBoot = ref.watch(splashBootProvider);
     final onboarding = ref.watch(onboardingProvider);

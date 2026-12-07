@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/launcher/car_launcher_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
@@ -12,10 +13,12 @@ import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
 import '../telemetry/providers/telemetry_providers.dart';
+import '../telemetry/services/cabin_audio_alert_service.dart';
 import '../telemetry/services/elm327_service.dart';
 import '../telemetry/widgets/engine_mini_gauges_widget.dart';
 import '../telemetry/widgets/g_force_ball_widget.dart';
 import '../telemetry/widgets/renault_sport_tachometer_widget.dart';
+import '../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../vehicle_garage/screens/vehicle_garage_screen.dart';
 import 'widgets/dtc_diagnostic_sheet.dart';
 import 'widgets/launcher_dock_widget.dart';
@@ -150,8 +153,15 @@ class _CockpitTopHeaderBar extends ConsumerWidget {
     final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
     final themeMode = ref.watch(themeModeProvider);
     final profile = ref.watch(pilotAuthProvider);
+    final audioAlertsEnabled = ref.watch(
+      cabinAudioAlertProvider.select((s) => s.enabled),
+    );
+    final engineConfig = ref.watch(
+      vehicleGarageProvider.select((s) => s.engineConfig),
+    );
     final primary = Theme.of(context).colorScheme.primary;
     final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
+    final isSimCold = frame.isEngineColdFor(engineConfig);
 
     final Color obdBadgeColor;
     final String obdBadgeLabel;
@@ -276,13 +286,13 @@ class _CockpitTopHeaderBar extends ConsumerWidget {
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: (frame.isEngineCold
+                        color: (isSimCold
                                 ? RenaultSportPalette.coldEngineAmber
                                 : RenaultSportPalette.oemShiftGreen)
                             .withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: frame.isEngineCold
+                          color: isSimCold
                               ? RenaultSportPalette.coldEngineAmber
                               : RenaultSportPalette.oemShiftGreen,
                         ),
@@ -291,7 +301,7 @@ class _CockpitTopHeaderBar extends ConsumerWidget {
                         '${frame.coolantTempC.toStringAsFixed(0)}°C',
                         style: AppTheme.telemetryNumericStyle(
                           fontSize: 11,
-                          color: frame.isEngineCold
+                          color: isSimCold
                               ? RenaultSportPalette.coldEngineAmber
                               : RenaultSportPalette.oemShiftGreen,
                         ),
@@ -300,7 +310,45 @@ class _CockpitTopHeaderBar extends ConsumerWidget {
                   ),
                 ],
 
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
+
+                // Cajón de Apps Favoritas / Car Launcher
+                IconButton(
+                  tooltip: 'Apps favoritas / Car Launcher',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor:
+                          Theme.of(context).scaffoldBackgroundColor,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(20),
+                        ),
+                      ),
+                      builder: (_) => const _CabinAppsDrawerSheet(),
+                    );
+                  },
+                  icon: Icon(Icons.apps_rounded, size: 20, color: primary),
+                ),
+
+                // Silenciar / Activar Alertas Audibles en Cabina
+                IconButton(
+                  tooltip: audioAlertsEnabled
+                      ? 'Silenciar alertas sonoras'
+                      : 'Activar alertas sonoras',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      ref.read(cabinAudioAlertProvider.notifier).toggleMute(),
+                  icon: Icon(
+                    audioAlertsEnabled
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                    size: 20,
+                    color: audioAlertsEnabled ? primary : Colors.grey,
+                  ),
+                ),
 
                 // Selector de Tema: Auto (Android) / Oscuro / Claro
                 PopupMenuButton<ThemeMode>(
@@ -699,6 +747,287 @@ class _PageDot extends StatelessWidget {
       decoration: BoxDecoration(
         color: active ? primary : Colors.white24,
         borderRadius: BorderRadius.circular(4),
+      ),
+    );
+  }
+}
+
+class _CabinAppsDrawerSheet extends ConsumerStatefulWidget {
+  const _CabinAppsDrawerSheet();
+
+  @override
+  ConsumerState<_CabinAppsDrawerSheet> createState() =>
+      _CabinAppsDrawerSheetState();
+}
+
+class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(cabinLauncherProvider.notifier).loadInstalledApps(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildAppIcon(InstalledCabinApp app, Color fallbackColor) {
+    if (app.iconBytes != null && app.iconBytes!.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.memory(
+          app.iconBytes!,
+          width: 38,
+          height: 38,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: (app.fallbackColor ?? fallbackColor).withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        app.fallbackIcon ?? Icons.apps_rounded,
+        color: app.fallbackColor ?? fallbackColor,
+        size: 22,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final launcherState = ref.watch(cabinLauncherProvider);
+    final launcherNotifier = ref.read(cabinLauncherProvider.notifier);
+    final launcherService = ref.read(carLauncherServiceProvider);
+    final primary = Theme.of(context).colorScheme.primary;
+    final favorites = launcherState.favoriteApps;
+    final filteredInstalled = launcherState.installedApps.where((app) {
+      if (_query.isEmpty) return true;
+      return app.label.toLowerCase().contains(_query) ||
+          app.packageName.toLowerCase().contains(_query);
+    }).toList();
+
+    return SafeArea(
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        minChildSize: 0.5,
+        maxChildSize: 0.92,
+        builder: (context, scrollController) {
+          final isWide = MediaQuery.sizeOf(context).width >= 600;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'CAR LAUNCHER • APPS FAVORITAS',
+                      style: AppTheme.renaultSportHeaderStyle(
+                        fontSize: 16,
+                        color: primary,
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          launcherService.openAndroid17DefaultLauncherSelector,
+                      icon: const Icon(Icons.home_rounded, size: 16),
+                      label: const Text('CONFIGURAR LAUNCHER'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (favorites.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: favorites.map((app) {
+                      return Container(
+                        width: isWide ? 168 : 148,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).cardTheme.color,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: primary.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            launcherService.launchPackage(
+                              app.packageName,
+                              fallbackWebUrl: app.fallbackWebUrl,
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                _buildAppIcon(app, primary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    app.label,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (isWide)
+                                  IconButton(
+                                    tooltip: 'Abrir en pantalla dividida',
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 26,
+                                      minHeight: 26,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      launcherService.launchPackage(
+                                        app.packageName,
+                                        fallbackWebUrl: app.fallbackWebUrl,
+                                        splitScreen: true,
+                                      );
+                                    },
+                                    icon: Icon(
+                                      Icons.splitscreen_rounded,
+                                      size: 16,
+                                      color: primary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const Divider(height: 22),
+                ],
+                TextField(
+                  controller: _searchController,
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar aplicación instalada en Android...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.clear_rounded),
+                          )
+                        : IconButton(
+                            tooltip: 'Actualizar lista',
+                            onPressed: () => launcherNotifier.loadInstalledApps(
+                              forceRefresh: true,
+                            ),
+                            icon: const Icon(Icons.refresh_rounded),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: launcherState.isLoadingApps
+                      ? const Center(child: CircularProgressIndicator())
+                      : filteredInstalled.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'No se encontraron aplicaciones instaladas.',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: scrollController,
+                              itemCount: filteredInstalled.length,
+                              itemBuilder: (context, index) {
+                                final app = filteredInstalled[index];
+                                final isFav = launcherState.favoritePackages
+                                    .contains(app.packageName);
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: _buildAppIcon(app, primary),
+                                  title: Text(
+                                    app.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    app.packageName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  trailing: IconButton(
+                                    tooltip: isFav
+                                        ? 'Quitar de favoritas'
+                                        : 'Agregar a favoritas',
+                                    onPressed: () => launcherNotifier
+                                        .toggleFavorite(app.packageName),
+                                    icon: Icon(
+                                      isFav
+                                          ? Icons.star_rounded
+                                          : Icons.star_border_rounded,
+                                      color: isFav
+                                          ? RenaultSportPalette
+                                              .siriusLiquidYellow
+                                          : null,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(context).pop();
+                                    launcherService
+                                        .launchPackage(app.packageName);
+                                  },
+                                );
+                              },
+                            ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

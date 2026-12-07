@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
+import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../models/vehicle_garage_models.dart';
 import '../providers/vehicle_garage_providers.dart';
 
@@ -80,6 +83,11 @@ class VehicleGarageScreen extends ConsumerWidget {
     );
     final config = garageState.engineConfig;
     final fuelSummary = garageState.fuelSummary;
+    final audioAlerts = ref.watch(cabinAudioAlertProvider);
+    final audioAlertsNotifier = ref.read(cabinAudioAlertProvider.notifier);
+    final obdAdapter = ref.watch(obdConnectionModeProvider);
+    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
+    final launcherService = ref.read(carLauncherServiceProvider);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -302,6 +310,194 @@ class VehicleGarageScreen extends ConsumerWidget {
                             redlineRpm: (v / 50).round() * 50.0,
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // 3. Alertas Audibles en Cabina y Automatización del Car Launcher
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'ALERTAS AUDIBLES Y AUTOMATIZACIÓN',
+                            style: AppTheme.renaultSportHeaderStyle(
+                              fontSize: 15,
+                              color: primary,
+                            ),
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: audioAlertsNotifier.testShiftBeep,
+                                icon: const Icon(
+                                  Icons.graphic_eq_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('PROBAR SHIFT'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: audioAlertsNotifier.testVoiceAlert,
+                                icon: const Icon(
+                                  Icons.record_voice_over_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('PROBAR VOZ'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Alertas audibles en cabina'),
+                        subtitle: const Text(
+                          'Tonos sintetizados sin pausar tu música y avisos de voz en español.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: audioAlerts.enabled,
+                        onChanged: (v) => audioAlertsNotifier.updateSettings(
+                          audioAlerts.copyWith(enabled: v),
+                        ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Shift-Light sonoro progresivo'),
+                        subtitle: const Text(
+                          'Tono al entrar en zona de cambio, frío o corte de inyección.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: audioAlerts.shiftBeepEnabled,
+                        onChanged: audioAlerts.enabled
+                            ? (v) => audioAlertsNotifier.updateSettings(
+                                  audioAlerts.copyWith(shiftBeepEnabled: v),
+                                )
+                            : null,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Aviso de voz por sobrecalentamiento'),
+                        value: audioAlerts.overheatVoiceEnabled,
+                        onChanged: audioAlerts.enabled
+                            ? (v) => audioAlertsNotifier.updateSettings(
+                                  audioAlerts.copyWith(overheatVoiceEnabled: v),
+                                )
+                            : null,
+                      ),
+                      if (audioAlerts.overheatVoiceEnabled)
+                        _ThresholdSliderRow(
+                          label: 'Umbral de alerta térmica',
+                          valueLabel:
+                              '${audioAlerts.overheatThresholdC.round()} °C',
+                          value: audioAlerts.overheatThresholdC,
+                          min: 95,
+                          max: 112,
+                          divisions: 17,
+                          accentColor: RenaultSportPalette.revLimiterRed,
+                          onChanged: (v) => audioAlertsNotifier.updateSettings(
+                            audioAlerts.copyWith(
+                              overheatThresholdC: v.roundToDouble(),
+                            ),
+                          ),
+                        ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Aviso de voz por voltaje bajo'),
+                        value: audioAlerts.lowVoltageVoiceEnabled,
+                        onChanged: audioAlerts.enabled
+                            ? (v) => audioAlertsNotifier.updateSettings(
+                                  audioAlerts.copyWith(
+                                    lowVoltageVoiceEnabled: v,
+                                  ),
+                                )
+                            : null,
+                      ),
+                      if (audioAlerts.lowVoltageVoiceEnabled)
+                        _ThresholdSliderRow(
+                          label: 'Umbral de voltaje bajo',
+                          valueLabel:
+                              '${audioAlerts.lowVoltageThresholdV.toStringAsFixed(1)} V',
+                          value: audioAlerts.lowVoltageThresholdV,
+                          min: 11.0,
+                          max: 12.6,
+                          divisions: 16,
+                          accentColor: RenaultSportPalette.coldEngineAmber,
+                          onChanged: (v) => audioAlertsNotifier.updateSettings(
+                            audioAlerts.copyWith(
+                              lowVoltageThresholdV:
+                                  double.parse(v.toStringAsFixed(1)),
+                            ),
+                          ),
+                        ),
+                      _ThresholdSliderRow(
+                        label: 'Volumen de tonos de cabina',
+                        valueLabel: '${(audioAlerts.beepVolume * 100).round()}%',
+                        value: audioAlerts.beepVolume,
+                        min: 0.2,
+                        max: 1.0,
+                        divisions: 16,
+                        accentColor: primary,
+                        onChanged: (v) => audioAlertsNotifier.updateSettings(
+                          audioAlerts.copyWith(beepVolume: v),
+                        ),
+                      ),
+                      const Divider(height: 20),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Auto-conectar ELM327 al abrir o reanudar',
+                        ),
+                        subtitle: const Text(
+                          'Enlaza automáticamente con tu adaptador Bluetooth al iniciar o volver a la app.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: obdAdapter.autoConnectEnabled,
+                        onChanged: obdNotifier.setAutoConnectEnabled,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Auto-guardar sesión en Blackbox al apagar el motor',
+                        ),
+                        subtitle: const Text(
+                          'Respalda automáticamente tus picos cuando la ECU corta contacto.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: obdAdapter.autoSaveOnEngineOff,
+                        onChanged: obdNotifier.setAutoSaveOnEngineOff,
+                      ),
+                      if (obdAdapter.lastAutoSaveSummary != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          obdAdapter.lastAutoSaveSummary!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: RenaultSportPalette.oemShiftGreen,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed:
+                            launcherService.openAndroid17DefaultLauncherSelector,
+                        icon: const Icon(Icons.home_rounded, size: 18),
+                        label: const Text('ESTABLECER COMO CAR LAUNCHER ANDROID'),
                       ),
                     ],
                   ),

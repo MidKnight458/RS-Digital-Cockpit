@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models/vehicle_garage_models.dart';
 
@@ -188,6 +189,104 @@ void main() {
       expect(restoredFuel.id, equals('fl1'));
       expect(restoredFuel.liters, equals(38.5));
       expect(restoredFuel.fullTank, isTrue);
+    });
+  });
+
+  group('4. Alertas audibles en cabina (Shift-Light, sobrecalentamiento y voltaje bajo)', () {
+    test('Dispara tono Shift-Light verde, corte doble, y respeta cooldowns', () {
+      final evaluator = CabinAudioAlertEvaluator();
+      const settings = CabinAudioAlertSettings();
+      final t0 = DateTime(2026, 12, 7, 12, 0, 0);
+
+      final shiftFrame = ObdTelemetryFrame.initial().copyWith(
+        coolantTempC: 88.0,
+        batteryVolts: 14.1,
+        rpm: 6850.0,
+      );
+
+      final firstAction = evaluator.evaluate(
+        frame: shiftFrame,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0,
+      );
+      expect(firstAction.tone?.frequencyHz, equals(1480));
+      expect(firstAction.tone?.repeatCount, equals(1));
+      expect(firstAction.voice, isNull);
+
+      final throttledAction = evaluator.evaluate(
+        frame: shiftFrame,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(milliseconds: 200)),
+      );
+      expect(throttledAction.isEmpty, isTrue);
+
+      final limiterAction = evaluator.evaluate(
+        frame: shiftFrame.copyWith(rpm: 7300.0),
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(milliseconds: 250)),
+      );
+      expect(limiterAction.tone?.frequencyHz, equals(2150));
+      expect(limiterAction.tone?.repeatCount, equals(2));
+    });
+
+    test('Dispara voz urgente por sobrecalentamiento o voltaje bajo e ignora 0V desconectado', () {
+      final evaluator = CabinAudioAlertEvaluator();
+      const settings = CabinAudioAlertSettings();
+      final t0 = DateTime(2026, 12, 7, 12, 5, 0);
+
+      final disconnectedVolts = ObdTelemetryFrame.initial().copyWith(
+        coolantTempC: 85.0,
+        batteryVolts: 0.0,
+        rpm: 900.0,
+      );
+      expect(
+        evaluator
+            .evaluate(
+              frame: disconnectedVolts,
+              engineConfig: VehicleEngineConfig.oemF4r736,
+              settings: settings,
+              now: t0,
+            )
+            .isEmpty,
+        isTrue,
+      );
+
+      final lowVolts = disconnectedVolts.copyWith(batteryVolts: 11.4);
+      final lowVoltAction = evaluator.evaluate(
+        frame: lowVolts,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(seconds: 1)),
+      );
+      expect(lowVoltAction.tone?.frequencyHz, equals(760));
+      expect(lowVoltAction.voice?.message, contains('11.4 voltios'));
+      expect(lowVoltAction.voice?.urgent, isFalse);
+
+      final overheat = lowVolts.copyWith(coolantTempC: 105.0, batteryVolts: 13.8);
+      final overheatAction = evaluator.evaluate(
+        frame: overheat,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      expect(overheatAction.tone?.frequencyHz, equals(1050));
+      expect(overheatAction.voice?.message, contains('105 grados'));
+      expect(overheatAction.voice?.urgent, isTrue);
+
+      final overheatCooldown = evaluator.evaluate(
+        frame: overheat,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(seconds: 10)),
+      );
+      expect(overheatCooldown.isEmpty, isTrue);
+
+      final restoredSettings =
+          CabinAudioAlertSettings.fromJson(settings.toJson());
+      expect(restoredSettings, equals(settings));
     });
   });
 }

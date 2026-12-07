@@ -14,8 +14,12 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.location.Geocoder
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -26,6 +30,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
@@ -40,7 +45,9 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Servicio puente del sistema Android para permitir que `MediaSessionManager`
@@ -74,7 +81,15 @@ class MainActivity : FlutterFragmentActivity() {
     private val connectExecutor = Executors.newCachedThreadPool()
     private val disconnectExecutor = Executors.newSingleThreadExecutor()
     private val geocodeExecutor = Executors.newSingleThreadExecutor()
+    private val toneExecutor = Executors.newSingleThreadExecutor()
+    private val appListExecutor = Executors.newSingleThreadExecutor()
     private val ioLock = Any()
+
+    private var cabinTts: TextToSpeech? = null
+    @Volatile
+    private var cabinTtsReady: Boolean = false
+    @Volatile
+    private var pendingTtsMessage: String? = null
 
     // Caché inteligente de carátula: se invalida si cambia la canción O si el bitmap era null
     private var cachedArtworkKey: String = ""
@@ -127,6 +142,13 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         connectGeneration.incrementAndGet()
         abortActiveSockets()
+        try {
+            cabinTts?.stop()
+            cabinTts?.shutdown()
+        } catch (_: Exception) {
+        }
+        cabinTts = null
+        cabinTtsReady = false
         try {
             unregisterReceiver(mediaBroadcastReceiver)
         } catch (_: Exception) {
@@ -252,6 +274,31 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                         result.success(true)
+                    }
+                    "playCabinTone" -> {
+                        val freqHz = call.argument<Int>("frequencyHz") ?: 1480
+                        val durationMs = call.argument<Int>("durationMs") ?: 85
+                        val volume = call.argument<Double>("volume") ?: 0.75
+                        val repeatCount = call.argument<Int>("repeatCount") ?: 1
+                        val gapMs = call.argument<Int>("gapMs") ?: 60
+                        toneExecutor.execute {
+                            playSynthesizedTone(freqHz, durationMs, volume, repeatCount, gapMs)
+                        }
+                        result.success(true)
+                    }
+                    "speakCabinAlert" -> {
+                        val message = call.argument<String>("message") ?: ""
+                        val urgent = call.argument<Boolean>("urgent") ?: false
+                        if (message.isNotBlank()) {
+                            speakCabinMessage(message, urgent)
+                        }
+                        result.success(true)
+                    }
+                    "getInstalledLaunchableApps" -> {
+                        appListExecutor.execute {
+                            val apps = queryInstalledLaunchableApps()
+                            runOnUiThread { result.success(apps) }
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -742,6 +789,178 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         return true
+    }
+
+    private fun playSynthesizedTone(
+        frequencyHz: Int,
+        durationMs: Int,
+        volume: Double,
+        repeatCount: Int,
+        gapMs: Int
+    ) {
+        val sampleRate = 22050
+        val safeFreq = frequencyHz.coerceIn(220, 4000)
+        val safeDurationMs = durationMs.coerceIn(25, 500)
+        val safeRepeats = repeatCount.coerceIn(1, 3)
+        val safeGapMs = gapMs.coerceIn(20, 300)
+        val safeVol = volume.coerceIn(0.05, 1.0)
+
+        val pulseSamples = (sampleRate * safeDurationMs) / 1000
+        val gapSamples = (sampleRate * safeGapMs) / 1000
+        val fadeSamples = ((sampleRate * 5) / 1000).coerceAtLeast(1)
+        val totalSamples = (pulseSamples * safeRepeats) + (gapSamples * (safeRepeats - 1))
+        if (totalSamples <= 0) return
+
+        val pcm = ShortArray(totalSamples)
+        var offset = 0
+        for (rep in 0 until safeRepeats) {
+            for (i in 0 until pulseSamples) {
+                var env = 1.0
+                if (i < fadeSamples) {
+                    env = i.toDouble() / fadeSamples.toDouble()
+                } else if (i > pulseSamples - fadeSamples) {
+                    env = (pulseSamples - i).toDouble() / fadeSamples.toDouble()
+                }
+                val sample = sin(2.0 * PI * safeFreq * i / sampleRate) * env * safeVol
+                pcm[offset + i] = (sample * Short.MAX_VALUE).roundToInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            offset += pulseSamples
+            if (rep < safeRepeats - 1) {
+                offset += gapSamples
+            }
+        }
+
+        var track: AudioTrack? = null
+        try {
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build()
+
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val totalMs = (safeDurationMs * safeRepeats) + (safeGapMs * (safeRepeats - 1)) + 30L
+            Thread.sleep(totalMs)
+        } catch (_: Exception) {
+        } finally {
+            try {
+                track?.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                track?.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun speakCabinMessage(message: String, urgent: Boolean) {
+        runOnUiThread {
+            if (cabinTts == null) {
+                pendingTtsMessage = message
+                cabinTts = TextToSpeech(this) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val tts = cabinTts ?: return@TextToSpeech
+                        val esMx = Locale.Builder().setLanguage("es").setRegion("MX").build()
+                        val res = tts.setLanguage(esMx)
+                        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            tts.language = Locale.getDefault()
+                        }
+                        tts.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        cabinTtsReady = true
+                        val queued = pendingTtsMessage
+                        pendingTtsMessage = null
+                        if (!queued.isNullOrBlank()) {
+                            tts.speak(
+                                queued,
+                                TextToSpeech.QUEUE_FLUSH,
+                                null,
+                                "rs_alert_${System.currentTimeMillis()}"
+                            )
+                        }
+                    }
+                }
+            } else if (cabinTtsReady) {
+                val queueMode = if (urgent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                cabinTts?.speak(
+                    message,
+                    queueMode,
+                    null,
+                    "rs_alert_${System.currentTimeMillis()}"
+                )
+            } else {
+                pendingTtsMessage = message
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryInstalledLaunchableApps(): List<Map<String, Any?>> {
+        return try {
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.queryIntentActivities(
+                    mainIntent,
+                    PackageManager.ResolveInfoFlags.of(0)
+                )
+            } else {
+                packageManager.queryIntentActivities(mainIntent, 0)
+            }
+
+            val seen = HashSet<String>()
+            val apps = ArrayList<Map<String, Any?>>()
+            for (info in resolved) {
+                val pkg = info.activityInfo?.packageName ?: continue
+                if (pkg == packageName || !seen.add(pkg)) continue
+                val label = info.loadLabel(packageManager)?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: pkg
+                val iconBytes = try {
+                    val drawable = info.loadIcon(packageManager)
+                    val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    drawable.setBounds(0, 0, canvas.width, canvas.height)
+                    drawable.draw(canvas)
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.PNG, 90, baos)
+                    bmp.recycle()
+                    baos.toByteArray()
+                } catch (_: Exception) {
+                    null
+                }
+                apps.add(
+                    mapOf(
+                        "packageName" to pkg,
+                        "label" to label,
+                        "iconBytes" to iconBytes
+                    )
+                )
+            }
+            apps.sortBy { (it["label"] as? String)?.lowercase(Locale.getDefault()) ?: "" }
+            apps
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun launchAppOrFallback(

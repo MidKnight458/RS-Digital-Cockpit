@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../models/obd_telemetry_frame.dart';
+import '../services/cabin_audio_alert_service.dart';
 import '../services/elm327_service.dart';
 
 enum ObdConnectionMode {
@@ -43,6 +45,9 @@ class ObdAdapterState {
   final bool isConnected;
   final int reconnectAttempt;
   final String statusText;
+  final bool autoConnectEnabled;
+  final bool autoSaveOnEngineOff;
+  final String? lastAutoSaveSummary;
 
   const ObdAdapterState({
     this.ecuEnabled = true,
@@ -56,6 +61,9 @@ class ObdAdapterState {
     this.isConnected = false,
     this.reconnectAttempt = 0,
     this.statusText = 'Selecciona tu adaptador OBD2 en ECU',
+    this.autoConnectEnabled = true,
+    this.autoSaveOnEngineOff = true,
+    this.lastAutoSaveSummary,
   });
 
   ObdAdapterState copyWith({
@@ -70,6 +78,9 @@ class ObdAdapterState {
     bool? isConnected,
     int? reconnectAttempt,
     String? statusText,
+    bool? autoConnectEnabled,
+    bool? autoSaveOnEngineOff,
+    String? lastAutoSaveSummary,
   }) {
     return ObdAdapterState(
       ecuEnabled: ecuEnabled ?? this.ecuEnabled,
@@ -83,6 +94,9 @@ class ObdAdapterState {
       isConnected: isConnected ?? this.isConnected,
       reconnectAttempt: reconnectAttempt ?? this.reconnectAttempt,
       statusText: statusText ?? this.statusText,
+      autoConnectEnabled: autoConnectEnabled ?? this.autoConnectEnabled,
+      autoSaveOnEngineOff: autoSaveOnEngineOff ?? this.autoSaveOnEngineOff,
+      lastAutoSaveSummary: lastAutoSaveSummary ?? this.lastAutoSaveSummary,
     );
   }
 }
@@ -129,12 +143,16 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   static const String _savedMacKey = 'rs_obd_saved_mac';
   static const String _savedNameKey = 'rs_obd_saved_name';
   static const String _savedEcuEnabledKey = 'rs_ecu_bt_enabled';
+  static const String _savedAutoConnectKey = 'rs_obd_auto_connect';
+  static const String _savedAutoSaveKey = 'rs_blackbox_auto_save';
 
   late final RealElm327BluetoothDataSource _realDataSource;
   late final Clio172TrackSimulatorDataSource _simulatorDataSource;
   StreamSubscription<ObdLinkStatus>? _realLinkSub;
   Timer? _autoReconnectTimer;
   int _connectAttemptId = 0;
+  ObdLinkStatus _previousRealLinkStatus = ObdLinkStatus.disconnected;
+  bool _sessionAutoSavedForCurrentRun = false;
 
   @override
   ObdAdapterState build() {
@@ -178,6 +196,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   }
 
   void _onRealLinkStatus(ObdLinkStatus linkStatus) {
+    final previousStatus = _previousRealLinkStatus;
+    _previousRealLinkStatus = linkStatus;
+
     if (!state.ecuEnabled ||
         state.mode != ObdConnectionMode.realElm327Bluetooth) {
       return;
@@ -187,6 +208,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     switch (linkStatus) {
       case ObdLinkStatus.connectedEcuReady:
         _cancelAutoReconnect();
+        _sessionAutoSavedForCurrentRun = false;
         state = state.copyWith(
           linkStatus: linkStatus,
           isConnecting: false,
@@ -204,6 +226,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           statusText:
               '$devName enlazado • Esperando contacto del vehículo (ECU)...',
         );
+        if (previousStatus == ObdLinkStatus.connectedEcuReady &&
+            state.autoSaveOnEngineOff &&
+            !_sessionAutoSavedForCurrentRun) {
+          unawaited(_tryAutoSaveSessionToBlackbox());
+        }
       case ObdLinkStatus.reconnecting:
         state = state.copyWith(
           linkStatus: ObdLinkStatus.reconnecting,
@@ -212,11 +239,33 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           statusText:
               'OBD2 desconectado o sin respuesta. Reintentando conexión automática...',
         );
+        if (previousStatus == ObdLinkStatus.connectedEcuReady &&
+            state.autoSaveOnEngineOff &&
+            !_sessionAutoSavedForCurrentRun) {
+          unawaited(_tryAutoSaveSessionToBlackbox());
+        }
         _scheduleAutoReconnect();
       case ObdLinkStatus.connecting:
       case ObdLinkStatus.disconnected:
         break;
     }
+  }
+
+  Future<void> _tryAutoSaveSessionToBlackbox() async {
+    final stats = ref.read(telemetrySessionStatsProvider);
+    if (stats.totalSamples < 15 || stats.peakRpm < 500) return;
+    _sessionAutoSavedForCurrentRun = true;
+    try {
+      await ref.read(blackboxRealtimeProvider.notifier).syncCurrentSessionToCloud();
+      final summary =
+          'Sesión guardada automáticamente (${stats.peakRpm.round()} RPM máx, ${stats.maxSpeedKmh} km/h)';
+      state = state.copyWith(lastAutoSaveSummary: summary);
+      await ref.read(fcmTopicsProvider.notifier).triggerSystemNotification(
+            title: 'BLACKBOX GUARDADO',
+            body: summary,
+            topic: 'clio_rs_maintenance',
+          );
+    } catch (_) {}
   }
 
   void _cancelAutoReconnect() {
@@ -270,11 +319,15 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final ecuEnabled = prefs.getBool(_savedEcuEnabledKey) ?? true;
+      final autoConnect = prefs.getBool(_savedAutoConnectKey) ?? true;
+      final autoSave = prefs.getBool(_savedAutoSaveKey) ?? true;
       final savedMac = prefs.getString(_savedMacKey);
       final savedName = prefs.getString(_savedNameKey);
 
       state = state.copyWith(
         ecuEnabled: ecuEnabled,
+        autoConnectEnabled: autoConnect,
+        autoSaveOnEngineOff: autoSave,
         selectedMacAddress: savedMac,
         selectedDeviceName:
             savedName ?? (savedMac != null ? 'ELM327 OBD-II' : null),
@@ -286,13 +339,55 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       if (!ecuEnabled) return;
 
       await scanPairedBluetoothDevices();
-      if (savedMac != null && state.ecuEnabled && _connectAttemptId == 0) {
+      if (!state.ecuEnabled || !autoConnect || _connectAttemptId != 0) return;
+
+      if (savedMac != null) {
         await connectToBluetoothAdapter(
           macAddress: savedMac,
           deviceName: savedName ?? 'ELM327 OBD-II',
         );
+      } else {
+        final firstObd = state.pairedDevices
+            .where((d) => d.looksLikeObdAdapter)
+            .firstOrNull;
+        if (firstObd != null) {
+          await connectToBluetoothAdapter(
+            macAddress: firstObd.macAddress,
+            deviceName: firstObd.name,
+          );
+        }
       }
     } catch (_) {}
+  }
+
+  Future<void> setAutoConnectEnabled(bool enabled) async {
+    state = state.copyWith(autoConnectEnabled: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedAutoConnectKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setAutoSaveOnEngineOff(bool enabled) async {
+    state = state.copyWith(autoSaveOnEngineOff: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedAutoSaveKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> onAppResumed() async {
+    if (!state.ecuEnabled ||
+        !state.autoConnectEnabled ||
+        state.mode != ObdConnectionMode.realElm327Bluetooth ||
+        state.isConnecting ||
+        state.isConnected) {
+      return;
+    }
+    if (state.linkStatus == ObdLinkStatus.disconnected &&
+        state.selectedMacAddress != null) {
+      await reconnectNow();
+    }
   }
 
   /// Switch Maestro ON / OFF de la ECU Bluetooth (para usar solo multimedia sin interferencias)
@@ -555,10 +650,14 @@ final obdTelemetryStreamProvider =
   );
 
   await for (final frame in dataSource.telemetryStream) {
-    ref.read(telemetrySessionStatsProvider.notifier).recordFrame(frame);
-    yield frame.copyWith(
+    final enrichedFrame = frame.copyWith(
       isSimulator: mode == ObdConnectionMode.trackSimulator,
     );
+    ref.read(telemetrySessionStatsProvider.notifier).recordFrame(enrichedFrame);
+    ref.read(cabinAudioAlertProvider.notifier).evaluateTelemetryFrame(
+          enrichedFrame,
+        );
+    yield enrichedFrame;
   }
 });
 
