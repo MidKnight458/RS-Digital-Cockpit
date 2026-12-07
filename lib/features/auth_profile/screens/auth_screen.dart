@@ -1,21 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../models/pilot_profile.dart';
 import '../providers/auth_profile_providers.dart';
 import 'password_recovery_screen.dart';
 
 /// Pantalla de Inicio de Sesión de RS Digital Cockpit (Email, Google, GitHub).
 class AuthScreen extends ConsumerWidget {
-  const AuthScreen({super.key});
+  final bool launchedFromAccount;
+
+  const AuthScreen({
+    super.key,
+    this.launchedFromAccount = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (launchedFromAccount) {
+      ref.listen<PilotProfile?>(pilotAuthProvider, (previous, next) {
+        if (next != null && context.mounted) {
+          Navigator.of(context).maybePop();
+        }
+      });
+    }
+
     final formState = ref.watch(authUiFormProvider);
     final formNotifier = ref.read(authUiFormProvider.notifier);
     final authNotifier = ref.read(pilotAuthProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
+      appBar: launchedFromAccount
+          ? AppBar(
+              title: const Text('CUENTA Y NUBE FIREBASE'),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -187,6 +206,13 @@ class AuthScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
+                      if (launchedFromAccount) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          child: const Text('Seguir en modo local sin cuenta'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -3,7 +3,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../digital_garage_payments/providers/payment_garage_providers.dart';
 
 /// Handler de Segundo Plano de Nivel Superior para FCM Background.
 @pragma('vm:entry-point')
@@ -209,23 +208,29 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
   }
 
   /// Marca un servicio como realizado hoy en el kilometraje actual (reinicia su contador)
-  Future<void> markServiceCompleted(String serviceType) async {
-    final currentKm = state.vehicleOdometerKm;
+  Future<void> markServiceCompleted(String serviceType) =>
+      markServiceCompletedAtKm(serviceType, state.vehicleOdometerKm);
+
+  /// Marca un servicio como realizado en un kilometraje específico (usado también desde Garage)
+  Future<void> markServiceCompletedAtKm(
+    String serviceType,
+    double serviceKm,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     switch (serviceType) {
       case 'oil':
-        state = state.copyWith(lastOilServiceKm: currentKm);
-        await prefs.setDouble(_prefLastOilKey, currentKm);
+        state = state.copyWith(lastOilServiceKm: serviceKm);
+        await prefs.setDouble(_prefLastOilKey, serviceKm);
         await prefs.remove('${_prefNotifiedPrefix}oil');
         _notifiedAlertsThisSession.remove('oil');
       case 'plugs':
-        state = state.copyWith(lastSparkPlugsKm: currentKm);
-        await prefs.setDouble(_prefLastPlugsKey, currentKm);
+        state = state.copyWith(lastSparkPlugsKm: serviceKm);
+        await prefs.setDouble(_prefLastPlugsKey, serviceKm);
         await prefs.remove('${_prefNotifiedPrefix}plugs');
         _notifiedAlertsThisSession.remove('plugs');
       case 'belt':
-        state = state.copyWith(lastTimingBeltKm: currentKm);
-        await prefs.setDouble(_prefLastBeltKey, currentKm);
+        state = state.copyWith(lastTimingBeltKm: serviceKm);
+        await prefs.setDouble(_prefLastBeltKey, serviceKm);
         await prefs.remove('${_prefNotifiedPrefix}belt');
         _notifiedAlertsThisSession.remove('belt');
     }
@@ -234,8 +239,7 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
   /// Evalúa automáticamente si el kilometraje actual alcanzó algún umbral de servicio
   /// (vencido <= 0 km o próximo <= 500 km) y dispara la notificación nativa del sistema Android.
   Future<void> _evaluateAutomaticMileageAlerts() async {
-    final activePlan = ref.read(digitalGaragePaymentProvider).activeSubscription;
-    if (!state.maintenanceSubscribed || !activePlan.unlocksMileageAlerts) return;
+    if (!state.maintenanceSubscribed) return;
 
     final checks = <({String id, String name, double remaining})>[
       (

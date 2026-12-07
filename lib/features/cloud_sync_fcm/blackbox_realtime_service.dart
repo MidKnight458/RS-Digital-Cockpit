@@ -211,9 +211,20 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
     if (uid != null && uid.isNotEmpty) {
       final activeUid = uid;
       Future.microtask(() => _initializeAndSyncForUser(activeUid, gen));
+    } else {
+      Future.microtask(() => _loadLocalOnlyForGuest(gen));
     }
 
     return const <BlackboxCloudRecord>[];
+  }
+
+  Future<void> _loadLocalOnlyForGuest(int gen) async {
+    final localMap = await _loadLocalRecordsForUid('anonymous-rs172');
+    if (!_isActive(gen)) return;
+    state = _sortRecords(localMap.values);
+    ref.read(blackboxSyncMetaProvider.notifier).setError(
+          'Modo local sin sesión Firebase. Inicia sesión opcionalmente en ACCOUNT para respaldar en la nube.',
+        );
   }
 
   Future<void> _initializeAndSyncForUser(String uid, int gen) async {
@@ -508,7 +519,10 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
 
   Future<void> refreshFromCloud() async {
     final uid = _resolveUid();
-    if (uid == null || uid.isEmpty) return;
+    if (uid == null || uid.isEmpty) {
+      await _loadLocalOnlyForGuest(_syncGeneration);
+      return;
+    }
     await _syncBidirectionalWithCloud(uid, _syncGeneration);
   }
 

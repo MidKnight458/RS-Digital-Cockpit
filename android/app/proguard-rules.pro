@@ -8,16 +8,6 @@
     public android.bluetooth.BluetoothSocket createRfcommSocket(int);
 }
 
-# Flutter Stripe & OkHttp / Kotlin Serialization
--keep class com.stripe.** { *; }
--keep class com.flutter.stripe.** { *; }
--dontwarn com.stripe.**
--dontwarn com.google.android.gms.tapandpay.**
-
-# RevenueCat (purchases_flutter) y dependencias opcionales de Amazon IAP
--keep class com.revenuecat.** { *; }
--dontwarn com.amazon.device.iap.**
-
 # Anotaciones y dependencias opcionales en tiempo de compilación
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.**

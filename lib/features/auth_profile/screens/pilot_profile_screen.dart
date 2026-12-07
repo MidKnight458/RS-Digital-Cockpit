@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
-import '../../digital_garage_payments/providers/payment_garage_providers.dart';
 import '../providers/auth_profile_providers.dart';
+import 'auth_screen.dart';
 
 /// Apartado **ACCOUNT**:
 /// 1) Perfil del piloto y foto (editable en cuentas Email, bloqueada en Google/GitHub).
@@ -60,17 +60,9 @@ class PilotProfileScreen extends ConsumerWidget {
     final formState = ref.watch(authUiFormProvider);
     final fcmTopics = ref.watch(fcmTopicsProvider);
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
-    final activePlan = ref.watch(
-      digitalGaragePaymentProvider.select((s) => s.activeSubscription),
-    );
-    final hasMileageAlertsPlan = activePlan.unlocksMileageAlerts;
     final primary = Theme.of(context).colorScheme.primary;
 
-    if (profile == null) {
-      return const Center(child: Text('Sin sesión activa'));
-    }
-
-    final canEditAvatar = profile.canEditAvatar;
+    final canEditAvatar = profile?.canEditAvatar ?? false;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -80,153 +72,217 @@ class PilotProfileScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Tarjeta de Cuenta y Avatar
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Wrap(
-                    spacing: 20,
-                    runSpacing: 16,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          Container(
-                            width: 92,
-                            height: 92,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: canEditAvatar
-                                    ? RenaultSportPalette.oemShiftGreen
-                                    : RenaultSportPalette.coldEngineAmber,
-                                width: 2.5,
-                              ),
-                            ),
-                            child: ClipOval(
-                              child: profile.localAvatarPath != null &&
-                                      File(profile.localAvatarPath!)
-                                          .existsSync()
-                                  ? Image.file(
-                                      File(profile.localAvatarPath!),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : CachedNetworkImage(
-                                      imageUrl: profile.avatarUrl,
-                                      fit: BoxFit.cover,
-                                      placeholder: (_, __) => const Center(
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                      errorWidget: (_, __, ___) => Icon(
-                                        Icons.person_rounded,
-                                        size: 42,
-                                        color: primary,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: canEditAvatar
-                                  ? RenaultSportPalette.oemShiftGreen
-                                  : const Color(0xFF334155),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              canEditAvatar
-                                  ? Icons.camera_alt_rounded
-                                  : Icons.lock_rounded,
-                              size: 15,
-                              color:
-                                  canEditAvatar ? Colors.black : Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              // 1. Tarjeta de Cuenta y Avatar (opcional en modo local)
+              if (profile == null)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 14,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              profile.displayName,
-                              style: AppTheme.renaultSportHeaderStyle(
-                                fontSize: 20,
-                                color: Theme.of(context).colorScheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              profile.email,
-                              style: AppTheme.telemetryNumericStyle(
-                                fontSize: 13,
+                            CircleAvatar(
+                              radius: 28,
+                              backgroundColor: primary.withValues(alpha: 0.16),
+                              child: Icon(
+                                Icons.cloud_off_rounded,
+                                size: 28,
                                 color: primary,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: (canEditAvatar
-                                        ? RenaultSportPalette.oemShiftGreen
-                                        : RenaultSportPalette.coldEngineAmber)
-                                    .withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                profile.providerBadgeLabel,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: canEditAvatar
-                                      ? RenaultSportPalette.oemShiftGreen
-                                      : RenaultSportPalette.coldEngineAmber,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              children: [
-                                ElevatedButton.icon(
-                                  onPressed: canEditAvatar
-                                      ? authNotifier.pickAndUploadAvatar
-                                      : null,
-                                  icon: Icon(
-                                    canEditAvatar
-                                        ? Icons.photo_camera_rounded
-                                        : Icons.lock_outline_rounded,
-                                    size: 17,
+                            const SizedBox(width: 14),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'MODO LOCAL (SIN CUENTA)',
+                                    style: AppTheme.renaultSportHeaderStyle(
+                                      fontSize: 16,
+                                      color: primary,
+                                    ),
                                   ),
-                                  label: Text(
-                                    canEditAvatar
-                                        ? 'CAMBIAR FOTO'
-                                        : 'FOTO VINCULADA A PROVEEDOR',
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Todas las funciones están activas offline. Inicia sesión opcionalmente si deseas respaldar Blackbox en Firebase.',
+                                    style: TextStyle(fontSize: 12.5),
                                   ),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: authNotifier.signOut,
-                                  icon: const Icon(Icons.logout_rounded,
-                                      size: 17),
-                                  label: const Text('CERRAR SESIÓN'),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const AuthScreen(launchedFromAccount: true),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.login_rounded, size: 18),
+                          label: const Text('INICIAR SESIÓN / CREAR CUENTA'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Wrap(
+                      spacing: 20,
+                      runSpacing: 16,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            Container(
+                              width: 92,
+                              height: 92,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: canEditAvatar
+                                      ? RenaultSportPalette.oemShiftGreen
+                                      : RenaultSportPalette.coldEngineAmber,
+                                  width: 2.5,
+                                ),
+                              ),
+                              child: ClipOval(
+                                child: profile.localAvatarPath != null &&
+                                        File(profile.localAvatarPath!)
+                                            .existsSync()
+                                    ? Image.file(
+                                        File(profile.localAvatarPath!),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : CachedNetworkImage(
+                                        imageUrl: profile.avatarUrl,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => const Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        errorWidget: (_, __, ___) => Icon(
+                                          Icons.person_rounded,
+                                          size: 42,
+                                          color: primary,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: canEditAvatar
+                                    ? RenaultSportPalette.oemShiftGreen
+                                    : const Color(0xFF334155),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                canEditAvatar
+                                    ? Icons.camera_alt_rounded
+                                    : Icons.lock_rounded,
+                                size: 15,
+                                color:
+                                    canEditAvatar ? Colors.black : Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                profile.displayName,
+                                style: AppTheme.renaultSportHeaderStyle(
+                                  fontSize: 20,
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                profile.email,
+                                style: AppTheme.telemetryNumericStyle(
+                                  fontSize: 13,
+                                  color: primary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (canEditAvatar
+                                          ? RenaultSportPalette.oemShiftGreen
+                                          : RenaultSportPalette.coldEngineAmber)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  profile.providerBadgeLabel,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: canEditAvatar
+                                        ? RenaultSportPalette.oemShiftGreen
+                                        : RenaultSportPalette.coldEngineAmber,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  ElevatedButton.icon(
+                                    onPressed: canEditAvatar
+                                        ? authNotifier.pickAndUploadAvatar
+                                        : null,
+                                    icon: Icon(
+                                      canEditAvatar
+                                          ? Icons.photo_camera_rounded
+                                          : Icons.lock_outline_rounded,
+                                      size: 17,
+                                    ),
+                                    label: Text(
+                                      canEditAvatar
+                                          ? 'CAMBIAR FOTO'
+                                          : 'FOTO VINCULADA A PROVEEDOR',
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: authNotifier.signOut,
+                                    icon: const Icon(
+                                      Icons.logout_rounded,
+                                      size: 17,
+                                    ),
+                                    label: const Text('CERRAR SESIÓN'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
 
               if (formState.feedbackMessage != null) ...[
                 const SizedBox(height: 10),
@@ -422,25 +478,16 @@ class PilotProfileScreen extends ConsumerWidget {
                       const SizedBox(height: 6),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          hasMileageAlertsPlan
-                              ? 'Alertas automáticas por kilometraje'
-                              : 'Alertas automáticas por kilometraje (Plan 2+)',
+                        title: const Text('Alertas automáticas por kilometraje'),
+                        subtitle: const Text(
+                          'Notifica automáticamente en Android al acercarse a cada servicio.',
+                          style: TextStyle(fontSize: 12),
                         ),
-                        subtitle: Text(
-                          hasMileageAlertsPlan
-                              ? 'Notifica automáticamente en Android al acercarse a cada servicio.'
-                              : 'Activa Plan 2 o Plan 3 en Garage para recibir avisos automáticos por kilometraje.',
-                          style: const TextStyle(fontSize: 12),
+                        value: fcmTopics.maintenanceSubscribed,
+                        onChanged: (val) => fcmNotifier.toggleTopic(
+                          'clio_rs_maintenance',
+                          val,
                         ),
-                        value: hasMileageAlertsPlan &&
-                            fcmTopics.maintenanceSubscribed,
-                        onChanged: hasMileageAlertsPlan
-                            ? (val) => fcmNotifier.toggleTopic(
-                                  'clio_rs_maintenance',
-                                  val,
-                                )
-                            : null,
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,

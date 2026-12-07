@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../auth_profile/providers/auth_profile_providers.dart';
 import '../../onboarding/onboarding_provider.dart';
 import '../../splash/rs_splash_screen.dart';
 
@@ -13,7 +12,7 @@ enum CockpitSectionTab {
   multimediaHub('MULTIMEDIA', Icons.headphones_rounded),
   blackboxCloud('BLACKBOX', Icons.cloud_done_rounded),
   trackMapGps('TRACK', Icons.map_rounded),
-  digitalGarage('GARAGE', Icons.shopping_bag_rounded),
+  digitalGarage('GARAGE', Icons.garage_rounded),
   pilotProfile('ACCOUNT', Icons.person_rounded),
   ecuDiagnostics('ECU', Icons.memory_rounded);
 
@@ -47,15 +46,10 @@ class ScreenWakeLockNotifier extends Notifier<bool> {
     final splashReady = ref.watch(splashBootProvider.select((s) => s.isReady));
     final onboardingCompleted =
         ref.watch(onboardingProvider.select((s) => s.isCompleted));
-    final isAuthenticated = ref.watch(
-      pilotAuthProvider
-          .select((p) => p != null && !p.requiresEmailVerificationGate),
-    );
     final activeTab = ref.watch(cockpitTabProvider);
 
     final shouldKeepOn = splashReady &&
         onboardingCompleted &&
-        isAuthenticated &&
         (activeTab == CockpitSectionTab.cockpitHud ||
             activeTab == CockpitSectionTab.multimediaHub ||
             activeTab == CockpitSectionTab.ecuDiagnostics);

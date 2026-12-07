@@ -34,7 +34,7 @@ class OnboardingScreen extends ConsumerWidget {
       badge: '04 // COCKPIT & LAUNCHER',
       title: 'FUERZAS G, GPS & GARAGE',
       subtitle:
-          'Medidor inercial G-Force, mapa de circuito y talleres, desbloqueo por huella y lanzador rápido de cabina.',
+          'Medidor inercial G-Force, mapa de circuito, garaje F4R personalizable y lanzador rápido de cabina.',
       icon: Icons.dashboard_customize_rounded,
     ),
   ];

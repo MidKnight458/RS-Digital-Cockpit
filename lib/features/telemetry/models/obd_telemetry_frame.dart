@@ -1,3 +1,5 @@
+import '../../vehicle_garage/models/vehicle_garage_models.dart';
+
 /// Estado del testigo de cambio (Shift-Light OEM Sagem + Barra LED F1)
 enum ShiftLightStage {
   off,
@@ -126,17 +128,28 @@ class ObdTelemetryFrame {
   /// - Si < 75°C: alerta amarilla de protección en frío a las 5,000 RPM.
   /// - Si >= 75°C: testigo verde OEM (palanca de cambios) a las 6,750 RPM y
   ///   parpadeo rojo de corte de inyección a las 7,250 RPM.
-  ShiftLightStage get shiftLightStage {
-    if (isEngineCold) {
-      if (rpm >= 5000.0) {
+  ShiftLightStage get shiftLightStage =>
+      shiftLightStageFor(VehicleEngineConfig.oemF4r736);
+
+  bool isEngineColdFor(VehicleEngineConfig config) =>
+      coolantTempC < config.coldTempThresholdC;
+
+  bool isVvtActiveFor(VehicleEngineConfig config) =>
+      !isEngineColdFor(config) &&
+      rpm >= config.vvtActivationRpm &&
+      rpm <= config.redlineRpm;
+
+  ShiftLightStage shiftLightStageFor(VehicleEngineConfig config) {
+    if (isEngineColdFor(config)) {
+      if (rpm >= config.coldRpmLimit) {
         return ShiftLightStage.coldProtectionWarning;
       }
       return ShiftLightStage.off;
     } else {
-      if (rpm >= 7250.0) {
+      if (rpm >= config.redlineRpm) {
         return ShiftLightStage.fuelCutLimiterFlash;
       }
-      if (rpm >= 6750.0) {
+      if (rpm >= config.shiftLightRpm) {
         return ShiftLightStage.optimalGreenShift;
       }
       return ShiftLightStage.off;

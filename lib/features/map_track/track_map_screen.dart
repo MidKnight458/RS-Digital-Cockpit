@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
-import '../digital_garage_payments/providers/payment_garage_providers.dart';
 import 'map_providers.dart';
 
 /// Vista **TRACK** (Mapa 2/3 con filtros simples + ruta azul calculada + Tarjeta Laps GPS 1/3)
@@ -581,57 +580,8 @@ class TrackMapScreen extends ConsumerWidget {
       ),
     );
 
-    final activePlan = ref.watch(
-      digitalGaragePaymentProvider.select((s) => s.activeSubscription),
-    );
-
-    final Widget lapsCard = !activePlan.unlocksTrophyProFeatures
-        ? Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Center(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 34,
-                        color: RenaultSportPalette.siriusLiquidYellow,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'CRONÓMETRO DE LAPS GPS',
-                        textAlign: TextAlign.center,
-                        style: AppTheme.renaultSportHeaderStyle(
-                          fontSize: 15,
-                          color: primary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Establece tu punto de partida, registra vueltas automáticas por GPS y sincronízalas en Firebase activando el Plan 3: RS Trophy Pro.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 12),
-                      ElevatedButton.icon(
-                        onPressed: () => ref
-                            .read(cockpitTabProvider.notifier)
-                            .selectTab(CockpitSectionTab.digitalGarage),
-                        icon: const Icon(Icons.workspace_premium_rounded,
-                            size: 18),
-                        label: const Text('ACTIVAR PLAN 3 EN GARAGE'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          )
-        : Card(
-            child: LayoutBuilder(
+    final Widget lapsCard = Card(
+      child: LayoutBuilder(
               builder: (context, cardConstraints) {
                 final isCompactVertical = cardConstraints.maxHeight < 340;
                 final headerRow = Row(

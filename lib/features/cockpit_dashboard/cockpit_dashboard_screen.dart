@@ -8,8 +8,6 @@ import '../auth_profile/providers/auth_profile_providers.dart';
 import '../auth_profile/screens/pilot_profile_screen.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
-import '../digital_garage_payments/providers/payment_garage_providers.dart';
-import '../digital_garage_payments/screens/digital_garage_screen.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
@@ -18,6 +16,7 @@ import '../telemetry/services/elm327_service.dart';
 import '../telemetry/widgets/engine_mini_gauges_widget.dart';
 import '../telemetry/widgets/g_force_ball_widget.dart';
 import '../telemetry/widgets/renault_sport_tachometer_widget.dart';
+import '../vehicle_garage/screens/vehicle_garage_screen.dart';
 import 'widgets/dtc_diagnostic_sheet.dart';
 import 'widgets/launcher_dock_widget.dart';
 
@@ -54,10 +53,6 @@ final cockpitPageControllerProvider =
 final obdPollingProfileSyncProvider = Provider<void>((ref) {
   final activeTab = ref.watch(cockpitTabProvider);
   final clusterPage = ref.watch(cockpitClusterPageProvider);
-  final includeExtended = ref.watch(
-    digitalGaragePaymentProvider
-        .select((s) => s.activeSubscription.unlocksExtendedSiriusPids),
-  );
   final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
 
   final ObdPollingProfile nextProfile;
@@ -72,7 +67,7 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
   Future.microtask(() {
     obdNotifier.updatePollingProfile(
       nextProfile,
-      includeExtendedPids: includeExtended,
+      includeExtendedPids: true,
     );
   });
 });
@@ -123,7 +118,7 @@ class CockpitDashboardScreen extends ConsumerWidget {
                           isMiniLiveMap: false,
                         ),
                       CockpitSectionTab.digitalGarage =>
-                        const DigitalGarageScreen(),
+                        const VehicleGarageScreen(),
                       CockpitSectionTab.pilotProfile =>
                         const PilotProfileScreen(),
                       CockpitSectionTab.ecuDiagnostics =>
@@ -377,38 +372,44 @@ class _CockpitTopHeaderBar extends ConsumerWidget {
                   ),
                 ),
 
-                // Avatar del Piloto
-                if (profile != null) ...[
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: () => ref
-                        .read(cockpitTabProvider.notifier)
-                        .selectTab(CockpitSectionTab.pilotProfile),
-                    customBorder: const CircleBorder(),
-                    child: CircleAvatar(
-                      radius: 15,
-                      backgroundColor: primary,
-                      child: ClipOval(
-                        child: profile.localAvatarPath != null &&
-                                File(profile.localAvatarPath!).existsSync()
-                            ? Image.file(
-                                File(profile.localAvatarPath!),
-                                width: 28,
-                                height: 28,
-                                fit: BoxFit.cover,
-                              )
-                            : CachedNetworkImage(
-                                imageUrl: profile.avatarUrl,
-                                width: 28,
-                                height: 28,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) =>
-                                    const Icon(Icons.person, size: 16),
-                              ),
-                      ),
-                    ),
+                // Acceso rápido al perfil / cuenta (logueado o modo local)
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: () => ref
+                      .read(cockpitTabProvider.notifier)
+                      .selectTab(CockpitSectionTab.pilotProfile),
+                  customBorder: const CircleBorder(),
+                  child: CircleAvatar(
+                    radius: 15,
+                    backgroundColor: profile != null
+                        ? primary
+                        : primary.withValues(alpha: 0.16),
+                    child: profile == null
+                        ? Icon(
+                            Icons.person_outline_rounded,
+                            size: 17,
+                            color: primary,
+                          )
+                        : ClipOval(
+                            child: profile.localAvatarPath != null &&
+                                    File(profile.localAvatarPath!).existsSync()
+                                ? Image.file(
+                                    File(profile.localAvatarPath!),
+                                    width: 28,
+                                    height: 28,
+                                    fit: BoxFit.cover,
+                                  )
+                                : CachedNetworkImage(
+                                    imageUrl: profile.avatarUrl,
+                                    width: 28,
+                                    height: 28,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (_, __, ___) =>
+                                        const Icon(Icons.person, size: 16),
+                                  ),
+                          ),
                   ),
-                ],
+                ),
               ],
             ),
           ),

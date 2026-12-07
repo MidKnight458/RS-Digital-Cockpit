@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../digital_garage_payments/providers/payment_garage_providers.dart';
+import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
 
 /// Cuadrícula de mini-gauges radiales para los parámetros del motor F4R 736.
@@ -17,16 +17,16 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activePlan = ref.watch(
-      digitalGaragePaymentProvider.select((s) => s.activeSubscription),
+    final coldTemp = ref.watch(
+      vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
     );
-    final hasExtendedPids = activePlan.unlocksExtendedSiriusPids;
+    final isCold = frame.coolantTempC < coldTemp;
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final coolantColor = frame.coolantTempC >= 102.0
         ? RenaultSportPalette.revLimiterRed
-        : (frame.isEngineCold
+        : (isCold
             ? RenaultSportPalette.coldEngineAmber
             : RenaultSportPalette.oemShiftGreen);
 
@@ -41,7 +41,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         minValue: 0.0,
         maxValue: 120.0,
         displayValue: '${frame.coolantTempC.toStringAsFixed(0)}°C',
-        subtitle: frame.isEngineCold ? 'FRÍO <75°C' : 'ÓPTIMA',
+        subtitle: isCold ? 'FRÍO <${coldTemp.round()}°C' : 'ÓPTIMA',
         accentColor: coolantColor,
         isDark: isDark,
       ),
@@ -67,38 +67,33 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
       ),
       _MiniRadialGaugeCard(
         title: 'PRESIÓN MAP',
-        value: hasExtendedPids ? frame.intakeMapKpa.toDouble() : 10.0,
+        value: frame.intakeMapKpa.toDouble(),
         minValue: 10.0,
         maxValue: 110.0,
-        displayValue: hasExtendedPids ? '${frame.intakeMapKpa} kPa' : 'PLAN 2+',
+        displayValue: '${frame.intakeMapKpa} kPa',
         subtitle: 'COLECTOR F4R',
         accentColor: RenaultSportPalette.siriusLiquidYellow,
         isDark: isDark,
-        locked: !hasExtendedPids,
       ),
       _MiniRadialGaugeCard(
         title: 'AVANCE',
-        value: hasExtendedPids ? frame.timingAdvance : -10.0,
+        value: frame.timingAdvance,
         minValue: -10.0,
         maxValue: 45.0,
-        displayValue:
-            hasExtendedPids ? '${frame.timingAdvance.toStringAsFixed(1)}°' : 'PLAN 2+',
+        displayValue: '${frame.timingAdvance.toStringAsFixed(1)}°',
         subtitle: 'ENCENDIDO',
         accentColor: RenaultSportPalette.oemShiftGreen,
         isDark: isDark,
-        locked: !hasExtendedPids,
       ),
       _MiniRadialGaugeCard(
         title: 'CARGA ECU',
-        value: hasExtendedPids ? frame.engineLoad : 0.0,
+        value: frame.engineLoad,
         minValue: 0.0,
         maxValue: 100.0,
-        displayValue:
-            hasExtendedPids ? '${frame.engineLoad.toStringAsFixed(0)}%' : 'PLAN 2+',
+        displayValue: '${frame.engineLoad.toStringAsFixed(0)}%',
         subtitle: 'SIRIUS 34',
         accentColor: primary,
         isDark: isDark,
-        locked: !hasExtendedPids,
       ),
     ];
 
@@ -159,7 +154,6 @@ class _MiniRadialGaugeCard extends StatelessWidget {
   final String subtitle;
   final Color accentColor;
   final bool isDark;
-  final bool locked;
 
   const _MiniRadialGaugeCard({
     required this.title,
@@ -170,7 +164,6 @@ class _MiniRadialGaugeCard extends StatelessWidget {
     required this.subtitle,
     required this.accentColor,
     required this.isDark,
-    this.locked = false,
   });
 
   @override
@@ -185,9 +178,7 @@ class _MiniRadialGaugeCard extends StatelessWidget {
         color: isDark ? const Color(0xFF101319) : const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: locked
-              ? (isDark ? Colors.white12 : Colors.black12)
-              : accentColor.withValues(alpha: 0.42),
+          color: accentColor.withValues(alpha: 0.42),
           width: 1.1,
         ),
       ),
@@ -205,18 +196,10 @@ class _MiniRadialGaugeCard extends StatelessWidget {
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: locked
-                        ? (isDark ? Colors.white54 : Colors.black45)
-                        : (isDark ? Colors.white70 : const Color(0xFF334155)),
+                    color: isDark ? Colors.white70 : const Color(0xFF334155),
                   ),
                 ),
               ),
-              if (locked)
-                Icon(
-                  Icons.lock_outline_rounded,
-                  size: 12,
-                  color: isDark ? Colors.white54 : Colors.black45,
-                ),
             ],
           ),
           const SizedBox(height: 2),
@@ -242,12 +225,8 @@ class _MiniRadialGaugeCard extends StatelessWidget {
                             CustomPaint(
                               size: Size(dialSize, dialSize),
                               painter: _MiniDialPainter(
-                                ratio: locked ? 0.0 : animRatio,
-                                accentColor: locked
-                                    ? (isDark
-                                        ? Colors.white24
-                                        : Colors.black26)
-                                    : accentColor,
+                                ratio: animRatio,
+                                accentColor: accentColor,
                                 isDark: isDark,
                               ),
                             ),
@@ -261,11 +240,7 @@ class _MiniRadialGaugeCard extends StatelessWidget {
                                   displayValue,
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 15,
-                                    color: locked
-                                        ? (isDark
-                                            ? Colors.white54
-                                            : Colors.black45)
-                                        : accentColor,
+                                    color: accentColor,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),

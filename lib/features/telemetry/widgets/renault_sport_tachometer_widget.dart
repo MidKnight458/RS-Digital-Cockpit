@@ -1,13 +1,16 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../vehicle_garage/models/vehicle_garage_models.dart';
+import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
 
-/// Tacómetro Radial Sagem 0-8000 RPM (`CustomPainter` + `ShaderMask`)
+/// Tacómetro Radial Sagem 0-8000 RPM (`CustomPainter` + `ShaderMask` + `Ticker` 60-120 FPS)
 /// 100% responsivo (sin encimamientos ni desbordamientos en tablet ni teléfono).
-class RenaultSportTachometerWidget extends ConsumerWidget {
+class RenaultSportTachometerWidget extends ConsumerStatefulWidget {
   final ObdTelemetryFrame frame;
   final bool rpmOnlyMode;
 
@@ -18,10 +21,107 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RenaultSportTachometerWidget> createState() =>
+      _RenaultSportTachometerWidgetState();
+}
+
+class _RenaultSportTachometerWidgetState
+    extends ConsumerState<RenaultSportTachometerWidget>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  late final ValueNotifier<({double rpm, bool flashPhase})> _dialNotifier;
+  double _displayRpm = 0.0;
+  double _targetRpm = 0.0;
+  Duration? _lastTickElapsed;
+  bool _inLimiter = false;
+  bool _isSimulator = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayRpm = widget.frame.rpm;
+    _targetRpm = widget.frame.rpm;
+    _isSimulator = widget.frame.isSimulator;
+    _dialNotifier = ValueNotifier<({double rpm, bool flashPhase})>(
+      (rpm: _displayRpm, flashPhase: true),
+    );
+    _ticker = createTicker(_onTick);
+    _syncTickerState();
+  }
+
+  @override
+  void didUpdateWidget(covariant RenaultSportTachometerWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _targetRpm = widget.frame.rpm;
+    _isSimulator = widget.frame.isSimulator;
+    final engineConfig = ref.read(vehicleGarageProvider).engineConfig;
+    _inLimiter = widget.frame.shiftLightStageFor(engineConfig) ==
+        ShiftLightStage.fuelCutLimiterFlash;
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    final needsTicker = (_targetRpm - _displayRpm).abs() >= 0.5 || _inLimiter;
+    if (needsTicker && !_ticker.isActive) {
+      _lastTickElapsed = null;
+      _ticker.start();
+    } else if (!needsTicker && _ticker.isActive) {
+      _ticker.stop();
+      _lastTickElapsed = null;
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dtSec = _lastTickElapsed == null
+        ? (1.0 / 60.0)
+        : ((elapsed - _lastTickElapsed!).inMicroseconds / 1000000.0)
+            .clamp(0.001, 0.05);
+    _lastTickElapsed = elapsed;
+
+    final tau = _isSimulator
+        ? 0.022
+        : (_targetRpm >= _displayRpm ? 0.048 : 0.068);
+    final alpha = 1.0 - math.exp(-dtSec / tau);
+    final diff = _targetRpm - _displayRpm;
+    if (diff.abs() < 0.5) {
+      _displayRpm = _targetRpm;
+    } else {
+      _displayRpm += diff * alpha;
+    }
+
+    final flashPhase = (DateTime.now().millisecondsSinceEpoch ~/ 90).isEven;
+    _dialNotifier.value = (rpm: _displayRpm, flashPhase: flashPhase);
+
+    if ((_targetRpm - _displayRpm).abs() < 0.5 && !_inLimiter) {
+      _ticker.stop();
+      _lastTickElapsed = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _dialNotifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final skin = ref.watch(clusterSkinProvider);
+    final engineConfig = ref.watch(
+      vehicleGarageProvider.select((s) => s.engineConfig),
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final flashPhase = (frame.timestamp.millisecondsSinceEpoch ~/ 90).isEven;
+    final nextInLimiter = widget.frame.shiftLightStageFor(engineConfig) ==
+        ShiftLightStage.fuelCutLimiterFlash;
+    if (nextInLimiter != _inLimiter) {
+      _inLimiter = nextInLimiter;
+      if (_inLimiter && !_ticker.isActive) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _syncTickerState();
+        });
+      }
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -31,12 +131,42 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
             showLedBar ? math.max(120.0, availableHeight - 34.0) : availableHeight;
         final size = math.min(constraints.maxWidth, dialAreaHeight);
 
-        return TweenAnimationBuilder<double>(
-          tween: Tween<double>(end: frame.rpm),
-          duration: Duration(milliseconds: frame.isSimulator ? 32 : 110),
-          curve: Curves.easeOutCubic,
-          builder: (context, smoothRpm, _) {
-            final smoothedFrame = frame.copyWith(rpm: smoothRpm);
+        final staticBezel = RepaintBoundary(
+          child: ShaderMask(
+            shaderCallback: (Rect bounds) {
+              return LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? <Color>[
+                        Colors.white,
+                        skin.primaryDialColor.withValues(alpha: 0.92),
+                        Colors.white,
+                      ]
+                    : <Color>[
+                        RenaultSportPalette.mondialBlue,
+                        Colors.black87,
+                        RenaultSportPalette.cupNeedleRed,
+                      ],
+                stops: const <double>[0.0, 0.55, 1.0],
+              ).createShader(bounds);
+            },
+            blendMode: BlendMode.srcATop,
+            child: CustomPaint(
+              size: Size(size, size),
+              painter: _SagemBezelShaderRingPainter(isDark: isDark),
+            ),
+          ),
+        );
+
+        return ValueListenableBuilder<({double rpm, bool flashPhase})>(
+          valueListenable: _dialNotifier,
+          child: staticBezel,
+          builder: (context, dial, bezelChild) {
+            final smoothedFrame = widget.frame.copyWith(rpm: dial.rpm);
+            final stage = smoothedFrame.shiftLightStageFor(engineConfig);
+            final isCold = smoothedFrame.isEngineColdFor(engineConfig);
+            final vvtActive = smoothedFrame.isVvtActiveFor(engineConfig);
             final gearText = smoothedFrame.estimatedGear == 0
                 ? 'N'
                 : '${smoothedFrame.estimatedGear}';
@@ -48,10 +178,11 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 380),
                     child: _ProgressiveShiftLightBar(
-                      rpm: smoothRpm,
-                      isEngineCold: smoothedFrame.isEngineCold,
-                      stage: smoothedFrame.shiftLightStage,
-                      flashPhase: flashPhase,
+                      rpm: dial.rpm,
+                      isEngineCold: isCold,
+                      stage: stage,
+                      engineConfig: engineConfig,
+                      flashPhase: dial.flashPhase,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -64,44 +195,19 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          ShaderMask(
-                            shaderCallback: (Rect bounds) {
-                              return LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: isDark
-                                    ? <Color>[
-                                        Colors.white,
-                                        skin.primaryDialColor
-                                            .withValues(alpha: 0.92),
-                                        Colors.white,
-                                      ]
-                                    : <Color>[
-                                        RenaultSportPalette.mondialBlue,
-                                        Colors.black87,
-                                        RenaultSportPalette.cupNeedleRed,
-                                      ],
-                                stops: const <double>[0.0, 0.55, 1.0],
-                              ).createShader(bounds);
-                            },
-                            blendMode: BlendMode.srcATop,
-                            child: CustomPaint(
-                              size: Size(size, size),
-                              painter:
-                                  _SagemBezelShaderRingPainter(isDark: isDark),
-                            ),
-                          ),
+                          if (bezelChild != null) bezelChild,
                           CustomPaint(
                             size: Size(size, size),
                             painter: _RenaultSportTachometerPainter(
-                              rpm: smoothRpm,
+                              rpm: dial.rpm,
                               coolantTempC: smoothedFrame.coolantTempC,
-                              isEngineCold: smoothedFrame.isEngineCold,
-                              shiftStage: smoothedFrame.shiftLightStage,
-                              vvtActive: smoothedFrame.vvtDephaserActive,
+                              isEngineCold: isCold,
+                              shiftStage: stage,
+                              vvtActive: vvtActive,
+                              engineConfig: engineConfig,
                               skin: skin,
                               isDark: isDark,
-                              flashPhase: flashPhase,
+                              flashPhase: dial.flashPhase,
                             ),
                           ),
 
@@ -113,13 +219,15 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: _EngineThermalStatusBadge(
-                                frame: smoothedFrame,
+                                isEngineCold: isCold,
+                                vvtActive: vvtActive,
+                                engineConfig: engineConfig,
                                 isDark: isDark,
                               ),
                             ),
                           ),
 
-                          if (rpmOnlyMode)
+                          if (widget.rpmOnlyMode)
                             // En modo solo-RPM: display digital amplio y limpio sin velocidad ni marcha
                             Positioned(
                               bottom: size * 0.11,
@@ -134,14 +242,14 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
                                       '${smoothedFrame.rpm.round()}',
                                       style: AppTheme.digitalDisplayStyle(
                                         fontSize: 40,
-                                        color: smoothedFrame.shiftLightStage ==
+                                        color: stage ==
                                                 ShiftLightStage
                                                     .optimalGreenShift
                                             ? RenaultSportPalette.oemShiftGreen
-                                            : smoothedFrame.shiftLightStage ==
+                                            : stage ==
                                                         ShiftLightStage
                                                             .fuelCutLimiterFlash &&
-                                                    flashPhase
+                                                    dial.flashPhase
                                                 ? RenaultSportPalette
                                                     .revLimiterRed
                                                 : (isDark
@@ -233,13 +341,13 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
                                   '${smoothedFrame.rpm.round()} RPM',
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 16,
-                                    color: smoothedFrame.shiftLightStage ==
+                                    color: stage ==
                                             ShiftLightStage.optimalGreenShift
                                         ? RenaultSportPalette.oemShiftGreen
-                                        : smoothedFrame.shiftLightStage ==
+                                        : stage ==
                                                     ShiftLightStage
                                                         .fuelCutLimiterFlash &&
-                                                flashPhase
+                                                dial.flashPhase
                                             ? RenaultSportPalette.revLimiterRed
                                             : skin.primaryDialColor,
                                     fontWeight: FontWeight.w800,
@@ -263,44 +371,51 @@ class RenaultSportTachometerWidget extends ConsumerWidget {
 }
 
 class _EngineThermalStatusBadge extends StatelessWidget {
-  final ObdTelemetryFrame frame;
+  final bool isEngineCold;
+  final bool vvtActive;
+  final VehicleEngineConfig engineConfig;
   final bool isDark;
 
   const _EngineThermalStatusBadge({
-    required this.frame,
+    required this.isEngineCold,
+    required this.vvtActive,
+    required this.engineConfig,
     required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
+    final coldLimitK = (engineConfig.coldRpmLimit / 1000)
+        .toStringAsFixed(1)
+        .replaceAll('.0', '');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: frame.isEngineCold
+        color: isEngineCold
             ? RenaultSportPalette.coldEngineAmber.withValues(alpha: 0.18)
-            : frame.vvtDephaserActive
+            : vvtActive
                 ? RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.20)
                 : (isDark ? Colors.black26 : Colors.black12),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: frame.isEngineCold
+          color: isEngineCold
               ? RenaultSportPalette.coldEngineAmber
-              : frame.vvtDephaserActive
+              : vvtActive
                   ? RenaultSportPalette.oemShiftGreen
                   : (isDark ? Colors.white24 : Colors.black26),
         ),
       ),
       child: Text(
-        frame.isEngineCold
-            ? 'COLD <75°C (5K MAX)'
-            : frame.vvtDephaserActive
+        isEngineCold
+            ? 'COLD <${engineConfig.coldTempThresholdC.round()}°C (${coldLimitK}K MAX)'
+            : vvtActive
                 ? 'VVT ON'
                 : 'WARM MAP',
         style: AppTheme.telemetryNumericStyle(
           fontSize: 10,
-          color: frame.isEngineCold
+          color: isEngineCold
               ? RenaultSportPalette.coldEngineAmber
-              : frame.vvtDephaserActive
+              : vvtActive
                   ? RenaultSportPalette.oemShiftGreen
                   : (isDark ? Colors.white70 : Colors.black87),
         ),
@@ -313,21 +428,28 @@ class _ProgressiveShiftLightBar extends StatelessWidget {
   final double rpm;
   final bool isEngineCold;
   final ShiftLightStage stage;
+  final VehicleEngineConfig engineConfig;
   final bool flashPhase;
 
   const _ProgressiveShiftLightBar({
     required this.rpm,
     required this.isEngineCold,
     required this.stage,
+    required this.engineConfig,
     required this.flashPhase,
   });
 
   @override
   Widget build(BuildContext context) {
     const totalLeds = 15;
-    final startRpm = isEngineCold ? 3600.0 : 4800.0;
-    final maxRpm = isEngineCold ? 5200.0 : 7250.0;
-    final progress = ((rpm - startRpm) / (maxRpm - startRpm)).clamp(0.0, 1.0);
+    final startRpm = isEngineCold
+        ? math.max(1500.0, engineConfig.coldRpmLimit - 1400.0)
+        : math.max(2500.0, engineConfig.shiftLightRpm - 1950.0);
+    final maxRpm = isEngineCold
+        ? engineConfig.coldRpmLimit + 200.0
+        : engineConfig.redlineRpm;
+    final span = math.max(200.0, maxRpm - startRpm);
+    final progress = ((rpm - startRpm) / span).clamp(0.0, 1.0);
     final activeLeds = (progress * totalLeds).round();
 
     return Container(
@@ -409,6 +531,7 @@ class _RenaultSportTachometerPainter extends CustomPainter {
   final bool isEngineCold;
   final ShiftLightStage shiftStage;
   final bool vvtActive;
+  final VehicleEngineConfig engineConfig;
   final ClusterSkinEdition skin;
   final bool isDark;
   final bool flashPhase;
@@ -419,6 +542,7 @@ class _RenaultSportTachometerPainter extends CustomPainter {
     required this.isEngineCold,
     required this.shiftStage,
     required this.vvtActive,
+    required this.engineConfig,
     required this.skin,
     required this.isDark,
     required this.flashPhase,
@@ -463,8 +587,10 @@ class _RenaultSportTachometerPainter extends CustomPainter {
     canvas.drawArc(arcRect, _startAngle, _sweepAngle, false, baseTrackPaint);
 
     if (isEngineCold) {
-      final coldWarnStart = _rpmToAngle(5000.0);
-      final coldWarnSweep = _rpmToAngle(6000.0) - coldWarnStart;
+      final coldWarnStart = _rpmToAngle(engineConfig.coldRpmLimit);
+      final coldRedThreshold =
+          math.min(engineConfig.coldRpmLimit + 1000.0, 8000.0);
+      final coldWarnSweep = _rpmToAngle(coldRedThreshold) - coldWarnStart;
       canvas.drawArc(
         arcRect,
         coldWarnStart,
@@ -476,7 +602,7 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.coldEngineAmber,
       );
 
-      final coldRedStart = _rpmToAngle(6000.0);
+      final coldRedStart = _rpmToAngle(coldRedThreshold);
       final coldRedSweep = _rpmToAngle(8000.0) - coldRedStart;
       canvas.drawArc(
         arcRect,
@@ -489,8 +615,12 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.revLimiterRed,
       );
     } else {
-      final vvtStart = _rpmToAngle(5150.0);
-      final vvtSweep = _rpmToAngle(6750.0) - vvtStart;
+      final vvtStart = _rpmToAngle(engineConfig.vvtActivationRpm);
+      final vvtEnd = math.max(
+        engineConfig.vvtActivationRpm,
+        engineConfig.shiftLightRpm,
+      );
+      final vvtSweep = _rpmToAngle(vvtEnd) - vvtStart;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius * 0.79),
         vvtStart,
@@ -502,8 +632,9 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = skin.primaryDialColor.withValues(alpha: 0.45),
       );
 
-      final greenShiftStart = _rpmToAngle(6750.0);
-      final greenShiftSweep = _rpmToAngle(7250.0) - greenShiftStart;
+      final greenShiftStart = _rpmToAngle(engineConfig.shiftLightRpm);
+      final greenShiftSweep =
+          _rpmToAngle(engineConfig.redlineRpm) - greenShiftStart;
       canvas.drawArc(
         arcRect,
         greenShiftStart,
@@ -515,7 +646,7 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.oemShiftGreen,
       );
 
-      final warmRedStart = _rpmToAngle(7250.0);
+      final warmRedStart = _rpmToAngle(engineConfig.redlineRpm);
       final warmRedSweep = _rpmToAngle(8000.0) - warmRedStart;
       canvas.drawArc(
         arcRect,
@@ -567,7 +698,8 @@ class _RenaultSportTachometerPainter extends CustomPainter {
       );
 
       final isRedZoneTick =
-          (isEngineCold && tickRpm >= 5000) || (!isEngineCold && tickRpm >= 7000);
+          (isEngineCold && tickRpm >= engineConfig.coldRpmLimit) ||
+              (!isEngineCold && tickRpm >= engineConfig.redlineRpm);
 
       canvas.drawLine(
         p1,
@@ -731,8 +863,10 @@ class _RenaultSportTachometerPainter extends CustomPainter {
   bool shouldRepaint(covariant _RenaultSportTachometerPainter oldDelegate) {
     return oldDelegate.rpm != rpm ||
         oldDelegate.coolantTempC != coolantTempC ||
+        oldDelegate.isEngineCold != isEngineCold ||
         oldDelegate.shiftStage != shiftStage ||
         oldDelegate.vvtActive != vvtActive ||
+        oldDelegate.engineConfig != engineConfig ||
         oldDelegate.skin != skin ||
         oldDelegate.isDark != isDark ||
         oldDelegate.flashPhase != flashPhase;

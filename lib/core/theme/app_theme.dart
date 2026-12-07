@@ -30,7 +30,7 @@ class RenaultSportPalette {
   static const Color daylightShiftGreen = Color(0xFF059669);
 }
 
-/// Skins de instrumentos desbloqueables (Plan RS Trophy Pro)
+/// Skins de instrumentos disponibles (100% libres)
 enum ClusterSkinEdition {
   sagem2004Phase2('Sagem OEM 2004 Phase 2', Color(0xFFFF6B00), Color(0xFFFFD100)),
   jeanRagnottiCup('172 Cup / Jean Ragnotti Edition', Color(0xFF0055FF), Color(0xFFFF1E42)),
