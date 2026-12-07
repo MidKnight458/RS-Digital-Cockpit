@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/launcher/car_launcher_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
+import '../app_update/widgets/app_update_widgets.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../auth_profile/screens/pilot_profile_screen.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
@@ -106,6 +107,7 @@ class CockpitDashboardScreen extends ConsumerWidget {
                   // 1. Barra Superior Compacta
                   _CockpitTopHeaderBar(frame: frame),
                   const SizedBox(height: 8),
+                  const AppUpdateAvailableBanner(),
 
                   // 2. Contenido Principal Responsivo
                   Expanded(

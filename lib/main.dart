@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'features/app_update/providers/app_update_provider.dart';
 import 'features/auth_profile/models/pilot_profile.dart';
 import 'features/auth_profile/providers/auth_profile_providers.dart';
 import 'features/auth_profile/screens/email_verification_screen.dart';
@@ -62,7 +63,11 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
         ref.read(obdConnectionModeProvider.notifier).onAppResumed();
+        ref.read(appUpdateProvider.notifier).refreshInstallPermissionOnResume();
       },
+    );
+    Future<void>.microtask(
+      () => ref.read(appUpdateProvider.notifier).checkForUpdatesSilentlyOnce(),
     );
   }
 

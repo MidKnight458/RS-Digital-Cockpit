@@ -64,6 +64,7 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val LAUNCHER_CHANNEL = "com.renaultsport.clio172/launcher"
         private const val RFCOMM_CHANNEL = "com.renaultsport.clio172/rfcomm"
+        private const val APP_UPDATE_CHANNEL = "com.rs.digital.cockpit/app_update"
         private const val BT_PERMISSION_REQ_CODE = 1720
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
@@ -299,6 +300,48 @@ class MainActivity : FlutterFragmentActivity() {
                             val apps = queryInstalledLaunchableApps()
                             runOnUiThread { result.success(apps) }
                         }
+                    }
+                    "openExternalUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        result.success(openValidatedExternalHttpsUrl(url))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 3. Canal de Actualizaciones In-App desde GitHub Releases
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_UPDATE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInstalledVersion" -> {
+                        result.success(readInstalledVersionName())
+                    }
+                    "canRequestPackageInstalls" -> {
+                        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            packageManager.canRequestPackageInstalls()
+                        } else {
+                            true
+                        }
+                        result.success(allowed)
+                    }
+                    "openInstallUnknownAppsSettings" -> {
+                        val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                ).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(intent)
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        } else {
+                            true
+                        }
+                        result.success(opened)
                     }
                     else -> result.notImplemented()
                 }
@@ -960,6 +1003,42 @@ class MainActivity : FlutterFragmentActivity() {
             apps
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readInstalledVersionName(): String {
+        return try {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            pkgInfo.versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun openValidatedExternalHttpsUrl(rawUrl: String): Boolean {
+        return try {
+            val uri = Uri.parse(rawUrl.trim())
+            if (!uri.scheme.equals("https", ignoreCase = true) ||
+                uri.host.isNullOrBlank() ||
+                !uri.userInfo.isNullOrEmpty()
+            ) {
+                return false
+            }
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

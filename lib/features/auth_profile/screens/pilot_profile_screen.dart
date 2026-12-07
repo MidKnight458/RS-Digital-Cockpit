@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../app_update/widgets/app_update_widgets.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../providers/auth_profile_providers.dart';
 import 'auth_screen.dart';
@@ -515,6 +516,11 @@ class PilotProfileScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 14),
+
+              // 4. Actualizaciones automáticas de la app desde GitHub Releases
+              const AppUpdatesSettingsCard(),
             ],
           ),
         ),
