@@ -23,6 +23,14 @@
           }
         },
         {
+          "client_id": "796311716232-o9b2e50olvtdou8os2u5ib2jcf0025e4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rs.digital.cockpit",
+            "certificate_hash": "970aa12a37b228681a3ce7cb609770d61d3d9b9a"
+          }
+        },
+        {
           "client_id": "796311716232-951hm0hctbuqj3lgjhoek1crkrcrstkr.apps.googleusercontent.com",
           "client_type": 3
         }
