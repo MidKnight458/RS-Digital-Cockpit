@@ -511,7 +511,7 @@ class _SimulatorTempQuickChip extends ConsumerWidget {
     final isCold = coolantTempC < coldThreshold;
     final chipColor = isCold
         ? RenaultSportPalette.coldEngineAmber
-        : RenaultSportPalette.oemShiftGreen;
+        : RenaultSportPalette.shiftGreen(context);
 
     return Padding(
       padding: const EdgeInsets.only(right: 6),

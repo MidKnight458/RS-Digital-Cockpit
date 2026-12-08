@@ -12,6 +12,7 @@ import '../../firebase_options.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../cloud_sync_fcm/fcm_notification_service.dart';
 import '../settings/providers/app_settings_provider.dart';
+import '../telemetry/providers/telemetry_providers.dart';
 
 /// Filtros simples del mapa en TRACK
 enum TrackMapFilter {
@@ -130,6 +131,7 @@ class TrackMapTelemetryState {
   final double currentLapElapsedSec;
   final List<TrackLapEntry> completedLaps;
   final String? firebaseSyncStatus;
+  final bool followDriverOnTrackMap;
 
   const TrackMapTelemetryState({
     required this.currentGpsPosition,
@@ -155,6 +157,7 @@ class TrackMapTelemetryState {
     this.currentLapElapsedSec = 0.0,
     this.completedLaps = const <TrackLapEntry>[],
     this.firebaseSyncStatus,
+    this.followDriverOnTrackMap = true,
   });
 
   double? get bestLapSec {
@@ -193,6 +196,7 @@ class TrackMapTelemetryState {
     List<TrackLapEntry>? completedLaps,
     String? firebaseSyncStatus,
     bool clearFirebaseSyncStatus = false,
+    bool? followDriverOnTrackMap,
   }) {
     return TrackMapTelemetryState(
       currentGpsPosition: currentGpsPosition ?? this.currentGpsPosition,
@@ -234,6 +238,8 @@ class TrackMapTelemetryState {
       firebaseSyncStatus: clearFirebaseSyncStatus
           ? null
           : (firebaseSyncStatus ?? this.firebaseSyncStatus),
+      followDriverOnTrackMap:
+          followDriverOnTrackMap ?? this.followDriverOnTrackMap,
     );
   }
 }
@@ -254,11 +260,39 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
   Timer? _lapStopwatchTimer;
   DateTime? _currentLapStartedAt;
   DateTime _lastGeocodeAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastFullTrackFollowAt = DateTime.fromMillisecondsSinceEpoch(0);
   LatLng? _previousGpsForOdometer;
   String? _activeFirebaseSessionKey;
 
   GoogleMapController? _miniMapController;
   GoogleMapController? _fullTrackMapController;
+
+  /// Agrega un punto a la polilínea manteniendo la cola reciente y filtrando saltos GPS irreales.
+  static List<LatLng> appendRoutePoint(
+    List<LatLng> existing,
+    LatLng next, {
+    int maxPoints = 2000,
+    double minStepMeters = 3.0,
+    double maxJumpMeters = 150.0,
+  }) {
+    if (existing.isEmpty) {
+      return <LatLng>[next];
+    }
+    final dist = Geolocator.distanceBetween(
+      existing.last.latitude,
+      existing.last.longitude,
+      next.latitude,
+      next.longitude,
+    );
+    if (dist < minStepMeters || dist > maxJumpMeters) {
+      return existing;
+    }
+    final nextList = <LatLng>[...existing, next];
+    if (nextList.length > maxPoints) {
+      return nextList.sublist(nextList.length - maxPoints);
+    }
+    return nextList;
+  }
 
   @override
   TrackMapTelemetryState build() {
@@ -303,18 +337,33 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     _fullTrackMapController = controller;
     ensureGpsTrackingActive();
     if (state.hasRealGpsFix) {
-      _animateMapTo(_fullTrackMapController, state.currentGpsPosition,
-          zoom: 15.6);
+      _animateMapTo(
+        _fullTrackMapController,
+        state.currentGpsPosition,
+        zoom: 16.2,
+        bearing: state.currentSpeedMps >= 1.5 ? state.currentHeading : 0.0,
+      );
+    }
+  }
+
+  void pauseTrackMapFollow() {
+    if (state.followDriverOnTrackMap) {
+      state = state.copyWith(followDriverOnTrackMap: false);
     }
   }
 
   void centerCameraOnCurrentLocation() {
+    state = state.copyWith(followDriverOnTrackMap: true);
     _followMiniMapCamera(
       state.currentGpsPosition,
       bearing: state.currentHeading,
     );
-    _animateMapTo(_fullTrackMapController, state.currentGpsPosition,
-        zoom: 15.8);
+    _animateMapTo(
+      _fullTrackMapController,
+      state.currentGpsPosition,
+      zoom: 16.2,
+      bearing: state.currentSpeedMps >= 1.5 ? state.currentHeading : 0.0,
+    );
   }
 
   void _followMiniMapCamera(
@@ -344,12 +393,13 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     GoogleMapController? controller,
     LatLng target, {
     double zoom = 15.8,
+    double bearing = 0.0,
   }) {
     if (controller == null) return;
     try {
       controller.animateCamera(
         CameraUpdate.newCameraPosition(
-          CameraPosition(target: target, zoom: zoom),
+          CameraPosition(target: target, zoom: zoom, bearing: bearing),
         ),
       );
     } catch (_) {}
@@ -442,12 +492,24 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     final nextLatLng = LatLng(pos.latitude, pos.longitude);
     final nextSpeedMps =
         (!pos.speed.isNaN && pos.speed >= 0.0) ? pos.speed : 0.0;
+    final nextSpeedKmh = nextSpeedMps * 3.6;
     final hasValidHeading =
         !pos.heading.isNaN && pos.heading >= 0.0 && nextSpeedMps >= 1.2;
     final nextHeading = hasValidHeading ? pos.heading : state.currentHeading;
+    final isAccurateFix = pos.accuracy.isNaN || pos.accuracy <= 35.0;
+
+    // Alimentar cronómetro 0-100 km/h y velocidad máxima por GPS si OBD no está activo
+    ref
+        .read(zeroToHundredSprintProvider.notifier)
+        .ingestSpeedSample(nextSpeedKmh, isObd: false);
+    if (nextSpeedKmh >= 1.0 && nextSpeedKmh <= 280.0) {
+      ref
+          .read(telemetrySessionStatsProvider.notifier)
+          .recordGpsSpeed(nextSpeedKmh.round());
+    }
 
     // 1. Integrar distancia GPS real al odómetro automático de mantenimiento
-    if (_previousGpsForOdometer != null) {
+    if (isAccurateFix && _previousGpsForOdometer != null) {
       final meters = Geolocator.distanceBetween(
         _previousGpsForOdometer!.latitude,
         _previousGpsForOdometer!.longitude,
@@ -460,25 +522,14 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
             .addDrivenDistanceKm(meters / 1000.0);
       }
     }
-    _previousGpsForOdometer = nextLatLng;
+    if (isAccurateFix || _previousGpsForOdometer == null) {
+      _previousGpsForOdometer = nextLatLng;
+    }
 
-    // 2. Actualizar trazado de ruta SOLO si el desplazamiento >= 2m durante una sesión de laps
+    // 2. Actualizar trazado de ruta manteniendo los puntos más recientes (evita líneas rectas en vueltas en U)
     var updatedRoute = state.routePolylinePoints;
-    if (state.isLapSessionActive) {
-      final shouldAppend = updatedRoute.isEmpty ||
-          Geolocator.distanceBetween(
-                updatedRoute.last.latitude,
-                updatedRoute.last.longitude,
-                nextLatLng.latitude,
-                nextLatLng.longitude,
-              ) >=
-              2.0;
-      if (shouldAppend) {
-        updatedRoute = <LatLng>[
-          ...state.routePolylinePoints.take(300),
-          nextLatLng,
-        ];
-      }
+    if (state.isLapSessionActive && isAccurateFix) {
+      updatedRoute = appendRoutePoint(state.routePolylinePoints, nextLatLng);
     }
 
     // 3. Lógica de detección automática de cruce por el Punto de Partida (Laps)
@@ -512,6 +563,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
         lapElapsed = 0.0;
         hasLeftZone = false;
         lapJustCompleted = true;
+        updatedRoute = <LatLng>[nextLatLng];
       }
     }
 
@@ -533,8 +585,18 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       bearing: nextHeading,
       instant: isInitialFix,
     );
-    if (isInitialFix) {
-      _animateMapTo(_fullTrackMapController, nextLatLng, zoom: 15.6);
+    final now = DateTime.now();
+    if (_fullTrackMapController != null &&
+        state.followDriverOnTrackMap &&
+        (isInitialFix ||
+            now.difference(_lastFullTrackFollowAt).inMilliseconds >= 700)) {
+      _lastFullTrackFollowAt = now;
+      _animateMapTo(
+        _fullTrackMapController,
+        nextLatLng,
+        zoom: 16.2,
+        bearing: nextSpeedMps >= 1.5 ? nextHeading : 0.0,
+      );
     }
 
     // Actualizar nombre de la calle actual cada 15s (o al primer fix)

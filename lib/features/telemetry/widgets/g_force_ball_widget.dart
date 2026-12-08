@@ -19,6 +19,8 @@ class GForceBallWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final goldColor = RenaultSportPalette.accentGold(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryAccent = Theme.of(context).colorScheme.primary;
     final gState = ref.watch(gForceSensorProvider);
@@ -67,19 +69,17 @@ class GForceBallWidget extends ConsumerWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: RenaultSportPalette.oemShiftGreen
-                              .withValues(alpha: 0.16),
+                          color: shiftGreen.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: RenaultSportPalette.oemShiftGreen
-                                .withValues(alpha: 0.7),
+                            color: shiftGreen.withValues(alpha: 0.7),
                           ),
                         ),
                         child: Text(
                           l10n.pick('CALIBRAR', 'CALIBRATE'),
                           style: AppTheme.telemetryNumericStyle(
                             fontSize: 9.5,
-                            color: RenaultSportPalette.oemShiftGreen,
+                            color: shiftGreen,
                           ),
                         ),
                       ),
@@ -210,13 +210,13 @@ class GForceBallWidget extends ConsumerWidget {
                     label: 'LON',
                     value:
                         '${gState.longitudinalG >= 0 ? '+' : ''}${gState.longitudinalG.toStringAsFixed(2)}G',
-                    color: RenaultSportPalette.siriusLiquidYellow,
+                    color: goldColor,
                   ),
                   const SizedBox(width: 16),
                   _GReadoutChip(
                     label: 'YAW',
                     value: '${gState.yawRateDegSec.toStringAsFixed(0)}°/s',
-                    color: RenaultSportPalette.oemShiftGreen,
+                    color: shiftGreen,
                   ),
                 ],
               ),

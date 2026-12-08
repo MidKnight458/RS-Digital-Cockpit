@@ -1,14 +1,19 @@
-import 'dart:ui';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/l10n/app_l10n.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/launcher/car_launcher_service.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/providers/app_settings_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/providers/telemetry_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models/vehicle_garage_models.dart';
@@ -499,7 +504,7 @@ void main() {
       expect(container.read(settingsMobileDetailOpenProvider), isFalse);
       expect(
         container.read(selectedSettingsCategoryProvider),
-        equals(SettingsCategory.displayPerformance),
+        equals(SettingsCategory.accountUpdates),
       );
 
       // Re-tocar Ajustes en el dock mantiene o restaura la pantalla principal de Ajustes.
@@ -507,7 +512,7 @@ void main() {
       expect(container.read(settingsMobileDetailOpenProvider), isFalse);
       expect(
         container.read(selectedSettingsCategoryProvider),
-        equals(SettingsCategory.displayPerformance),
+        equals(SettingsCategory.accountUpdates),
       );
 
       // El botón Atrás retrocede por el historial: AJUSTES -> GARAGE -> AJUSTES -> MULTIMEDIA -> COCKPIT -> false.
@@ -561,6 +566,244 @@ void main() {
         isSpanish: false,
       );
       expect(overheatAction.voice?.message, contains('105 degrees'));
+    });
+  });
+
+  group(
+      '7. Mejoras v2.6.0 (Tema Auto, Odómetro ECU/GPS, Track Polyline, 0-100 y Combustible)',
+      () {
+    test(
+        'Tema por defecto es ThemeMode.system y Cuenta encabeza la lista de Ajustes',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(themeModeProvider), equals(ThemeMode.system));
+      expect(SettingsCategory.values.first,
+          equals(SettingsCategory.accountUpdates));
+      expect(
+        container.read(selectedSettingsCategoryProvider),
+        equals(SettingsCategory.accountUpdates),
+      );
+    });
+
+    test('Parser ECU decodifica PID 01A6 (odómetro), PID 0131 y marcha JC5-129',
+        () {
+      expect(
+        Sirius34KwpParser.parseOdometerKm('41 A6 00 1E 84 80'),
+        equals(200000.0),
+      );
+      expect(
+        Sirius34KwpParser.parseDistanceSinceCodesClearedKm('41 31 01 F4'),
+        equals(500),
+      );
+      expect(
+        Sirius34KwpParser.estimateGearJc5129(3000.0, 64),
+        equals(3),
+      );
+      expect(Sirius34KwpParser.estimateGearJc5129(850.0, 0), equals(0));
+    });
+
+    test(
+        'Polilínea de Track mantiene puntos recientes tras >300 pasos y filtra saltos irreales',
+        () {
+      var points = <LatLng>[];
+      const baseLat = 20.6597;
+      const baseLng = -103.3496;
+
+      // 350 avances secuenciales de ~11m c/u (~0.0001° lat): no debe truncar la cabeza y quedar recto al #300
+      for (var i = 0; i < 350; i++) {
+        points = TrackMapTelemetryNotifier.appendRoutePoint(
+          points,
+          LatLng(baseLat + (i * 0.0001), baseLng),
+        );
+      }
+      expect(points.length, equals(350));
+
+      // Jitter < 3m se ignora
+      final afterJitter = TrackMapTelemetryNotifier.appendRoutePoint(
+        points,
+        LatLng(points.last.latitude + 0.000005, points.last.longitude),
+      );
+      expect(afterJitter.length, equals(350));
+
+      // Teletransporte > 150m se descarta
+      final afterJump = TrackMapTelemetryNotifier.appendRoutePoint(
+        points,
+        LatLng(points.last.latitude + 0.01, points.last.longitude),
+      );
+      expect(afterJump.length, equals(350));
+    });
+
+    test(
+        'Cronómetro automático 0-100 arma, mide split 0-60 y guarda resultado en Blackbox sin depender de TPS',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final sprint = container.read(zeroToHundredSprintProvider.notifier);
+      final t0 = DateTime(2026, 12, 8, 12, 0, 0);
+
+      // 1. Detenido <= 2.5 km/h arma el cronómetro
+      sprint.ingestSpeedSample(0.0, now: t0, isObd: true);
+      expect(
+        container.read(zeroToHundredSprintProvider).phase,
+        equals(ZeroToHundredPhase.armedReady),
+      );
+
+      // 2. Arranca > 4.0 km/h
+      sprint.ingestSpeedSample(
+        8.0,
+        now: t0.add(const Duration(milliseconds: 200)),
+        isObd: true,
+      );
+      expect(
+        container.read(zeroToHundredSprintProvider).phase,
+        equals(ZeroToHundredPhase.running),
+      );
+
+      // 3. Alcanza 60 km/h a los 3.10s del lanzamiento
+      sprint.ingestSpeedSample(
+        62.0,
+        now: t0.add(const Duration(milliseconds: 3300)),
+        isObd: true,
+      );
+      expect(
+        container.read(zeroToHundredSprintProvider).zeroToSixtySec,
+        closeTo(3.10, 0.02),
+      );
+
+      // 4. Alcanza 100 km/h a los 7.45s del lanzamiento
+      sprint.ingestSpeedSample(
+        102.0,
+        now: t0.add(const Duration(milliseconds: 7650)),
+        isObd: true,
+      );
+      final completed = container.read(zeroToHundredSprintProvider);
+      expect(completed.phase, equals(ZeroToHundredPhase.completed));
+      expect(completed.lastCompletedSec, closeTo(7.45, 0.02));
+      expect(completed.bestZeroToHundredSec, closeTo(7.45, 0.02));
+      expect(
+        container.read(telemetrySessionStatsProvider).bestZeroToHundredSec,
+        closeTo(7.45, 0.02),
+      );
+    });
+
+    test(
+        'Odómetro automático deduplica OBD2 vs GPS y sincroniza con PIDs ECU 01A6/0131',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final fcm = container.read(fcmTopicsProvider.notifier);
+      await fcm.updateVehicleOdometerKm(150000.0);
+      final t0 = DateTime(2026, 12, 8, 12, 0, 0);
+
+      // Muestra OBD2 avanza odómetro y suprime GPS mientras OBD siga reciente (< 8s)
+      await fcm.addDrivenDistanceKm(
+        1.5,
+        source: OdometerSource.obdSpeed,
+        now: t0,
+      );
+      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
+          closeTo(150001.5, 0.001));
+      expect(container.read(fcmTopicsProvider).odometerSource,
+          equals(OdometerSource.obdSpeed));
+
+      await fcm.addDrivenDistanceKm(
+        0.8,
+        source: OdometerSource.gps,
+        now: t0.add(const Duration(seconds: 4)),
+      );
+      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
+          closeTo(150001.5, 0.001));
+
+      // Expirada ventana de 8s sin OBD2, GPS vuelve a sumar
+      await fcm.addDrivenDistanceKm(
+        0.5,
+        source: OdometerSource.gps,
+        now: t0.add(const Duration(seconds: 10)),
+      );
+      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
+          closeTo(150002.0, 0.001));
+      expect(container.read(fcmTopicsProvider).odometerSource,
+          equals(OdometerSource.gps));
+
+      // PID 01A6 absoluto adopta valor mayor de la ECU
+      await fcm.syncOdometerFromEcuAbsolute(150120.5, now: t0);
+      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
+          closeTo(150120.5, 0.001));
+      expect(container.read(fcmTopicsProvider).odometerSource,
+          equals(OdometerSource.ecuAbsolute));
+
+      // PID 0131 se ignora durante ventana autoritativa de 120s tras 01A6 y luego suma deltas positivos
+      final afterEcuWindow = t0.add(const Duration(seconds: 130));
+      await fcm.ingestEcuDistanceSinceClearKm(500, now: afterEcuWindow);
+      await fcm.ingestEcuDistanceSinceClearKm(512, now: afterEcuWindow);
+      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
+          closeTo(150132.5, 0.001));
+      expect(container.read(fcmTopicsProvider).odometerSource,
+          equals(OdometerSource.ecuPid31));
+    });
+
+    test(
+        'Combustible v2.6 agrega cargas parciales entre llenos y estima autonomía restante del tanque',
+        () {
+      final summary = FuelEfficiencySummary.fromLogs(
+        <FuelLogEntry>[
+          FuelLogEntry(
+            id: 'f1',
+            date: DateTime(2026, 12, 1),
+            odometerKm: 100000,
+            liters: 45.0,
+            totalCostMxn: 1125.0,
+            fullTank: true,
+            fuelGrade: '93',
+            station: 'Shell',
+          ),
+          FuelLogEntry(
+            id: 'f2',
+            date: DateTime(2026, 12, 3),
+            odometerKm: 100180,
+            liters: 15.0,
+            totalCostMxn: 390.0,
+            fullTank: false,
+            fuelGrade: '93',
+          ),
+          FuelLogEntry(
+            id: 'f3',
+            date: DateTime(2026, 12, 6),
+            odometerKm: 100400,
+            liters: 25.0,
+            totalCostMxn: 650.0,
+            fullTank: true,
+            fuelGrade: '93',
+          ),
+        ],
+        tankCapacityLiters: 50.0,
+        currentOdometerKm: 100500.0,
+        now: DateTime(2026, 12, 8),
+      );
+
+      // 400 km / (15 L parcial + 25 L lleno) = 10.0 km/L
+      expect(summary.perEntryKmPerLiter['f3'], closeTo(10.0, 0.01));
+      expect(summary.averageKmPerLiter, closeTo(10.0, 0.01));
+      expect(summary.bestKmPerLiter, closeTo(10.0, 0.01));
+      expect(summary.worstKmPerLiter, closeTo(10.0, 0.01));
+      expect(summary.costPerKmMxn, closeTo((390.0 + 650.0) / 400.0, 0.01));
+      expect(summary.lastPricePerLiter, closeTo(26.0, 0.01));
+      expect(summary.trendPoints.length, equals(1));
+      expect(summary.estimatedFullTankRangeKm, closeTo(500.0, 0.01));
+      // 100 km recorridos desde 100400 a 10 km/L = 10 L consumidos -> 40 L / 50 L = 0.80 -> 400 km
+      expect(summary.estimatedFuelRemainingRatio, closeTo(0.80, 0.01));
+      expect(summary.estimatedRemainingRangeKm, closeTo(400.0, 0.01));
+
+      const cfg = VehicleEngineConfig(fuelTankCapacityLiters: 48.0);
+      final restoredCfg = VehicleEngineConfig.fromJson(cfg.toJson());
+      expect(restoredCfg.fuelTankCapacityLiters, equals(48.0));
     });
   });
 }

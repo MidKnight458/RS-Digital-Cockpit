@@ -30,15 +30,14 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final coolantColor = frame.coolantTempC >= 102.0
         ? RenaultSportPalette.revLimiterRed
-        : (isCold
-            ? RenaultSportPalette.coldEngineAmber
-            : RenaultSportPalette.oemShiftGreen);
+        : (isCold ? RenaultSportPalette.coldEngineAmber : shiftGreen);
 
     final batteryColor = frame.batteryVolts > 0 && frame.batteryVolts < 11.8
         ? RenaultSportPalette.coldEngineAmber
-        : Colors.cyanAccent;
+        : RenaultSportPalette.accentCyan(context);
 
     final gauges = <Widget>[
       _MiniRadialGaugeCard(
@@ -86,7 +85,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         maxValue: 110.0,
         displayValue: '${frame.intakeMapKpa} kPa',
         subtitle: l10n.pick('COLECTOR F4R', 'F4R MANIFOLD'),
-        accentColor: RenaultSportPalette.siriusLiquidYellow,
+        accentColor: RenaultSportPalette.accentGold(context),
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),
@@ -97,7 +96,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         maxValue: 45.0,
         displayValue: '${frame.timingAdvance.toStringAsFixed(1)}°',
         subtitle: l10n.pick('ENCENDIDO', 'IGNITION'),
-        accentColor: RenaultSportPalette.oemShiftGreen,
+        accentColor: shiftGreen,
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),

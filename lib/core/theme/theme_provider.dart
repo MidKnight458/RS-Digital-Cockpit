@@ -12,7 +12,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
     _loadSavedTheme();
-    return ThemeMode.dark;
+    return ThemeMode.system;
   }
 
   Future<void> _loadSavedTheme() async {

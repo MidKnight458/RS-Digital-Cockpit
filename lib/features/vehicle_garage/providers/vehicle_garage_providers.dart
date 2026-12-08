@@ -16,8 +16,17 @@ class VehicleGarageState {
     this.fuelLogs = const <FuelLogEntry>[],
   });
 
-  FuelEfficiencySummary get fuelSummary =>
-      FuelEfficiencySummary.fromLogs(fuelLogs);
+  FuelEfficiencySummary get fuelSummary => FuelEfficiencySummary.fromLogs(
+        fuelLogs,
+        tankCapacityLiters: engineConfig.fuelTankCapacityLiters,
+      );
+
+  FuelEfficiencySummary fuelSummaryForOdometer(double currentOdometerKm) =>
+      FuelEfficiencySummary.fromLogs(
+        fuelLogs,
+        tankCapacityLiters: engineConfig.fuelTankCapacityLiters,
+        currentOdometerKm: currentOdometerKm,
+      );
 
   VehicleGarageState copyWith({
     VehicleEngineConfig? engineConfig,

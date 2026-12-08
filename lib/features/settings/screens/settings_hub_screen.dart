@@ -464,11 +464,21 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   runSpacing: 8,
                   children: [
                     ChoiceChip(
+                      key: const ValueKey<String>('theme_chip_system'),
                       selected: themeMode == ThemeMode.system,
+                      showCheckmark: false,
                       avatar:
                           const Icon(Icons.brightness_auto_rounded, size: 17),
-                      label:
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(l10n.pick('Auto (Android)', 'Auto (Android)')),
+                          if (themeMode == ThemeMode.system) ...[
+                            const SizedBox(width: 5),
+                            Icon(Icons.check_rounded, size: 15, color: primary),
+                          ],
+                        ],
+                      ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.system
@@ -479,10 +489,21 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                           themeNotifier.setThemeMode(ThemeMode.system),
                     ),
                     ChoiceChip(
+                      key: const ValueKey<String>('theme_chip_dark'),
                       selected: themeMode == ThemeMode.dark,
+                      showCheckmark: false,
                       avatar: const Icon(Icons.nightlight_round, size: 17),
-                      label: Text(l10n.pick(
-                          'Oscuro (Night Stage)', 'Dark (Night Stage)')),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.pick(
+                              'Oscuro (Night Stage)', 'Dark (Night Stage)')),
+                          if (themeMode == ThemeMode.dark) ...[
+                            const SizedBox(width: 5),
+                            Icon(Icons.check_rounded, size: 15, color: primary),
+                          ],
+                        ],
+                      ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.dark
@@ -493,10 +514,21 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                           themeNotifier.setThemeMode(ThemeMode.dark),
                     ),
                     ChoiceChip(
+                      key: const ValueKey<String>('theme_chip_light'),
                       selected: themeMode == ThemeMode.light,
+                      showCheckmark: false,
                       avatar: const Icon(Icons.wb_sunny_rounded, size: 17),
-                      label: Text(l10n.pick(
-                          'Claro (Daylight Cup)', 'Light (Daylight Cup)')),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.pick(
+                              'Claro (Daylight Cup)', 'Light (Daylight Cup)')),
+                          if (themeMode == ThemeMode.light) ...[
+                            const SizedBox(width: 5),
+                            Icon(Icons.check_rounded, size: 15, color: primary),
+                          ],
+                        ],
+                      ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.light
@@ -594,14 +626,21 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   runSpacing: 10,
                   children: ClusterSkinEdition.values.map((skin) {
                     final selected = activeSkin == skin;
+                    final chipAccent = isDark
+                        ? skin.primaryDialColor
+                        : (skin == ClusterSkinEdition.clioV6Trophy
+                            ? RenaultSportPalette.accentGold(context)
+                            : skin.primaryDialColor);
                     return ChoiceChip(
+                      key: ValueKey<String>('skin_chip_${skin.name}'),
                       selected: selected,
-                      selectedColor: skin.primaryDialColor.withValues(
+                      showCheckmark: false,
+                      selectedColor: chipAccent.withValues(
                         alpha: 0.22,
                       ),
                       side: BorderSide(
                         color: selected
-                            ? skin.primaryDialColor
+                            ? chipAccent
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
                       avatar: Container(
@@ -609,22 +648,30 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                         height: 14,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: skin.primaryDialColor,
+                          color: chipAccent,
                           border: Border.all(
                             color: skin.needleColor,
                             width: 2,
                           ),
                         ),
                       ),
-                      label: Text(
-                        selected
-                            ? '${skin.label} (${l10n.pick('ACTIVO', 'ACTIVE')})'
-                            : skin.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                        ),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            skin.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                          if (selected) ...[
+                            const SizedBox(width: 5),
+                            Icon(Icons.check_rounded,
+                                size: 15, color: chipAccent),
+                          ],
+                        ],
                       ),
                       onSelected: (_) => ref
                           .read(clusterSkinProvider.notifier)
@@ -740,7 +787,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                           50)
                       .round()
                       .clamp(1, 50),
-                  accentColor: RenaultSportPalette.oemShiftGreen,
+                  accentColor: RenaultSportPalette.shiftGreen(context),
                   onChanged: (v) => garageNotifier.updateEngineConfig(
                     config.copyWith(
                       shiftLightRpm: (v / 50).round() * 50.0,
@@ -994,7 +1041,7 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.black12,
+                color: RenaultSportPalette.cardInsetBg(context),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: primary.withValues(alpha: 0.35)),
               ),
@@ -1065,9 +1112,9 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 obdAdapter.lastAutoSaveSummary!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: RenaultSportPalette.oemShiftGreen,
+                  color: RenaultSportPalette.shiftGreen(context),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1164,7 +1211,7 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.black12,
+                    color: RenaultSportPalette.cardInsetBg(context),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: primary.withValues(alpha: 0.35)),
                   ),
@@ -1188,6 +1235,14 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                         '${l10n.pick('Flujo fijo Android', 'Fixed Android volume')}: ${hw.isVolumeFixed ? l10n.pick('Sí (MCU/DSP externo)', 'Yes (external MCU/DSP)') : l10n.pick('No (Software Android)', 'No (Android mixer)')} • '
                         '${l10n.pick('Paso actual', 'Step')}: ${mediaState.currentStep}/${mediaState.maxStep}',
                         style: const TextStyle(fontSize: 11.5),
+                      ),
+                      Text(
+                        '${l10n.pick('Canal de audio activo', 'Active audio channel')}: ${hw.localizedVolumeBackendName(l10n)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: RenaultSportPalette.shiftGreen(context),
+                        ),
                       ),
                       Text(
                         '${l10n.pick('Acelerómetro', 'Accelerometer')}: ${hw.hasAccelerometer ? l10n.pick('Sí', 'Yes') : 'No'} • '

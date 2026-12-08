@@ -7,6 +7,11 @@ import '../models/app_settings_models.dart';
 
 /// Categorías del menú unificado **AJUSTES**.
 enum SettingsCategory {
+  accountUpdates(
+    'Cuenta, Nube y App',
+    'Respaldo Firebase opcional, notificaciones y actualizaciones GitHub',
+    'CLOUD',
+  ),
   displayPerformance(
     'Pantalla y Rendimiento',
     'Modo pantalla automotriz, FPS, mapa ligero, tema y reposo',
@@ -31,11 +36,6 @@ enum SettingsCategory {
     'Audio y Car Launcher',
     'Volumen en pantallas chinas, diagnóstico hardware y launcher Android',
     'AUDIO',
-  ),
-  accountUpdates(
-    'Cuenta, Nube y App',
-    'Respaldo Firebase opcional, notificaciones y actualizaciones GitHub',
-    'CLOUD',
   );
 
   final String title;
@@ -89,7 +89,7 @@ enum SettingsCategory {
 
 class SelectedSettingsCategoryNotifier extends Notifier<SettingsCategory> {
   @override
-  SettingsCategory build() => SettingsCategory.displayPerformance;
+  SettingsCategory build() => SettingsCategory.accountUpdates;
 
   void select(SettingsCategory category) => state = category;
 }

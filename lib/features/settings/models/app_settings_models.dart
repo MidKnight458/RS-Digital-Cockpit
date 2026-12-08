@@ -341,6 +341,7 @@ class DeviceHardwareProfile {
   final bool isVolumeFixed;
   final String detectedPlatform;
   final bool isHeadUnit;
+  final String volumeBackend;
   final String manufacturer;
   final String brand;
   final String model;
@@ -358,6 +359,7 @@ class DeviceHardwareProfile {
     this.isVolumeFixed = false,
     this.detectedPlatform = 'standard_android',
     this.isHeadUnit = false,
+    this.volumeBackend = 'android_stream',
     this.manufacturer = '',
     this.brand = '',
     this.model = '',
@@ -403,6 +405,29 @@ class DeviceHardwareProfile {
         _ => l10n.pick(
             'Android Estándar (Teléfono / Tablet)',
             'Standard Android (Phone / Tablet)',
+          ),
+      };
+
+  String localizedVolumeBackendName(AppL10n l10n) => switch (volumeBackend) {
+        'fyt_mcu' => l10n.pick(
+            'Bus MCU FYT (com.syu.ms sonido maestro)',
+            'FYT MCU Bus (com.syu.ms master audio)',
+          ),
+        'car_audio' => l10n.pick(
+            'CarAudioManager Automotriz',
+            'Automotive CarAudioManager',
+          ),
+        'microntek_mcu' => l10n.pick(
+            'MCU Microntek (IR Key Broadcast)',
+            'Microntek MCU (IR Key Broadcast)',
+          ),
+        'master_key_event' => l10n.pick(
+            'Volumen Maestro Sistema / Teclas MCU',
+            'Master System / MCU Key Volume',
+          ),
+        _ => l10n.pick(
+            'Mezclador Estándar Android (STREAM_MUSIC)',
+            'Standard Android Mixer (STREAM_MUSIC)',
           ),
       };
 
@@ -455,6 +480,7 @@ class DeviceHardwareProfile {
       detectedPlatform:
           (raw['detectedPlatform'] as String?) ?? 'standard_android',
       isHeadUnit: (raw['isHeadUnit'] as bool?) ?? false,
+      volumeBackend: (raw['volumeBackend'] as String?) ?? 'android_stream',
       manufacturer: (raw['manufacturer'] as String?) ?? '',
       brand: (raw['brand'] as String?) ?? '',
       model: (raw['model'] as String?) ?? '',

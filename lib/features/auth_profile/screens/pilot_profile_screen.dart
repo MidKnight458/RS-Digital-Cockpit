@@ -49,6 +49,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
     final authNotifier = ref.read(pilotAuthProvider.notifier);
     final formState = ref.watch(authUiFormProvider);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final canEditAvatar = profile?.canEditAvatar ?? false;
 
     return Column(
@@ -144,7 +145,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: canEditAvatar
-                                ? RenaultSportPalette.oemShiftGreen
+                                ? shiftGreen
                                 : RenaultSportPalette.coldEngineAmber,
                             width: 2.5,
                           ),
@@ -176,7 +177,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
                           color: canEditAvatar
-                              ? RenaultSportPalette.oemShiftGreen
+                              ? shiftGreen
                               : const Color(0xFF334155),
                           shape: BoxShape.circle,
                         ),
@@ -322,6 +323,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
     final fcmTopics = ref.watch(fcmTopicsProvider);
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
 
     return Card(
       child: Padding(
@@ -373,7 +375,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.black26,
+                color: RenaultSportPalette.cardInsetBg(context),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: primary.withValues(alpha: 0.4)),
               ),
@@ -400,7 +402,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                             '${fcmTopics.vehicleOdometerKm.toStringAsFixed(1)} KM',
                             style: AppTheme.digitalDisplayStyle(
                               fontSize: 26,
-                              color: RenaultSportPalette.oemShiftGreen,
+                              color: shiftGreen,
                             ),
                           ),
                         ),
@@ -408,22 +410,49 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: primary.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '+${fcmTopics.sessionDistanceKm.toStringAsFixed(2)} km ${l10n.pick('hoy', 'today')}',
-                      style: AppTheme.telemetryNumericStyle(
-                        fontSize: 12,
-                        color: primary,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: shiftGreen.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: shiftGreen.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          fcmTopics.odometerSource.localizedBadge(l10n),
+                          style: AppTheme.telemetryNumericStyle(
+                            fontSize: 9.5,
+                            color: shiftGreen,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '+${fcmTopics.sessionDistanceKm.toStringAsFixed(2)} km ${l10n.pick('hoy', 'today')}',
+                          style: AppTheme.telemetryNumericStyle(
+                            fontSize: 12,
+                            color: primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -570,15 +599,17 @@ class _ServiceMileageRow extends StatelessWidget {
         ? RenaultSportPalette.revLimiterRed
         : isSoon
             ? RenaultSportPalette.coldEngineAmber
-            : RenaultSportPalette.oemShiftGreen;
+            : RenaultSportPalette.shiftGreen(context);
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.black12,
+        color: RenaultSportPalette.cardInsetBg(context),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDue || isSoon ? statusColor : Colors.white12,
+          color: isDue || isSoon
+              ? statusColor
+              : RenaultSportPalette.cardInsetBorder(context),
         ),
       ),
       child: Column(
@@ -632,7 +663,7 @@ class _ServiceMileageRow extends StatelessWidget {
               value: usedRatio,
               minHeight: 6,
               color: statusColor,
-              backgroundColor: Colors.white12,
+              backgroundColor: RenaultSportPalette.cardInsetBorder(context),
             ),
           ),
         ],

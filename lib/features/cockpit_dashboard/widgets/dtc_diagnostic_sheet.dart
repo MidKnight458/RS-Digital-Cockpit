@@ -37,6 +37,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
     final dtcAsync = ref.watch(sirius34DtcProvider);
     final terminalLogsAsync = ref.watch(obdTerminalLogsProvider);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
     final hasSelectedDevice =
         adapterState.selectedDeviceName != null && !isSimulator;
@@ -68,7 +69,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             color: !adapterState.ecuEnabled
                                 ? Colors.grey
                                 : (adapterState.isConnected
-                                    ? RenaultSportPalette.oemShiftGreen
+                                    ? shiftGreen
                                     : primary),
                             size: 26,
                           ),
@@ -104,13 +105,13 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             ),
                             decoration: BoxDecoration(
                               color: (adapterState.ecuEnabled
-                                      ? RenaultSportPalette.oemShiftGreen
+                                      ? shiftGreen
                                       : Colors.grey)
                                   .withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: adapterState.ecuEnabled
-                                    ? RenaultSportPalette.oemShiftGreen
+                                    ? shiftGreen
                                     : Colors.grey,
                               ),
                             ),
@@ -124,7 +125,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 11,
                                     color: adapterState.ecuEnabled
-                                        ? RenaultSportPalette.oemShiftGreen
+                                        ? shiftGreen
                                         : Colors.grey,
                                   ),
                                 ),
@@ -133,8 +134,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                   materialTapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
                                   value: adapterState.ecuEnabled,
-                                  activeThumbColor:
-                                      RenaultSportPalette.oemShiftGreen,
+                                  activeThumbColor: shiftGreen,
                                   onChanged: (val) =>
                                       obdNotifier.setEcuEnabled(val),
                                 ),
@@ -149,9 +149,12 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.black12,
+                            color: RenaultSportPalette.cardInsetBg(context),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white12),
+                            border: Border.all(
+                              color:
+                                  RenaultSportPalette.cardInsetBorder(context),
+                            ),
                           ),
                           child: Row(
                             children: [
@@ -183,13 +186,12 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             ),
                             decoration: BoxDecoration(
                               color: adapterState.isConnected && !isSimulator
-                                  ? RenaultSportPalette.oemShiftGreen
-                                      .withValues(alpha: 0.12)
-                                  : Colors.black12,
+                                  ? shiftGreen.withValues(alpha: 0.12)
+                                  : RenaultSportPalette.cardInsetBg(context),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: adapterState.isConnected && !isSimulator
-                                    ? RenaultSportPalette.oemShiftGreen
+                                    ? shiftGreen
                                     : primary.withValues(alpha: 0.5),
                                 width: 1.3,
                               ),
@@ -202,7 +204,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       : Icons.bluetooth_searching_rounded,
                                   color:
                                       adapterState.isConnected && !isSimulator
-                                          ? RenaultSportPalette.oemShiftGreen
+                                          ? shiftGreen
                                           : primary,
                                   size: 22,
                                 ),
@@ -243,7 +245,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: AppTheme.telemetryNumericStyle(
                                           fontSize: 11,
-                                          color: Colors.white60,
+                                          color: RenaultSportPalette.subtleText(
+                                            context,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -295,16 +299,14 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: RenaultSportPalette.oemShiftGreen
-                                          .withValues(alpha: 0.16),
+                                      color: shiftGreen.withValues(alpha: 0.16),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
                                       'OK',
                                       style: AppTheme.telemetryNumericStyle(
                                         fontSize: 10.5,
-                                        color:
-                                            RenaultSportPalette.oemShiftGreen,
+                                        color: shiftGreen,
                                       ),
                                     ),
                                   )
@@ -583,11 +585,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                   child: Center(
                                     child: Column(
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.check_circle_outline_rounded,
                                           size: 40,
-                                          color:
-                                              RenaultSportPalette.oemShiftGreen,
+                                          color: shiftGreen,
                                         ),
                                         const SizedBox(height: 8),
                                         Text(
@@ -764,6 +765,7 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
     final adapterState = ref.watch(obdConnectionModeProvider);
     final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
     final devices = adapterState.pairedDevices;
 
@@ -850,10 +852,10 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.bluetooth_disabled_rounded,
                               size: 40,
-                              color: Colors.white54,
+                              color: RenaultSportPalette.subtleText(context),
                             ),
                             const SizedBox(height: 10),
                             Text(
@@ -904,19 +906,20 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 color: isSelectedAndReady
-                                    ? RenaultSportPalette.oemShiftGreen
-                                        .withValues(alpha: 0.14)
+                                    ? shiftGreen.withValues(alpha: 0.14)
                                     : (isSelected
                                         ? primary.withValues(alpha: 0.12)
-                                        : Colors.black12),
+                                        : RenaultSportPalette.cardInsetBg(
+                                            context)),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: isSelectedAndReady
-                                      ? RenaultSportPalette.oemShiftGreen
+                                      ? shiftGreen
                                       : (isSelected ||
                                               device.looksLikeObdAdapter
                                           ? primary
-                                          : Colors.white12),
+                                          : RenaultSportPalette.cardInsetBorder(
+                                              context)),
                                   width: isSelected ? 1.8 : 1.0,
                                 ),
                               ),
@@ -927,7 +930,7 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                                         ? Icons.directions_car_filled_rounded
                                         : Icons.bluetooth_rounded,
                                     color: isSelectedAndReady
-                                        ? RenaultSportPalette.oemShiftGreen
+                                        ? shiftGreen
                                         : primary,
                                   ),
                                   const SizedBox(width: 12),
@@ -980,7 +983,10 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                                           device.macAddress,
                                           style: AppTheme.telemetryNumericStyle(
                                             fontSize: 11.5,
-                                            color: Colors.white60,
+                                            color:
+                                                RenaultSportPalette.subtleText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -997,15 +1003,17 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                                     )
                                   else if (isSelected &&
                                       adapterState.isConnected)
-                                    const Icon(
+                                    Icon(
                                       Icons.check_circle_rounded,
-                                      color: RenaultSportPalette.oemShiftGreen,
+                                      color: shiftGreen,
                                       size: 20,
                                     )
                                   else
-                                    const Icon(
+                                    Icon(
                                       Icons.chevron_right_rounded,
-                                      color: Colors.white54,
+                                      color: RenaultSportPalette.subtleText(
+                                        context,
+                                      ),
                                     ),
                                 ],
                               ),

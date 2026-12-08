@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -30,6 +31,8 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
+import android.os.Parcel
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -112,6 +115,40 @@ class MainActivity : FlutterFragmentActivity() {
     private var broadcastIsPlaying: Boolean = false
     private var broadcastPackage: String? = null
 
+    // Puente nativo de volumen maestro MCU (FYT com.syu.ms / CarAudioManager / Master KeyEvents)
+    @Volatile
+    private var fytToolkitBinder: IBinder? = null
+    @Volatile
+    private var fytSoundModuleBinder: IBinder? = null
+    @Volatile
+    private var fytServiceBound: Boolean = false
+    @Volatile
+    private var fytTrackedVolume: Int = 18
+    @Volatile
+    private var fytMaxVolume: Int = 36
+    @Volatile
+    private var lastVolumeBackend: String = "android_stream"
+
+    private val fytServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            fytToolkitBinder = service
+            fytSoundModuleBinder = queryFytRemoteModule(service, 4) // MODULE_CODE_SOUND = 4
+            if (fytSoundModuleBinder != null) {
+                lastVolumeBackend = "fyt_mcu"
+                tryReadFytSoundVolume()?.let { (cur, max) ->
+                    fytTrackedVolume = cur
+                    fytMaxVolume = max
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            fytToolkitBinder = null
+            fytSoundModuleBinder = null
+            fytServiceBound = false
+        }
+    }
+
     private val mediaBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
@@ -142,18 +179,37 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        volumeControlStream = AudioManager.STREAM_MUSIC
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
+        volumeControlStream = if (isHeadUnit) {
+            AudioManager.USE_DEFAULT_STREAM_TYPE
+        } else {
+            AudioManager.STREAM_MUSIC
+        }
+        if (platform == "fyt") {
+            ensureFytToolkitBound()
+        }
         registerMediaBroadcastReceiver()
     }
 
     override fun onResume() {
         super.onResume()
-        volumeControlStream = AudioManager.STREAM_MUSIC
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
+        volumeControlStream = if (isHeadUnit) {
+            AudioManager.USE_DEFAULT_STREAM_TYPE
+        } else {
+            AudioManager.STREAM_MUSIC
+        }
+        if (platform == "fyt" && fytSoundModuleBinder == null) {
+            ensureFytToolkitBound()
+        }
     }
 
     override fun onDestroy() {
         connectGeneration.incrementAndGet()
         abortActiveSockets()
+        tryUnbindFytToolkit()
         try {
             cabinTts?.stop()
             cabinTts?.shutdown()
@@ -792,8 +848,12 @@ class MainActivity : FlutterFragmentActivity() {
             val hasGyroscope = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
+            if (platform == "fyt") {
+                ensureFytToolkitBound()
+            }
             val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val effectiveBackend = resolvePredictedVolumeBackend(audio, platform, isHeadUnit)
 
             mapOf(
                 "hasAccelerometer" to hasAccelerometer,
@@ -801,6 +861,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "isVolumeFixed" to audio.isVolumeFixed,
                 "detectedPlatform" to platform,
                 "isHeadUnit" to isHeadUnit,
+                "volumeBackend" to effectiveBackend,
                 "manufacturer" to (Build.MANUFACTURER ?: ""),
                 "brand" to (Build.BRAND ?: ""),
                 "model" to (Build.MODEL ?: ""),
@@ -818,6 +879,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "isVolumeFixed" to false,
                 "detectedPlatform" to "standard_android",
                 "isHeadUnit" to false,
+                "volumeBackend" to "android_stream",
                 "manufacturer" to "",
                 "brand" to "",
                 "model" to "",
@@ -835,10 +897,34 @@ class MainActivity : FlutterFragmentActivity() {
         return try {
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
-            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                audio.isStreamMute(AudioManager.STREAM_MUSIC)
+            if (platform == "fyt" && fytSoundModuleBinder == null) {
+                ensureFytToolkitBound()
+            }
+
+            var current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            var max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+
+            if (isHeadUnit) {
+                if (platform == "fyt" && fytSoundModuleBinder != null) {
+                    val fytVol = tryReadFytSoundVolume()
+                    if (fytVol != null) {
+                        fytTrackedVolume = fytVol.first
+                        fytMaxVolume = fytVol.second
+                    }
+                    current = fytTrackedVolume.coerceIn(0, fytMaxVolume)
+                    max = fytMaxVolume.coerceAtLeast(1)
+                } else {
+                    tryReadCarAudioVolume()?.let { (carCur, carMax) ->
+                        current = carCur
+                        max = carMax.coerceAtLeast(1)
+                    }
+                }
+            }
+
+            val isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && current == 0) {
+                true
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audio.isStreamMute(AudioManager.STREAM_MUSIC) && current == 0
             } else {
                 current == 0
             }
@@ -851,7 +937,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "isMusicActive" to audio.isMusicActive,
                 "isVolumeFixed" to audio.isVolumeFixed,
                 "detectedPlatform" to platform,
-                "isHeadUnit" to isHeadUnit
+                "isHeadUnit" to isHeadUnit,
+                "volumeBackend" to resolvePredictedVolumeBackend(audio, platform, isHeadUnit)
             )
         } catch (_: Exception) {
             mapOf(
@@ -862,8 +949,122 @@ class MainActivity : FlutterFragmentActivity() {
                 "isMusicActive" to false,
                 "isVolumeFixed" to false,
                 "detectedPlatform" to "standard_android",
-                "isHeadUnit" to false
+                "isHeadUnit" to false,
+                "volumeBackend" to "android_stream"
             )
+        }
+    }
+
+    private fun resolvePredictedVolumeBackend(
+        audio: AudioManager,
+        platform: String,
+        isHeadUnit: Boolean
+    ): String {
+        if (!isHeadUnit && !audio.isVolumeFixed) return "android_stream"
+        if (platform == "fyt" && fytSoundModuleBinder != null) return "fyt_mcu"
+        if (lastVolumeBackend != "android_stream") return lastVolumeBackend
+        if (platform == "microntek") return "microntek_mcu"
+        return "master_key_event"
+    }
+
+    private fun ensureFytToolkitBound() {
+        if (fytSoundModuleBinder != null || fytServiceBound) return
+        try {
+            val primaryIntent = Intent("com.syu.ms.toolkit").apply {
+                setPackage("com.syu.ms")
+            }
+            var bound = bindService(primaryIntent, fytServiceConnection, Context.BIND_AUTO_CREATE)
+            if (!bound) {
+                val explicitIntent = Intent("com.syu.ms.toolkit").apply {
+                    component = ComponentName("com.syu.ms", "app.ToolkitService")
+                }
+                bound = bindService(explicitIntent, fytServiceConnection, Context.BIND_AUTO_CREATE)
+            }
+            fytServiceBound = bound
+        } catch (_: Exception) {
+            fytServiceBound = false
+        }
+    }
+
+    private fun tryUnbindFytToolkit() {
+        try {
+            if (fytServiceBound) {
+                unbindService(fytServiceConnection)
+            }
+        } catch (_: Exception) {
+        } finally {
+            fytServiceBound = false
+            fytToolkitBinder = null
+            fytSoundModuleBinder = null
+        }
+    }
+
+    private fun queryFytRemoteModule(toolkitBinder: IBinder?, moduleCode: Int): IBinder? {
+        if (toolkitBinder == null) return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken("com.syu.ipc.IRemoteToolkit")
+            data.writeInt(moduleCode)
+            toolkitBinder.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)
+            reply.readException()
+            reply.readStrongBinder()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
+
+    private fun trySendFytSoundVolume(cmdArg: Int): Boolean {
+        val soundBinder = fytSoundModuleBinder ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken("com.syu.ipc.IRemoteModule")
+            data.writeInt(0) // C_VOLUME = 0
+            data.writeIntArray(intArrayOf(cmdArg))
+            data.writeFloatArray(null)
+            data.writeStringArray(null)
+            soundBinder.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)
+            reply.readException()
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
+
+    private fun tryReadFytSoundVolume(): Pair<Int, Int>? {
+        val soundBinder = fytSoundModuleBinder ?: return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken("com.syu.ipc.IRemoteModule")
+            data.writeInt(2) // U_VOLUME = 2
+            data.writeIntArray(null)
+            data.writeFloatArray(null)
+            data.writeStringArray(null)
+            val ok = soundBinder.transact(IBinder.FIRST_CALL_TRANSACTION + 1, data, reply, 0)
+            if (!ok) return null
+            reply.readException()
+            if (reply.readInt() == 0) return null
+            val ints = reply.createIntArray()
+            if (ints != null && ints.isNotEmpty()) {
+                val cur = ints[0].coerceAtLeast(0)
+                val max = fytMaxVolume.coerceAtLeast(if (cur > 36) cur else 36)
+                cur to max
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            data.recycle()
+            reply.recycle()
         }
     }
 
@@ -901,6 +1102,82 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun tryReadCarAudioVolume(): Pair<Int, Int>? {
+        return try {
+            val carClass = Class.forName("android.car.Car")
+            val createCar = carClass.getMethod("createCar", Context::class.java)
+            val carObj = createCar.invoke(null, applicationContext) ?: return null
+            try {
+                val getCarManager = carClass.getMethod("getCarManager", String::class.java)
+                val audioMgr = getCarManager.invoke(carObj, "audio") ?: return null
+                val camClass = audioMgr.javaClass
+                val getGroupVolume = camClass.getMethod(
+                    "getGroupVolume",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                val getGroupMax = camClass.getMethod(
+                    "getGroupMaxVolume",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                val cur = getGroupVolume.invoke(audioMgr, 0, 0) as Int
+                val max = (getGroupMax.invoke(audioMgr, 0, 0) as Int).coerceAtLeast(1)
+                cur to max
+            } finally {
+                try {
+                    carClass.getMethod("disconnect").invoke(carObj)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun trySetCarAudioVolume(targetPercent: Double): Boolean {
+        return try {
+            val carClass = Class.forName("android.car.Car")
+            val createCar = carClass.getMethod("createCar", Context::class.java)
+            val carObj = createCar.invoke(null, applicationContext) ?: return false
+            try {
+                val getCarManager = carClass.getMethod("getCarManager", String::class.java)
+                val audioMgr = getCarManager.invoke(carObj, "audio") ?: return false
+                val camClass = audioMgr.javaClass
+                val getGroupMax = camClass.getMethod(
+                    "getGroupMaxVolume",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                val getGroupMin = camClass.getMethod(
+                    "getGroupMinVolume",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                val setGroupVolume = camClass.getMethod(
+                    "setGroupVolume",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                val max = getGroupMax.invoke(audioMgr, 0, 0) as Int
+                val min = getGroupMin.invoke(audioMgr, 0, 0) as Int
+                val target = min + (targetPercent.coerceIn(0.0, 1.0) * (max - min)).roundToInt()
+                setGroupVolume.invoke(audioMgr, 0, 0, target.coerceIn(min, max), AudioManager.FLAG_SHOW_UI)
+                lastVolumeBackend = "car_audio"
+                true
+            } finally {
+                try {
+                    carClass.getMethod("disconnect").invoke(carObj)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun tryAdjustCarAudioVolume(delta: Int, toggleMute: Boolean): Boolean {
         return try {
             val carClass = Class.forName("android.car.Car")
@@ -920,6 +1197,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         val curMute = (isMutedMethod?.invoke(audioMgr, 0) as? Boolean) ?: false
                         setMute.invoke(audioMgr, !curMute, 0)
+                        lastVolumeBackend = "car_audio"
                         return true
                     }
                 } else if (delta != 0) {
@@ -950,6 +1228,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val min = getGroupMin.invoke(audioMgr, 0, 0) as Int
                     val next = (cur + delta).coerceIn(min, max)
                     setGroupVolume.invoke(audioMgr, 0, 0, next, AudioManager.FLAG_SHOW_UI)
+                    lastVolumeBackend = "car_audio"
                     return true
                 }
                 false
@@ -976,66 +1255,72 @@ class MainActivity : FlutterFragmentActivity() {
             delta < 0 -> AudioManager.ADJUST_LOWER
             else -> AudioManager.ADJUST_SAME
         }
-        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
 
-        // 1. Controlador de sesión multimedia si soporta ajuste remoto o variable
-        try {
-            val controller = getPrimaryMediaController()
-            if (controller != null && !toggleMute && delta != 0) {
-                val pbInfo = controller.playbackInfo
-                if (pbInfo == null || pbInfo.volumeControl != VolumeProvider.VOLUME_CONTROL_FIXED) {
-                    controller.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
-                }
+        // 1. FYT / SYU (UIS7862 / UIS8581): comando directo al módulo SOUND de com.syu.ms
+        if (platform == "fyt") {
+            ensureFytToolkitBound()
+            val fytCmd = when {
+                toggleMute -> -3 // C_VOLUME VOL_MUTE
+                delta > 0 -> -1  // C_VOLUME VOL_PLUS
+                delta < 0 -> -2  // C_VOLUME VOL_MINUS
+                else -> null
             }
-        } catch (_: Exception) {
+            if (fytCmd != null && trySendFytSoundVolume(fytCmd)) {
+                lastVolumeBackend = "fyt_mcu"
+                if (delta != 0) {
+                    fytTrackedVolume = (fytTrackedVolume + delta).coerceIn(0, fytMaxVolume)
+                }
+                return
+            }
         }
 
-        // 2. Flujo STREAM_MUSIC mostrando UI de la pantalla / MCU
-        try {
-            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
-        } catch (_: Exception) {
+        // 2. Android Automotive CarAudioManager (pantalla con HAL automotive)
+        if (tryAdjustCarAudioVolume(delta, toggleMute)) {
+            return
         }
 
-        val afterStream = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (afterStream == before || audio.isVolumeFixed || toggleMute) {
+        // 3. Microntek (MTCD/MTCE): broadcast nativo al MCU
+        if (platform == "microntek") {
             try {
-                audio.adjustSuggestedStreamVolume(
-                    dir,
-                    AudioManager.USE_DEFAULT_STREAM_TYPE,
-                    AudioManager.FLAG_SHOW_UI
+                val mtcKey = when {
+                    toggleMute -> 258
+                    delta > 0 -> 273
+                    else -> 281
+                }
+                sendBroadcast(
+                    Intent("com.microntek.irkeyDown").putExtra("keyCode", mtcKey)
                 )
+                lastVolumeBackend = "microntek_mcu"
             } catch (_: Exception) {
             }
-            try {
-                audio.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
-            } catch (_: Exception) {
-            }
+        }
 
-            if (platform == "microntek") {
-                try {
-                    val mtcKey = when {
-                        toggleMute -> 258
-                        delta > 0 -> 273
-                        else -> 281
-                    }
-                    sendBroadcast(
-                        Intent("com.microntek.irkeyDown").putExtra("keyCode", mtcKey)
-                    )
-                } catch (_: Exception) {
-                }
+        // 4. Master Volume del sistema sin forzar STREAM_MUSIC (interceptado por Topway MainUI / XYAuto / MCU)
+        try {
+            audio.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
+            if (lastVolumeBackend == "android_stream") {
+                lastVolumeBackend = "master_key_event"
             }
+        } catch (_: Exception) {
+        }
+        try {
+            audio.adjustSuggestedStreamVolume(
+                dir,
+                AudioManager.USE_DEFAULT_STREAM_TYPE,
+                AudioManager.FLAG_SHOW_UI
+            )
+        } catch (_: Exception) {
+        }
 
-            tryAdjustCarAudioVolume(delta, toggleMute)
-
-            val afterHybrid = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            if (afterHybrid == before) {
-                val keyCode = when {
-                    toggleMute -> KeyEvent.KEYCODE_VOLUME_MUTE
-                    delta > 0 -> KeyEvent.KEYCODE_VOLUME_UP
-                    else -> KeyEvent.KEYCODE_VOLUME_DOWN
-                }
-                dispatchVolumeKeyFallback(keyCode)
-            }
+        // 5. Despachar evento físico Hardware KEYCODE_VOLUME_* para disparar el OSD y amplificador MCU
+        val keyCode = when {
+            toggleMute -> KeyEvent.KEYCODE_VOLUME_MUTE
+            delta > 0 -> KeyEvent.KEYCODE_VOLUME_UP
+            delta < 0 -> KeyEvent.KEYCODE_VOLUME_DOWN
+            else -> KeyEvent.KEYCODE_UNKNOWN
+        }
+        if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            dispatchVolumeKeyFallback(keyCode)
         }
     }
 
@@ -1043,7 +1328,8 @@ class MainActivity : FlutterFragmentActivity() {
      * Ajusta el volumen multimedia de forma adaptativa:
      * - En teléfonos/tablets (`standard`): ajuste silencioso directo sobre STREAM_MUSIC (flags = 0).
      * - En pantallas automotrices chinas (`headunit_hybrid` / `system_overlay`): usa estrategia
-     *   híbrida MCU + SystemUI + CarAudioManager / KeyEvent para controlar la etapa física de audio.
+     *   FYT Binder MCU + CarAudioManager + adjustVolume maestro / KeyEvent MCU sin quedarse
+     *   en el mezclador secundario de Android cuando existe volumen MCU del coche.
      */
     private fun setMediaVolumePercent(percent: Double, volumeMode: String = "auto"): Map<String, Any> {
         return try {
@@ -1055,27 +1341,37 @@ class MainActivity : FlutterFragmentActivity() {
 
             when (effective) {
                 "standard" -> {
+                    lastVolumeBackend = "android_stream"
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
                 }
                 "system_overlay" -> {
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
+                    lastVolumeBackend = "master_key_event"
                     audio.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
                 }
                 else -> {
-                    val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    try {
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
-                    } catch (_: Exception) {
+                    if (platform == "fyt") {
+                        ensureFytToolkitBound()
+                        val targetFyt = (percent.coerceIn(0.0, 1.0) * fytMaxVolume).roundToInt().coerceIn(0, fytMaxVolume)
+                        if (trySendFytSoundVolume(targetFyt)) {
+                            lastVolumeBackend = "fyt_mcu"
+                            fytTrackedVolume = targetFyt
+                            return readAudioVolumeState()
+                        }
                     }
-                    val afterDirect = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val delta = targetStep - before
-                    if (delta != 0 && (afterDirect == before || audio.isVolumeFixed)) {
+
+                    if (trySetCarAudioVolume(percent)) {
+                        return readAudioVolumeState()
+                    }
+
+                    val currentStep = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val delta = targetStep - currentStep
+                    if (delta != 0) {
                         val stepCount = kotlin.math.abs(delta).coerceIn(1, 3)
                         val stepDir = if (delta > 0) 1 else -1
                         repeat(stepCount) {
                             applyHeadUnitVolumeStep(audio, platform, stepDir, toggleMute = false)
                         }
-                    } else if (delta == 0) {
+                    } else {
                         audio.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
                     }
                 }

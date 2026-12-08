@@ -150,13 +150,13 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: (hw.hasAccelerometer
-                      ? RenaultSportPalette.oemShiftGreen
+                      ? RenaultSportPalette.shiftGreen(context)
                       : RenaultSportPalette.coldEngineAmber)
                   .withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: (hw.hasAccelerometer
-                        ? RenaultSportPalette.oemShiftGreen
+                        ? RenaultSportPalette.shiftGreen(context)
                         : RenaultSportPalette.coldEngineAmber)
                     .withValues(alpha: 0.55),
               ),
@@ -169,7 +169,7 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
                       : Icons.sensors_off_rounded,
                   size: 16,
                   color: hw.hasAccelerometer
-                      ? RenaultSportPalette.oemShiftGreen
+                      ? RenaultSportPalette.shiftGreen(context)
                       : RenaultSportPalette.coldEngineAmber,
                 ),
                 const SizedBox(width: 8),
@@ -292,13 +292,24 @@ class _PresetActionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChoiceChip(
+      key: ValueKey<String>('preset_chip_$label'),
       selected: selected,
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        ),
+      showCheckmark: false,
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          if (selected) ...[
+            const SizedBox(width: 5),
+            Icon(Icons.check_rounded, size: 14, color: primary),
+          ],
+        ],
       ),
       selectedColor: primary.withValues(alpha: 0.22),
       side: BorderSide(
@@ -365,7 +376,9 @@ class _SlotSelectorCard extends StatelessWidget {
                 final warnNoImu = card.requiresImu && !hasImuSensors;
                 final labelText = card.localizedLabel(l10n);
                 return ChoiceChip(
+                  key: ValueKey<String>('slot_${slotLabel}_${card.id}'),
                   selected: selected,
+                  showCheckmark: false,
                   avatar: Icon(
                     card.icon,
                     size: 16,
@@ -373,14 +386,24 @@ class _SlotSelectorCard extends StatelessWidget {
                         ? RenaultSportPalette.coldEngineAmber
                         : (selected ? primary : null),
                   ),
-                  label: Text(
-                    warnNoImu
-                        ? '$labelText (${l10n.pick('Sin IMU', 'No IMU')})'
-                        : labelText,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        warnNoImu
+                            ? '$labelText (${l10n.pick('Sin IMU', 'No IMU')})'
+                            : labelText,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 5),
+                        Icon(Icons.check_rounded, size: 14, color: primary),
+                      ],
+                    ],
                   ),
                   selectedColor: primary.withValues(alpha: 0.22),
                   side: BorderSide(
@@ -420,7 +443,6 @@ class CockpitMediaMiniCard extends ConsumerWidget {
     final media = ref.watch(multimediaHubProvider);
     final notifier = ref.read(multimediaHubProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final pctInt = (media.volumePercent * 100).round();
 
     return Card(
@@ -507,7 +529,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11,
-                          color: isDark ? Colors.white60 : Colors.black54,
+                          color: RenaultSportPalette.subtleText(context),
                         ),
                       ),
                     ],
@@ -563,11 +585,13 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                     decoration: BoxDecoration(
                       color: media.isAttenuated
                           ? RenaultSportPalette.siriusLiquidYellow
-                          : RenaultSportPalette.siriusLiquidYellow
+                          : RenaultSportPalette.accentGold(context)
                               .withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: RenaultSportPalette.siriusLiquidYellow,
+                        color: media.isAttenuated
+                            ? RenaultSportPalette.siriusLiquidYellow
+                            : RenaultSportPalette.accentGold(context),
                       ),
                     ),
                     child: Text(
@@ -576,7 +600,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                         fontSize: 10,
                         color: media.isAttenuated
                             ? Colors.black
-                            : RenaultSportPalette.siriusLiquidYellow,
+                            : RenaultSportPalette.accentGold(context),
                       ),
                     ),
                   ),
@@ -662,11 +686,10 @@ class CockpitObdMetricsCard extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isCold = telemetry.coolantTempC < coldThreshold;
 
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final coolantColor = telemetry.coolantTempC >= 102.0
         ? RenaultSportPalette.revLimiterRed
-        : (isCold
-            ? RenaultSportPalette.coldEngineAmber
-            : RenaultSportPalette.oemShiftGreen);
+        : (isCold ? RenaultSportPalette.coldEngineAmber : shiftGreen);
 
     return Card(
       child: InkWell(
@@ -719,7 +742,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                               color: telemetry.batteryVolts > 0 &&
                                       telemetry.batteryVolts < 11.8
                                   ? RenaultSportPalette.coldEngineAmber
-                                  : Colors.cyanAccent,
+                                  : RenaultSportPalette.accentCyan(context),
                               isDark: isDark,
                             ),
                           ),
@@ -744,7 +767,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                             child: _MiniMetricTile(
                               label: 'MAP',
                               value: '${telemetry.intakeMapKpa} kPa',
-                              color: RenaultSportPalette.siriusLiquidYellow,
+                              color: RenaultSportPalette.accentGold(context),
                               isDark: isDark,
                             ),
                           ),
@@ -760,7 +783,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                               label: l10n.pick('AVANCE', 'TIMING'),
                               value:
                                   '${telemetry.timingAdvance.toStringAsFixed(1)}°',
-                              color: RenaultSportPalette.oemShiftGreen,
+                              color: shiftGreen,
                               isDark: isDark,
                             ),
                           ),
@@ -938,7 +961,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                       '+${sessionKm.toStringAsFixed(1)} km',
                       style: AppTheme.telemetryNumericStyle(
                         fontSize: 12.5,
-                        color: RenaultSportPalette.oemShiftGreen,
+                        color: RenaultSportPalette.shiftGreen(context),
                       ),
                     ),
                   ],
@@ -950,7 +973,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                     child: _MiniMetricTile(
                       label: 'PEAK RPM',
                       value: '${stats.peakRpm.round()}',
-                      color: RenaultSportPalette.siriusLiquidYellow,
+                      color: RenaultSportPalette.accentGold(context),
                       isDark: isDark,
                     ),
                   ),
@@ -975,7 +998,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                           : '--',
                       color: stats.maxCoolantTempC >= 102
                           ? RenaultSportPalette.revLimiterRed
-                          : RenaultSportPalette.oemShiftGreen,
+                          : RenaultSportPalette.shiftGreen(context),
                       isDark: isDark,
                     ),
                   ),
@@ -986,7 +1009,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                       value: stats.bestZeroToHundredSec != null
                           ? '${stats.bestZeroToHundredSec!.toStringAsFixed(2)}s'
                           : '--',
-                      color: Colors.cyanAccent,
+                      color: RenaultSportPalette.accentCyan(context),
                       isDark: isDark,
                     ),
                   ),

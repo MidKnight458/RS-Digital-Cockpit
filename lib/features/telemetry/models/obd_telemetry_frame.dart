@@ -58,6 +58,8 @@ class ObdTelemetryFrame {
       kLineHz; // Tasa de refresco real alcanzada en la Línea K (10.4 kbps)
   final String activeProtocol; // ISO 14230-4 KWP (fast init, 10.4 kbaud)
   final bool isSimulator;
+  final double? ecuOdometerKm; // PID 01A6 si está soportado por la ECU
+  final int? ecuDistanceSinceClearKm; // PID 0131 distancia desde borrado DTC
   final DateTime timestamp;
 
   const ObdTelemetryFrame({
@@ -75,6 +77,8 @@ class ObdTelemetryFrame {
     required this.kLineHz,
     required this.activeProtocol,
     required this.isSimulator,
+    this.ecuOdometerKm,
+    this.ecuDistanceSinceClearKm,
     required this.timestamp,
   });
 
@@ -173,6 +177,8 @@ class ObdTelemetryFrame {
     int? kLineHz,
     String? activeProtocol,
     bool? isSimulator,
+    double? ecuOdometerKm,
+    int? ecuDistanceSinceClearKm,
     DateTime? timestamp,
   }) {
     return ObdTelemetryFrame(
@@ -190,6 +196,9 @@ class ObdTelemetryFrame {
       kLineHz: kLineHz ?? this.kLineHz,
       activeProtocol: activeProtocol ?? this.activeProtocol,
       isSimulator: isSimulator ?? this.isSimulator,
+      ecuOdometerKm: ecuOdometerKm ?? this.ecuOdometerKm,
+      ecuDistanceSinceClearKm:
+          ecuDistanceSinceClearKm ?? this.ecuDistanceSinceClearKm,
       timestamp: timestamp ?? this.timestamp,
     );
   }

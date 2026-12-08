@@ -48,7 +48,7 @@ class CockpitTabNotifier extends Notifier<CockpitSectionTab> {
     ref.read(settingsMobileDetailOpenProvider.notifier).setOpen(false);
     ref
         .read(selectedSettingsCategoryProvider.notifier)
-        .select(SettingsCategory.displayPerformance);
+        .select(SettingsCategory.accountUpdates);
   }
 
   void selectTab(

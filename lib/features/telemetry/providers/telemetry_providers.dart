@@ -9,6 +9,61 @@ import '../models/obd_telemetry_frame.dart';
 import '../services/cabin_audio_alert_service.dart';
 import '../services/elm327_service.dart';
 
+enum ZeroToHundredPhase {
+  waitingForStop,
+  armedReady,
+  running,
+  completed,
+}
+
+class ZeroToHundredSprintState {
+  final ZeroToHundredPhase phase;
+  final double liveSpeedKmh;
+  final double elapsedSec;
+  final double? zeroToSixtySec;
+  final double? lastCompletedSec;
+  final double? bestZeroToHundredSec;
+  final bool usingObdSpeed;
+
+  const ZeroToHundredSprintState({
+    this.phase = ZeroToHundredPhase.waitingForStop,
+    this.liveSpeedKmh = 0.0,
+    this.elapsedSec = 0.0,
+    this.zeroToSixtySec,
+    this.lastCompletedSec,
+    this.bestZeroToHundredSec,
+    this.usingObdSpeed = false,
+  });
+
+  ZeroToHundredSprintState copyWith({
+    ZeroToHundredPhase? phase,
+    double? liveSpeedKmh,
+    double? elapsedSec,
+    double? zeroToSixtySec,
+    bool clearZeroToSixty = false,
+    double? lastCompletedSec,
+    bool clearLastCompleted = false,
+    double? bestZeroToHundredSec,
+    bool clearBest = false,
+    bool? usingObdSpeed,
+  }) {
+    return ZeroToHundredSprintState(
+      phase: phase ?? this.phase,
+      liveSpeedKmh: liveSpeedKmh ?? this.liveSpeedKmh,
+      elapsedSec: elapsedSec ?? this.elapsedSec,
+      zeroToSixtySec:
+          clearZeroToSixty ? null : (zeroToSixtySec ?? this.zeroToSixtySec),
+      lastCompletedSec: clearLastCompleted
+          ? null
+          : (lastCompletedSec ?? this.lastCompletedSec),
+      bestZeroToHundredSec: clearBest
+          ? null
+          : (bestZeroToHundredSec ?? this.bestZeroToHundredSec),
+      usingObdSpeed: usingObdSpeed ?? this.usingObdSpeed,
+    );
+  }
+}
+
 enum ObdConnectionMode {
   realElm327Bluetooth,
   trackSimulator,
@@ -737,28 +792,235 @@ final obdTerminalLogsProvider = StreamProvider<List<String>>((ref) async* {
   yield* dataSource.rawTerminalLogStream;
 });
 
+class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
+  static const String _prefBestSprintKey = 'rs_best_zero_to_hundred_sec';
+  static const double armStopThresholdKmh = 2.5;
+  static const double launchStartThresholdKmh = 4.0;
+  static const double minValidSprintSec = 2.5;
+  static const double maxValidSprintSec = 35.0;
+
+  DateTime? _sprintStartedAt;
+  DateTime? _lastObdSampleAt;
+  Timer? _tickTimer;
+
+  @override
+  ZeroToHundredSprintState build() {
+    _loadPersistedBest();
+    ref.onDispose(() {
+      _tickTimer?.cancel();
+      _tickTimer = null;
+    });
+    return const ZeroToHundredSprintState();
+  }
+
+  Future<void> _loadPersistedBest() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_prefBestSprintKey);
+      if (saved != null && saved >= minValidSprintSec) {
+        state = state.copyWith(bestZeroToHundredSec: saved);
+      }
+    } catch (_) {}
+  }
+
+  void _startUiTickTimer() {
+    _tickTimer?.cancel();
+    _tickTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      final started = _sprintStartedAt;
+      if (state.phase != ZeroToHundredPhase.running || started == null) {
+        _tickTimer?.cancel();
+        _tickTimer = null;
+        return;
+      }
+      final elapsed =
+          DateTime.now().difference(started).inMilliseconds / 1000.0;
+      if (elapsed > maxValidSprintSec) {
+        _tickTimer?.cancel();
+        _tickTimer = null;
+        _sprintStartedAt = null;
+        state = state.copyWith(
+          phase: ZeroToHundredPhase.waitingForStop,
+          elapsedSec: 0.0,
+        );
+        return;
+      }
+      state = state.copyWith(elapsedSec: elapsed);
+    });
+  }
+
+  void _stopUiTickTimer() {
+    _tickTimer?.cancel();
+    _tickTimer = null;
+  }
+
+  Future<void> _persistBest(double val) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefBestSprintKey, val);
+    } catch (_) {}
+  }
+
+  /// Procesa muestras de velocidad (OBD2 prioritario o GPS) para medir 0-100 km/h automáticamente.
+  void ingestSpeedSample(
+    double speedKmh, {
+    DateTime? now,
+    bool isObd = false,
+    bool isSimulator = false,
+  }) {
+    final ts = now ?? DateTime.now();
+    if (isObd) {
+      _lastObdSampleAt = ts;
+    } else if (_lastObdSampleAt != null &&
+        ts.difference(_lastObdSampleAt!).inSeconds < 2) {
+      return;
+    }
+
+    final safeSpeed = speedKmh.isFinite ? speedKmh.clamp(0.0, 320.0) : 0.0;
+    var nextPhase = state.phase;
+    var nextElapsed = state.elapsedSec;
+    var nextZeroSixty = state.zeroToSixtySec;
+    var nextLast = state.lastCompletedSec;
+    var nextBest = state.bestZeroToHundredSec;
+
+    switch (state.phase) {
+      case ZeroToHundredPhase.waitingForStop:
+      case ZeroToHundredPhase.completed:
+        if (safeSpeed <= armStopThresholdKmh) {
+          nextPhase = ZeroToHundredPhase.armedReady;
+          nextElapsed = 0.0;
+          nextZeroSixty = null;
+          _sprintStartedAt = null;
+          _stopUiTickTimer();
+        }
+      case ZeroToHundredPhase.armedReady:
+        if (safeSpeed > launchStartThresholdKmh) {
+          nextPhase = ZeroToHundredPhase.running;
+          _sprintStartedAt = ts;
+          nextElapsed = 0.0;
+          nextZeroSixty = null;
+          _startUiTickTimer();
+        }
+      case ZeroToHundredPhase.running:
+        final started = _sprintStartedAt;
+        if (started == null) {
+          nextPhase = safeSpeed <= armStopThresholdKmh
+              ? ZeroToHundredPhase.armedReady
+              : ZeroToHundredPhase.waitingForStop;
+          _stopUiTickTimer();
+          break;
+        }
+        final elapsed = ts.difference(started).inMilliseconds / 1000.0;
+        if (safeSpeed <= armStopThresholdKmh && elapsed >= 0.8) {
+          nextPhase = ZeroToHundredPhase.armedReady;
+          nextElapsed = 0.0;
+          nextZeroSixty = null;
+          _sprintStartedAt = null;
+          _stopUiTickTimer();
+          break;
+        }
+        if (elapsed > maxValidSprintSec) {
+          nextPhase = ZeroToHundredPhase.waitingForStop;
+          nextElapsed = 0.0;
+          _sprintStartedAt = null;
+          _stopUiTickTimer();
+          break;
+        }
+        nextElapsed = elapsed;
+        if (nextZeroSixty == null && safeSpeed >= 60.0) {
+          nextZeroSixty = double.parse(elapsed.toStringAsFixed(2));
+        }
+        if (safeSpeed >= 100.0) {
+          _sprintStartedAt = null;
+          _stopUiTickTimer();
+          if (elapsed >= minValidSprintSec && elapsed <= maxValidSprintSec) {
+            final rounded = double.parse(elapsed.toStringAsFixed(2));
+            nextElapsed = rounded;
+            nextLast = rounded;
+            nextPhase = ZeroToHundredPhase.completed;
+            if (nextBest == null || rounded < nextBest) {
+              nextBest = rounded;
+              if (!isSimulator) {
+                unawaited(_persistBest(rounded));
+              }
+            }
+            ref
+                .read(telemetrySessionStatsProvider.notifier)
+                .recordZeroToHundredResult(
+                  rounded,
+                  maxSpeedKmh: safeSpeed.round(),
+                );
+          } else {
+            nextPhase = ZeroToHundredPhase.waitingForStop;
+            nextElapsed = 0.0;
+          }
+        }
+    }
+
+    state = state.copyWith(
+      phase: nextPhase,
+      liveSpeedKmh: safeSpeed,
+      elapsedSec: nextElapsed,
+      zeroToSixtySec: nextZeroSixty,
+      clearZeroToSixty: nextZeroSixty == null,
+      lastCompletedSec: nextLast,
+      bestZeroToHundredSec: nextBest,
+      usingObdSpeed: isObd,
+    );
+  }
+
+  void resetSprint() {
+    _sprintStartedAt = null;
+    _stopUiTickTimer();
+    final isStopped = state.liveSpeedKmh <= armStopThresholdKmh;
+    state = state.copyWith(
+      phase: isStopped
+          ? ZeroToHundredPhase.armedReady
+          : ZeroToHundredPhase.waitingForStop,
+      elapsedSec: 0.0,
+      clearZeroToSixty: true,
+    );
+  }
+}
+
+final zeroToHundredSprintProvider =
+    NotifierProvider<ZeroToHundredSprintNotifier, ZeroToHundredSprintState>(
+  ZeroToHundredSprintNotifier.new,
+);
+
 class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
-  DateTime? _sprintStartTimestamp;
   DateTime? _lastOdoFrameTime;
 
   @override
   TelemetrySessionStats build() => const TelemetrySessionStats();
 
-  void recordFrame(ObdTelemetryFrame frame) {
-    var bestSprint = state.bestZeroToHundredSec;
-    if (frame.speedKmh <= 3 && frame.throttleTps > 40) {
-      _sprintStartTimestamp = frame.timestamp;
-    } else if (frame.speedKmh >= 100 && _sprintStartTimestamp != null) {
-      final elapsedSec =
-          frame.timestamp.difference(_sprintStartTimestamp!).inMilliseconds /
-              1000.0;
-      if (elapsedSec > 3.5 && elapsedSec < 25.0) {
-        if (bestSprint == null || elapsedSec < bestSprint) {
-          bestSprint = double.parse(elapsedSec.toStringAsFixed(2));
-        }
-      }
-      _sprintStartTimestamp = null;
+  void recordZeroToHundredResult(double elapsedSec, {int? maxSpeedKmh}) {
+    final rounded = double.parse(elapsedSec.toStringAsFixed(2));
+    final currentBest = state.bestZeroToHundredSec;
+    final nextBest =
+        (currentBest == null || rounded < currentBest) ? rounded : currentBest;
+    final nextMaxSpeed =
+        (maxSpeedKmh != null && maxSpeedKmh > state.maxSpeedKmh)
+            ? maxSpeedKmh
+            : state.maxSpeedKmh;
+    state = state.copyWith(
+      bestZeroToHundredSec: nextBest,
+      maxSpeedKmh: nextMaxSpeed,
+    );
+  }
+
+  void recordGpsSpeed(int speedKmh) {
+    if (speedKmh > state.maxSpeedKmh) {
+      state = state.copyWith(maxSpeedKmh: speedKmh);
     }
+  }
+
+  void recordFrame(ObdTelemetryFrame frame) {
+    ref.read(zeroToHundredSprintProvider.notifier).ingestSpeedSample(
+          frame.speedKmh.toDouble(),
+          now: frame.timestamp,
+          isObd: true,
+          isSimulator: frame.isSimulator,
+        );
 
     if (!frame.isSimulator && frame.speedKmh > 2) {
       if (_lastOdoFrameTime != null) {
@@ -767,12 +1029,29 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
                 1000.0;
         if (dtSec > 0.05 && dtSec < 5.0) {
           final deltaKm = (frame.speedKmh * dtSec) / 3600.0;
-          ref.read(fcmTopicsProvider.notifier).addDrivenDistanceKm(deltaKm);
+          ref.read(fcmTopicsProvider.notifier).addDrivenDistanceKm(
+                deltaKm,
+                source: OdometerSource.obdSpeed,
+                now: frame.timestamp,
+              );
         }
       }
       _lastOdoFrameTime = frame.timestamp;
     } else if (!frame.isSimulator) {
       _lastOdoFrameTime = frame.timestamp;
+    }
+
+    if (!frame.isSimulator && frame.ecuOdometerKm != null) {
+      ref.read(fcmTopicsProvider.notifier).syncOdometerFromEcuAbsolute(
+            frame.ecuOdometerKm!,
+            now: frame.timestamp,
+          );
+    }
+    if (!frame.isSimulator && frame.ecuDistanceSinceClearKm != null) {
+      ref.read(fcmTopicsProvider.notifier).ingestEcuDistanceSinceClearKm(
+            frame.ecuDistanceSinceClearKm!,
+            now: frame.timestamp,
+          );
     }
 
     state = state.copyWith(
@@ -783,13 +1062,11 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
       maxCoolantTempC: frame.coolantTempC > state.maxCoolantTempC
           ? frame.coolantTempC
           : state.maxCoolantTempC,
-      bestZeroToHundredSec: bestSprint,
       totalSamples: state.totalSamples + 1,
     );
   }
 
   void resetSessionStats() {
-    _sprintStartTimestamp = null;
     state = const TelemetrySessionStats();
   }
 }

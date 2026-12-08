@@ -15,6 +15,7 @@ import 'features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'features/cloud_sync_fcm/hud_notification_wrapper.dart';
 import 'features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import 'features/map_track/map_providers.dart';
 import 'features/onboarding/onboarding_provider.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/splash/rs_splash_screen.dart';
@@ -67,6 +68,12 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
         ref.read(obdConnectionModeProvider.notifier).onAppResumed();
         ref.read(appUpdateProvider.notifier).refreshInstallPermissionOnResume();
       },
+      onPause: () {
+        ref.read(fcmTopicsProvider.notifier).flushOdometerPersistence();
+      },
+      onInactive: () {
+        ref.read(fcmTopicsProvider.notifier).flushOdometerPersistence();
+      },
     );
     Future<void>.microtask(
       () => ref.read(appUpdateProvider.notifier).checkForUpdatesSilentlyOnce(),
@@ -87,6 +94,10 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     final pilotProfile = ref.watch(pilotAuthProvider);
     ref.watch(screenWakeLockProvider);
     ref.watch(fcmTopicsProvider);
+    if (onboarding.isCompleted) {
+      // Mantiene activo el flujo GPS/odómetro aunque el conductor no abra TRACK ni Mini-Mapa
+      ref.watch(trackMapTelemetryProvider.select((s) => s.hasRealGpsFix));
+    }
 
     return MaterialApp(
       title: 'RS Digital Cockpit',

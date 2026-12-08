@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
+import '../auth_profile/providers/auth_profile_providers.dart';
+import '../auth_profile/screens/auth_screen.dart';
 import 'onboarding_provider.dart';
 
 /// Secuencia de Onboarding limpia y responsiva (4 pasos) para RS Digital Cockpit.
@@ -66,8 +68,11 @@ class OnboardingScreen extends ConsumerWidget {
     final slides = _localizedSlides(l10n);
     final onboardingState = ref.watch(onboardingProvider);
     final notifier = ref.read(onboardingProvider.notifier);
+    final pilotProfile = ref.watch(pilotAuthProvider);
     final slide = slides[onboardingState.currentPageIndex];
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final accentGold = RenaultSportPalette.accentGold(context);
 
     return Scaffold(
       body: SafeArea(
@@ -92,9 +97,28 @@ class OnboardingScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      TextButton(
-                        onPressed: notifier.completeOnboarding,
-                        child: Text(l10n.pick('SALTAR', 'SKIP')),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (pilotProfile == null)
+                            TextButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const AuthScreen(
+                                    launchedFromAccount: true,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.login_rounded, size: 17),
+                              label: Text(
+                                l10n.pick('INICIAR SESIÓN', 'SIGN IN'),
+                              ),
+                            ),
+                          TextButton(
+                            onPressed: notifier.completeOnboarding,
+                            child: Text(l10n.pick('SALTAR', 'SKIP')),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -119,7 +143,7 @@ class OnboardingScreen extends ConsumerWidget {
                             slide.badge,
                             style: AppTheme.telemetryNumericStyle(
                               fontSize: 12,
-                              color: RenaultSportPalette.siriusLiquidYellow,
+                              color: accentGold,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -138,6 +162,104 @@ class OnboardingScreen extends ConsumerWidget {
                                 .bodyLarge
                                 ?.copyWith(fontSize: 15.5, height: 1.4),
                           ),
+                          if (onboardingState.currentPageIndex == 3) ...[
+                            const SizedBox(height: 18),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: RenaultSportPalette.cardInsetBg(context),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: pilotProfile != null
+                                      ? shiftGreen.withValues(alpha: 0.6)
+                                      : primary.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Wrap(
+                                spacing: 12,
+                                runSpacing: 10,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        pilotProfile != null
+                                            ? Icons.verified_user_rounded
+                                            : Icons.cloud_sync_rounded,
+                                        color: pilotProfile != null
+                                            ? shiftGreen
+                                            : primary,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Flexible(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              pilotProfile != null
+                                                  ? l10n.pick(
+                                                      'Sesión activa: ${pilotProfile.email}',
+                                                      'Signed in: ${pilotProfile.email}',
+                                                    )
+                                                  : l10n.pick(
+                                                      'Cuenta y respaldo en la nube (opcional)',
+                                                      'Account & cloud backup (optional)',
+                                                    ),
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: pilotProfile != null
+                                                    ? shiftGreen
+                                                    : Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurface,
+                                              ),
+                                            ),
+                                            if (pilotProfile == null)
+                                              Text(
+                                                l10n.pick(
+                                                  'Inicia sesión para sincronizar sesiones Blackbox y vueltas GPS, o continúa en modo local.',
+                                                  'Sign in to sync Blackbox sessions and GPS laps, or continue in local mode.',
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: RenaultSportPalette
+                                                      .subtleText(context),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (pilotProfile == null)
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => const AuthScreen(
+                                            launchedFromAccount: true,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.login_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(
+                                        l10n.pick(
+                                          'INICIAR SESIÓN / CREAR CUENTA',
+                                          'SIGN IN / CREATE ACCOUNT',
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -162,7 +284,11 @@ class OnboardingScreen extends ConsumerWidget {
                               width: active ? 32 : 10,
                               height: 9,
                               decoration: BoxDecoration(
-                                color: active ? primary : Colors.white24,
+                                color: active
+                                    ? primary
+                                    : RenaultSportPalette.cardInsetBorder(
+                                        context,
+                                      ),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                             ),

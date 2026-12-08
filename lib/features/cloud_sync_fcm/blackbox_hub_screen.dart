@@ -42,6 +42,8 @@ class BlackboxHubScreen extends ConsumerWidget {
     final mapState = ref.watch(trackMapTelemetryProvider);
     final pilot = ref.watch(pilotAuthProvider);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final accentGold = RenaultSportPalette.accentGold(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final firebaseCount = sessions.where((s) => s.syncedToFirebase).length;
@@ -52,7 +54,7 @@ class BlackboxHubScreen extends ConsumerWidget {
     final IconData syncIcon;
     if (syncMeta.isSyncing) {
       syncLabel = l10n.pick('SINCRONIZANDO...', 'SYNCING...');
-      syncColor = RenaultSportPalette.siriusLiquidYellow;
+      syncColor = accentGold;
       syncIcon = Icons.sync_rounded;
     } else if (syncMeta.errorMessage != null) {
       syncLabel = l10n.pick('SOLO LOCAL', 'LOCAL ONLY');
@@ -60,7 +62,7 @@ class BlackboxHubScreen extends ConsumerWidget {
       syncIcon = Icons.cloud_off_rounded;
     } else {
       syncLabel = l10n.pick('FIREBASE EN VIVO', 'FIREBASE LIVE');
-      syncColor = RenaultSportPalette.oemShiftGreen;
+      syncColor = shiftGreen;
       syncIcon = Icons.cloud_done_rounded;
     }
 
@@ -88,9 +90,9 @@ class BlackboxHubScreen extends ConsumerWidget {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.cloud_done_rounded,
-                                color: RenaultSportPalette.siriusLiquidYellow,
+                                color: accentGold,
                                 size: 26,
                               ),
                               const SizedBox(width: 10),
@@ -236,7 +238,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                             ),
                             style: AppTheme.renaultSportHeaderStyle(
                               fontSize: 15,
-                              color: RenaultSportPalette.siriusLiquidYellow,
+                              color: accentGold,
                             ),
                           ),
                           Wrap(
@@ -283,7 +285,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                           _LiveStatChip(
                             label: l10n.pick('MAX KM/H', 'TOP KM/H'),
                             value: '${stats.maxSpeedKmh}',
-                            color: RenaultSportPalette.oemShiftGreen,
+                            color: shiftGreen,
                           ),
                           _LiveStatChip(
                             label: l10n.pick('TEMP MÁX', 'MAX TEMP'),
@@ -296,18 +298,18 @@ class BlackboxHubScreen extends ConsumerWidget {
                             value: stats.bestZeroToHundredSec != null
                                 ? '${stats.bestZeroToHundredSec}s'
                                 : '--',
-                            color: RenaultSportPalette.siriusLiquidYellow,
+                            color: accentGold,
                           ),
                           _LiveStatChip(
                             label: l10n.pick('MUESTRAS', 'SAMPLES'),
                             value: '${stats.totalSamples}',
-                            color: Colors.cyanAccent,
+                            color: RenaultSportPalette.accentCyan(context),
                           ),
                           _LiveStatChip(
                             label: l10n.pick('FALLAS DTC', 'DTC FAULTS'),
                             value: '${dtcs.length}',
                             color: dtcs.isEmpty
-                                ? RenaultSportPalette.oemShiftGreen
+                                ? shiftGreen
                                 : RenaultSportPalette.revLimiterRed,
                           ),
                         ],
@@ -333,9 +335,9 @@ class BlackboxHubScreen extends ConsumerWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.flag_rounded,
-                              color: RenaultSportPalette.oemShiftGreen,
+                              color: shiftGreen,
                               size: 20,
                             ),
                             const SizedBox(width: 8),
@@ -347,7 +349,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                     '${l10n.pick('LAPS GPS', 'GPS LAPS')} • ${mapState.startStreetName.isNotEmpty ? mapState.startStreetName : mapState.currentStreetName}',
                                     style: AppTheme.renaultSportHeaderStyle(
                                       fontSize: 13.5,
-                                      color: RenaultSportPalette.oemShiftGreen,
+                                      color: shiftGreen,
                                     ),
                                   ),
                                   Text(
@@ -468,8 +470,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                         ),
                                         decoration: BoxDecoration(
                                           color: (rec.syncedToFirebase
-                                                  ? RenaultSportPalette
-                                                      .oemShiftGreen
+                                                  ? shiftGreen
                                                   : RenaultSportPalette
                                                       .coldEngineAmber)
                                               .withValues(alpha: 0.16),
@@ -483,8 +484,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                           style: AppTheme.telemetryNumericStyle(
                                             fontSize: 9.5,
                                             color: rec.syncedToFirebase
-                                                ? RenaultSportPalette
-                                                    .oemShiftGreen
+                                                ? shiftGreen
                                                 : RenaultSportPalette
                                                     .coldEngineAmber,
                                           ),
@@ -619,7 +619,7 @@ class _RecordStatColumn extends StatelessWidget {
           value,
           style: AppTheme.telemetryNumericStyle(
             fontSize: 13.5,
-            color: RenaultSportPalette.oemShiftGreen,
+            color: RenaultSportPalette.shiftGreen(context),
           ),
         ),
       ],

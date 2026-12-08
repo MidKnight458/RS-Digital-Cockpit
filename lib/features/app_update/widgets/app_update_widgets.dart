@@ -105,7 +105,7 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
           'Tu aplicación está al día.',
           'Your app is up to date.',
         );
-        statusColor = RenaultSportPalette.oemShiftGreen;
+        statusColor = RenaultSportPalette.shiftGreen(context);
       case AppUpdateStatus.available:
       case AppUpdateStatus.downloading:
       case AppUpdateStatus.downloaded:
@@ -117,7 +117,7 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
                 'Update ${release.version.displayTag} ready (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB).',
               )
             : l10n.pick('Actualización disponible.', 'Update available.');
-        statusColor = RenaultSportPalette.siriusLiquidYellow;
+        statusColor = RenaultSportPalette.accentGold(context);
       case AppUpdateStatus.error:
         statusSubtitle = state.errorMessage ??
             l10n.pick(
@@ -433,18 +433,18 @@ class AppUpdateDialog extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: RenaultSportPalette.oemShiftGreen
+                    color: RenaultSportPalette.shiftGreen(context)
                         .withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: RenaultSportPalette.oemShiftGreen,
+                      color: RenaultSportPalette.shiftGreen(context),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.check_circle_outline_rounded,
-                        color: RenaultSportPalette.oemShiftGreen,
+                        color: RenaultSportPalette.shiftGreen(context),
                         size: 18,
                       ),
                       const SizedBox(width: 8),

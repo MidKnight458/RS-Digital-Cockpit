@@ -638,7 +638,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                     vertical: isNarrow ? 14 : 20,
                   ),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
+                    constraints: const BoxConstraints(maxWidth: 780),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -655,8 +655,8 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(20),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 5,
+                                  horizontal: 15,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
                                   color: isDark
@@ -673,21 +673,21 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                   children: [
                                     Icon(
                                       Icons.graphic_eq_rounded,
-                                      size: 16,
+                                      size: 18,
                                       color: primary,
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
                                       state.sourceAppName.toUpperCase(),
                                       style: AppTheme.telemetryNumericStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         color: inkColor,
                                       ),
                                     ),
                                     const SizedBox(width: 5),
                                     Icon(
                                       Icons.open_in_new_rounded,
-                                      size: 13,
+                                      size: 14,
                                       color: mutedInkColor,
                                     ),
                                   ],
@@ -704,19 +704,19 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 ),
                                 onPressed: notifier.openMediaPermissionSettings,
                                 icon: const Icon(Icons.art_track_rounded,
-                                    size: 16),
+                                    size: 17),
                                 label: Text(
                                   l10n.pick(
                                     'HABILITAR CARÁTULAS',
                                     'ENABLE ARTWORK',
                                   ),
-                                  style: const TextStyle(fontSize: 11),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                           ],
                         ),
 
-                        SizedBox(height: isNarrow ? 12 : 18),
+                        SizedBox(height: isNarrow ? 14 : 20),
 
                         // Título de la canción centrado
                         Text(
@@ -725,7 +725,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: AppTheme.renaultSportHeaderStyle(
-                            fontSize: isNarrow ? 22 : 28,
+                            fontSize: isNarrow ? 25 : 33,
                             color: inkColor,
                           ),
                         ),
@@ -740,13 +740,13 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: isNarrow ? 13.5 : 15,
+                            fontSize: isNarrow ? 15 : 17,
                             fontWeight: FontWeight.w600,
                             color: mutedInkColor,
                           ),
                         ),
 
-                        SizedBox(height: isNarrow ? 14 : 22),
+                        SizedBox(height: isNarrow ? 16 : 24),
 
                         // Barra de progreso interactiva centrada
                         SliderTheme(
@@ -755,12 +755,12 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                             inactiveTrackColor:
                                 inkColor.withValues(alpha: 0.22),
                             thumbColor: primary,
-                            trackHeight: 6,
+                            trackHeight: 8,
                             thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 8,
+                              enabledThumbRadius: 10,
                             ),
                             overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 15,
+                              overlayRadius: 18,
                             ),
                           ),
                           child: Slider(
@@ -780,14 +780,14 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               Text(
                                 _formatMs(state.positionMs),
                                 style: AppTheme.telemetryNumericStyle(
-                                  fontSize: 12,
+                                  fontSize: 13.5,
                                   color: mutedInkColor,
                                 ),
                               ),
                               Text(
                                 _formatMs(state.durationMs),
                                 style: AppTheme.telemetryNumericStyle(
-                                  fontSize: 12,
+                                  fontSize: 13.5,
                                   color: mutedInkColor,
                                 ),
                               ),
@@ -795,9 +795,9 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                           ),
                         ),
 
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 18),
 
-                        // Controles Centrados: Random, Anterior, Play/Pausa, Siguiente, Repeat
+                        // Controles Centrados ampliados: Random, Anterior, Play/Pausa, Siguiente, Repeat
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Row(
@@ -808,29 +808,29 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 icon: Icons.shuffle_rounded,
                                 tooltip:
                                     l10n.pick('Aleatorio (Random)', 'Shuffle'),
-                                size: 56,
-                                iconSize: 27,
+                                size: 68,
+                                iconSize: 33,
                                 active: state.shuffleEnabled,
                                 accentColor: primary,
                                 inkColor: inkColor,
                                 isDark: isDark,
                                 onTap: notifier.toggleShuffle,
                               ),
-                              const SizedBox(width: 18),
+                              const SizedBox(width: 20),
 
                               // ANTERIOR
                               _CenteredMediaButton(
                                 icon: Icons.skip_previous_rounded,
                                 tooltip: l10n.pick('Anterior', 'Previous'),
-                                size: 68,
-                                iconSize: 36,
+                                size: 84,
+                                iconSize: 44,
                                 accentColor: primary,
                                 inkColor: inkColor,
                                 isDark: isDark,
                                 onTap: () => notifier
                                     .sendMediaTransportCommand('previous'),
                               ),
-                              const SizedBox(width: 22),
+                              const SizedBox(width: 24),
 
                               // PLAY / PAUSA
                               _CenteredMediaButton(
@@ -840,8 +840,8 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 tooltip: state.isPlaying
                                     ? l10n.pick('Pausar', 'Pause')
                                     : l10n.pick('Reproducir', 'Play'),
-                                size: 88,
-                                iconSize: 48,
+                                size: 108,
+                                iconSize: 60,
                                 isPrimaryFocal: true,
                                 reduceGpuEffects: reduceGpuEffects,
                                 accentColor: primary,
@@ -850,21 +850,21 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 onTap: () => notifier
                                     .sendMediaTransportCommand('play_pause'),
                               ),
-                              const SizedBox(width: 22),
+                              const SizedBox(width: 24),
 
                               // SIGUIENTE
                               _CenteredMediaButton(
                                 icon: Icons.skip_next_rounded,
                                 tooltip: l10n.pick('Siguiente', 'Next'),
-                                size: 68,
-                                iconSize: 36,
+                                size: 84,
+                                iconSize: 44,
                                 accentColor: primary,
                                 inkColor: inkColor,
                                 isDark: isDark,
                                 onTap: () =>
                                     notifier.sendMediaTransportCommand('next'),
                               ),
-                              const SizedBox(width: 18),
+                              const SizedBox(width: 20),
 
                               // REPEAT (Off -> Todo -> 1 Canción)
                               _CenteredMediaButton(
@@ -879,8 +879,8 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                   MediaRepeatMode.one => l10n.pick(
                                       'Repetir: 1 Canción', 'Repeat: 1 Track'),
                                 },
-                                size: 56,
-                                iconSize: 27,
+                                size: 68,
+                                iconSize: 33,
                                 active: state.repeatMode != MediaRepeatMode.off,
                                 accentColor: primary,
                                 inkColor: inkColor,

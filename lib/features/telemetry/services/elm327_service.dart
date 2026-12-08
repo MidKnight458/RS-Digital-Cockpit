@@ -63,6 +63,42 @@ class Sirius34KwpParser {
     return bytes[0];
   }
 
+  /// PID 01A6: Odómetro total ECU (OBD-II SAE J1979) -> ((A<<24)|(B<<16)|(C<<8)|D) / 10.0 km
+  static double? parseOdometerKm(String rawHex) {
+    final bytes = _extractMode01Payload(rawHex, '41A6', expectedBytes: 4);
+    if (bytes == null) return null;
+    final rawTenths = (bytes[0] * 16777216) +
+        (bytes[1] * 65536) +
+        (bytes[2] * 256) +
+        bytes[3];
+    if (rawTenths < 0) return null;
+    return rawTenths / 10.0;
+  }
+
+  /// PID 0131: Distancia recorrida desde borrado de DTCs -> (A * 256) + B km
+  static int? parseDistanceSinceCodesClearedKm(String rawHex) {
+    final bytes = _extractMode01Payload(rawHex, '4131', expectedBytes: 2);
+    if (bytes == null) return null;
+    return (bytes[0] * 256) + bytes[1];
+  }
+
+  /// Estima marcha (1..5) usando relaciones JC5-129 / F4R (km/h por cada 1000 RPM)
+  static int estimateGearJc5129(double rpm, int speedKmh) {
+    if (speedKmh <= 2 || rpm < 800) return 0;
+    final kmhPer1k = speedKmh / (rpm / 1000.0);
+    const ratios = <double>[9.4, 15.1, 21.4, 28.1, 35.8];
+    var bestGear = 1;
+    var bestDiff = (kmhPer1k - ratios[0]).abs();
+    for (var i = 1; i < ratios.length; i++) {
+      final diff = (kmhPer1k - ratios[i]).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestGear = i + 1;
+      }
+    }
+    return bestGear;
+  }
+
   /// PID 0111: Throttle Position Sensor (TPS) -> (A * 100) / 255
   static double? parseThrottleTps(String rawHex) {
     final bytes = _extractMode01Payload(rawHex, '4111', expectedBytes: 1);
@@ -651,6 +687,10 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var responsesInWindow = 0;
     var windowStart = DateTime.now();
     var lastCoolantRefreshInRpmMode = DateTime.now();
+    var lastSpeedRefreshInRpmMode = DateTime.now();
+    var lastOdometerRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+    var pidA6Supported = true;
+    var pid31Supported = true;
     var paramSlotIndex = 0;
     var cycleCount = 0;
     var consecutiveTimeouts = 0;
@@ -803,9 +843,32 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             }
           }
 
+          if (DateTime.now()
+                  .difference(lastSpeedRefreshInRpmMode)
+                  .inMilliseconds >=
+              2500) {
+            lastSpeedRefreshInRpmMode = DateTime.now();
+            final rawSpd = await _sendCommandSerialized(
+              _pidCmd('010D'),
+              timeoutMs: 900,
+            );
+            final spd = Sirius34KwpParser.parseSpeedKmh(rawSpd);
+            if (spd != null) {
+              _currentFrame = _currentFrame.copyWith(
+                speedKmh: spd,
+                estimatedGear: Sirius34KwpParser.estimateGearJc5129(
+                  _currentFrame.rpm,
+                  spd,
+                ),
+                timestamp: DateTime.now(),
+              );
+              _emitCurrentFrame();
+            }
+          }
+
           if (cycleCount % 16 == 0) {
             _appendLog(
-              'K-Line RPM (${kLineHz}Hz) -> ${_currentFrame.rpm.round()} RPM | ${_currentFrame.coolantTempC.toStringAsFixed(0)}°C',
+              'K-Line RPM (${kLineHz}Hz) -> ${_currentFrame.rpm.round()} RPM | ${_currentFrame.coolantTempC.toStringAsFixed(0)}°C | ${_currentFrame.speedKmh}km/h',
             );
           }
         } else if (activeProfile == ObdPollingProfile.engineParameters) {
@@ -813,6 +876,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               ? const <String>[
                   '0105',
                   '0111',
+                  '010D',
                   '010B',
                   '010E',
                   '0104',
@@ -822,6 +886,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               : const <String>[
                   '0105',
                   '0111',
+                  '010D',
                   '010F',
                   'ATRV',
                 ];
@@ -868,6 +933,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             },
           );
 
+          var speed = _currentFrame.speedKmh;
+          var gear = _currentFrame.estimatedGear;
           var tps = _currentFrame.throttleTps;
           var coolant = _currentFrame.coolantTempC;
           var mapKpa = _currentFrame.intakeMapKpa;
@@ -877,6 +944,15 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           var volts = _currentFrame.batteryVolts;
 
           switch (nextCmd) {
+            case '010D':
+              final parsedSpeed = Sirius34KwpParser.parseSpeedKmh(rawResp);
+              if (parsedSpeed != null) {
+                speed = parsedSpeed;
+                gear = Sirius34KwpParser.estimateGearJc5129(
+                  _currentFrame.rpm,
+                  parsedSpeed,
+                );
+              }
             case '0111':
               tps = Sirius34KwpParser.parseThrottleTps(rawResp) ?? tps;
             case '0105':
@@ -896,6 +972,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           }
 
           _currentFrame = _currentFrame.copyWith(
+            speedKmh: speed,
+            estimatedGear: gear,
             throttleTps: tps,
             engineLoad: load,
             timingAdvance: advance,
@@ -941,6 +1019,10 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               if (spd != null) {
                 _currentFrame = _currentFrame.copyWith(
                   speedKmh: spd,
+                  estimatedGear: Sirius34KwpParser.estimateGearJc5129(
+                    _currentFrame.rpm,
+                    spd,
+                  ),
                   kLineHz: 1,
                   isSimulator: false,
                   timestamp: DateTime.now(),
@@ -950,6 +1032,63 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             }
           }
           await Future<void>.delayed(const Duration(milliseconds: 1200));
+        }
+
+        // Sincronización periódica de odómetro ECU (cada 60s en cualquier perfil)
+        if (_ecuReady &&
+            (pidA6Supported || pid31Supported) &&
+            DateTime.now().difference(lastOdometerRefresh).inSeconds >= 60) {
+          lastOdometerRefresh = DateTime.now();
+          double? ecuOdoKm;
+          int? distSinceClearKm;
+
+          if (pidA6Supported) {
+            final rawA6 = await _sendCommandSerialized(
+              _pidCmd('01A6'),
+              timeoutMs: 900,
+            );
+            if (token != _sessionToken || !_pollingActive) break;
+            if (!_isTimeoutOrEmpty(rawA6) && !_isEcuUnavailableReply(rawA6)) {
+              ecuOdoKm = Sirius34KwpParser.parseOdometerKm(rawA6);
+              if (ecuOdoKm == null && _isPidUnsupportedReply(rawA6)) {
+                pidA6Supported = false;
+                _appendLog('ECU no soporta PID 01A6; probando PID 0131...');
+              }
+            }
+          }
+
+          if (ecuOdoKm == null && pid31Supported) {
+            final raw31 = await _sendCommandSerialized(
+              _pidCmd('0131'),
+              timeoutMs: 900,
+            );
+            if (token != _sessionToken || !_pollingActive) break;
+            if (!_isTimeoutOrEmpty(raw31) && !_isEcuUnavailableReply(raw31)) {
+              distSinceClearKm =
+                  Sirius34KwpParser.parseDistanceSinceCodesClearedKm(raw31);
+              if (distSinceClearKm == null && _isPidUnsupportedReply(raw31)) {
+                pid31Supported = false;
+                _appendLog(
+                  'ECU sin PID 01A6/0131; odómetro usa velocidad OBD2 + GPS.',
+                );
+              }
+            }
+          }
+
+          if (ecuOdoKm != null || distSinceClearKm != null) {
+            _currentFrame = _currentFrame.copyWith(
+              ecuOdometerKm: ecuOdoKm,
+              ecuDistanceSinceClearKm: distSinceClearKm,
+              isSimulator: false,
+              timestamp: DateTime.now(),
+            );
+            _emitCurrentFrame();
+            _appendLog(
+              ecuOdoKm != null
+                  ? 'ECU Odómetro (01A6): ${ecuOdoKm.toStringAsFixed(1)} km'
+                  : 'ECU Distancia desde DTC (0131): $distSinceClearKm km',
+            );
+          }
         }
       } catch (e) {
         if (token != _sessionToken || !_pollingActive) break;
@@ -979,6 +1118,14 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     return upper.contains('UNABLE') ||
         upper.contains('BUS INIT: ERROR') ||
         upper.contains('ERROR');
+  }
+
+  bool _isPidUnsupportedReply(String raw) {
+    final compact = raw.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    return compact.contains('NODATA') ||
+        compact.contains('7F0111') ||
+        compact.contains('7F0112') ||
+        compact == '?';
   }
 
   int _updateKLineHz({

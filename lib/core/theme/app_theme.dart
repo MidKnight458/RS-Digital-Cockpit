@@ -27,7 +27,53 @@ class RenaultSportPalette {
   static const Color daylightBorder = Color(0xFFCBD5E1);
   static const Color mondialBlue = Color(0xFF0038A8);
   static const Color cupNeedleRed = Color(0xFFE11D48);
-  static const Color daylightShiftGreen = Color(0xFF059669);
+  static const Color daylightShiftGreen = Color(0xFF047857);
+
+  // ===========================================================================
+  // ADAPTADORES DE ALTO CONTRASTE SEGÚN TEMA (Oscuro / Claro)
+  // ===========================================================================
+  static bool _isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
+
+  /// Verde de cambio y estado OK: neón en oscuro, esmeralda profundo en claro.
+  static Color shiftGreen(BuildContext context) =>
+      _isDark(context) ? oemShiftGreen : const Color(0xFF047857);
+
+  /// Amarillo/Ámbar de acento: Sirius Liquid Yellow en oscuro, ámbar cálido oscuro en claro.
+  static Color accentGold(BuildContext context) =>
+      _isDark(context) ? siriusLiquidYellow : const Color(0xFFB45309);
+
+  /// Cian de métrica secundaria: CyanAccent en oscuro, azul petróleo oscuro en claro.
+  static Color accentCyan(BuildContext context) =>
+      _isDark(context) ? const Color(0xFF22D3EE) : const Color(0xFF0369A1);
+
+  /// Azul de acento/iconos: azul cielo brillante en oscuro (no se pierde), Mondial Blue en claro.
+  static Color accentBlue(BuildContext context) =>
+      _isDark(context) ? const Color(0xFF38BDF8) : mondialBlue;
+
+  /// Fondo interior secundario dentro de tarjetas.
+  static Color cardInsetBg(BuildContext context) =>
+      _isDark(context) ? Colors.black26 : const Color(0xFFF1F5F9);
+
+  /// Borde interior sutil para sub-paneles.
+  static Color cardInsetBorder(BuildContext context) =>
+      _isDark(context) ? Colors.white12 : const Color(0xFFCBD5E1);
+
+  /// Texto secundario legible en cualquier fondo de tarjeta.
+  static Color subtleText(BuildContext context) =>
+      _isDark(context) ? Colors.white60 : const Color(0xFF475569);
+
+  /// Fondo de controles flotantes sobre Google Maps (chips, botones de mapa).
+  static Color mapOverlayBg(BuildContext context) =>
+      _isDark(context) ? const Color(0xEB141820) : const Color(0xF5FFFFFF);
+
+  /// Color de texto/iconos en controles flotantes sobre Google Maps.
+  static Color mapOverlayFg(BuildContext context) =>
+      _isDark(context) ? Colors.white : const Color(0xFF0F172A);
+
+  /// Borde de controles flotantes sobre Google Maps.
+  static Color mapOverlayBorder(BuildContext context) =>
+      _isDark(context) ? Colors.white24 : const Color(0xFFCBD5E1);
 }
 
 /// Skins de instrumentos disponibles (100% libres)

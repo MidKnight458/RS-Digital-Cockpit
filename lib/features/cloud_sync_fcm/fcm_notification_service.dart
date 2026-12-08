@@ -13,6 +13,23 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } catch (_) {}
 }
 
+/// Fuente activa que alimenta el odómetro automático del vehículo.
+enum OdometerSource {
+  manual,
+  gps,
+  obdSpeed,
+  ecuPid31,
+  ecuAbsolute;
+
+  String localizedBadge(AppL10n l10n) => switch (this) {
+        OdometerSource.ecuAbsolute => 'ECU 01A6',
+        OdometerSource.ecuPid31 => 'ECU 0131',
+        OdometerSource.obdSpeed => 'OBD2',
+        OdometerSource.gps => 'GPS',
+        OdometerSource.manual => l10n.pick('MANUAL', 'MANUAL'),
+      };
+}
+
 /// Estado reactivo de Notificaciones del Sistema + Seguimiento Automático de Kilometraje (Odómetro)
 class FcmTopicsState {
   final bool
@@ -20,9 +37,10 @@ class FcmTopicsState {
   final bool trackDaysSubscribed; // track_day_events
   final bool otaThemesSubscribed; // ota_gauge_themes
 
-  // Seguimiento automático de kilometraje del vehículo (OBD-II + GPS)
+  // Seguimiento automático de kilometraje del vehículo (OBD-II ECU + GPS)
   final double vehicleOdometerKm;
   final double sessionDistanceKm;
+  final OdometerSource odometerSource;
   final double lastOilServiceKm;
   final double lastSparkPlugsKm;
   final double lastTimingBeltKm;
@@ -33,6 +51,7 @@ class FcmTopicsState {
     this.otaThemesSubscribed = false,
     this.vehicleOdometerKm = 148200.0,
     this.sessionDistanceKm = 0.0,
+    this.odometerSource = OdometerSource.gps,
     this.lastOilServiceKm = 140000.0,
     this.lastSparkPlugsKm = 125000.0,
     this.lastTimingBeltKm = 100000.0,
@@ -56,6 +75,7 @@ class FcmTopicsState {
     bool? otaThemesSubscribed,
     double? vehicleOdometerKm,
     double? sessionDistanceKm,
+    OdometerSource? odometerSource,
     double? lastOilServiceKm,
     double? lastSparkPlugsKm,
     double? lastTimingBeltKm,
@@ -67,6 +87,7 @@ class FcmTopicsState {
       otaThemesSubscribed: otaThemesSubscribed ?? this.otaThemesSubscribed,
       vehicleOdometerKm: vehicleOdometerKm ?? this.vehicleOdometerKm,
       sessionDistanceKm: sessionDistanceKm ?? this.sessionDistanceKm,
+      odometerSource: odometerSource ?? this.odometerSource,
       lastOilServiceKm: lastOilServiceKm ?? this.lastOilServiceKm,
       lastSparkPlugsKm: lastSparkPlugsKm ?? this.lastSparkPlugsKm,
       lastTimingBeltKm: lastTimingBeltKm ?? this.lastTimingBeltKm,
@@ -83,12 +104,17 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
       FlutterLocalNotificationsPlugin();
 
   static const String _prefOdometerKey = 'rs_vehicle_odometer_km';
+  static const String _prefOdometerSourceKey = 'rs_vehicle_odometer_source';
+  static const String _prefLastPid31Key = 'rs_ecu_last_pid31_km';
   static const String _prefLastOilKey = 'rs_service_last_oil_km';
   static const String _prefLastPlugsKey = 'rs_service_last_plugs_km';
   static const String _prefLastBeltKey = 'rs_service_last_belt_km';
   static const String _prefNotifiedPrefix = 'rs_maint_notified_';
 
   DateTime _lastPersistedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastEcuAbsoluteSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastObdSpeedDeltaAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _lastPersistedOdometerKm = -1.0;
   final Set<String> _notifiedAlertsThisSession = <String>{};
 
   static const AndroidNotificationChannel _androidHudChannel =
@@ -109,6 +135,7 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedOdo = prefs.getDouble(_prefOdometerKey);
+      final savedSourceName = prefs.getString(_prefOdometerSourceKey);
       final savedOil = prefs.getDouble(_prefLastOilKey);
       final savedPlugs = prefs.getDouble(_prefLastPlugsKey);
       final savedBelt = prefs.getDouble(_prefLastBeltKey);
@@ -116,8 +143,16 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
       final trackSub = prefs.getBool('fcm_topic_track_day_events');
       final otaSub = prefs.getBool('fcm_topic_ota_gauge_themes');
 
+      final parsedSource = OdometerSource.values
+              .where((s) => s.name == savedSourceName)
+              .firstOrNull ??
+          state.odometerSource;
+
+      _lastPersistedOdometerKm = savedOdo ?? state.vehicleOdometerKm;
+
       state = state.copyWith(
         vehicleOdometerKm: savedOdo ?? state.vehicleOdometerKm,
+        odometerSource: parsedSource,
         lastOilServiceKm: savedOil ?? state.lastOilServiceKm,
         lastSparkPlugsKm: savedPlugs ?? state.lastSparkPlugsKm,
         lastTimingBeltKm: savedBelt ?? state.lastTimingBeltKm,
@@ -176,39 +211,116 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
     triggerSystemNotification(title: title, body: body, topic: topic);
   }
 
-  /// Suma automáticamente los kilómetros recorridos (provenientes de GPS real o velocidad OBD2)
-  /// y evalúa las alertas automáticas de mantenimiento.
-  Future<void> addDrivenDistanceKm(double deltaKm) async {
+  /// Sincronización autoritativa desde PID OBD-II `01A6` (odómetro directo ECU).
+  Future<void> syncOdometerFromEcuAbsolute(
+    double ecuKm, {
+    DateTime? now,
+  }) async {
+    if (ecuKm <= 0.0 || ecuKm >= 2000000.0) return;
+    final ts = now ?? DateTime.now();
+    _lastEcuAbsoluteSyncAt = ts;
+    final delta = ecuKm - state.vehicleOdometerKm;
+    final nextSession = delta > 0 && delta <= 50.0
+        ? state.sessionDistanceKm + delta
+        : state.sessionDistanceKm;
+
+    state = state.copyWith(
+      vehicleOdometerKm: ecuKm,
+      sessionDistanceKm: nextSession,
+      odometerSource: OdometerSource.ecuAbsolute,
+    );
+    await flushOdometerPersistence();
+    await _evaluateAutomaticMileageAlerts();
+  }
+
+  /// Integra el avance reportado por PID OBD-II `0131` (km desde borrado de códigos DTC).
+  Future<void> ingestEcuDistanceSinceClearKm(
+    int pid31Km, {
+    DateTime? now,
+  }) async {
+    if (pid31Km < 0 || pid31Km > 65535) return;
+    final ts = now ?? DateTime.now();
+    if (ts.difference(_lastEcuAbsoluteSyncAt).inSeconds < 120) {
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prev = prefs.getInt(_prefLastPid31Key);
+      await prefs.setInt(_prefLastPid31Key, pid31Km);
+      if (prev != null && pid31Km > prev && (pid31Km - prev) <= 500) {
+        final deltaKm = (pid31Km - prev).toDouble();
+        final nextOdo = state.vehicleOdometerKm + deltaKm;
+        final nextSession = state.sessionDistanceKm + deltaKm;
+        state = state.copyWith(
+          vehicleOdometerKm: nextOdo,
+          sessionDistanceKm: nextSession,
+          odometerSource: OdometerSource.ecuPid31,
+        );
+        await flushOdometerPersistence();
+        await _evaluateAutomaticMileageAlerts();
+      }
+    } catch (_) {}
+  }
+
+  /// Suma automáticamente los kilómetros recorridos (provenientes de OBD2 o GPS real)
+  /// sin duplicar conteo entre fuentes y persiste de forma continua.
+  Future<void> addDrivenDistanceKm(
+    double deltaKm, {
+    OdometerSource source = OdometerSource.gps,
+    DateTime? now,
+  }) async {
     if (deltaKm <= 0.0 || deltaKm > 5.0) {
       return; // Descartar saltos GPS imposibles
     }
+    final ts = now ?? DateTime.now();
+    if (source != OdometerSource.ecuAbsolute &&
+        ts.difference(_lastEcuAbsoluteSyncAt).inSeconds < 120) {
+      return; // Priorizar odómetro absoluto directo de ECU
+    }
+    if (source == OdometerSource.gps &&
+        ts.difference(_lastObdSpeedDeltaAt).inSeconds < 5) {
+      return; // Evitar doble conteo cuando OBD2 está reportando velocidad
+    }
+    if (source == OdometerSource.obdSpeed) {
+      _lastObdSpeedDeltaAt = ts;
+    }
+
     final nextOdo = state.vehicleOdometerKm + deltaKm;
     final nextSession = state.sessionDistanceKm + deltaKm;
 
     state = state.copyWith(
       vehicleOdometerKm: nextOdo,
       sessionDistanceKm: nextSession,
+      odometerSource: source,
     );
 
-    final now = DateTime.now();
-    if (now.difference(_lastPersistedAt).inSeconds >= 10) {
-      _lastPersistedAt = now;
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setDouble(_prefOdometerKey, nextOdo);
-      } catch (_) {}
+    if (ts.difference(_lastPersistedAt).inSeconds >= 5 ||
+        _lastPersistedOdometerKm < 0 ||
+        (nextOdo - _lastPersistedOdometerKm).abs() >= 0.1) {
+      _lastPersistedAt = ts;
+      await flushOdometerPersistence();
       await _evaluateAutomaticMileageAlerts();
     }
+  }
+
+  /// Guarda inmediatamente el odómetro y la fuente en SharedPreferences (ej. al pausar app).
+  Future<void> flushOdometerPersistence() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefOdometerKey, state.vehicleOdometerKm);
+      await prefs.setString(_prefOdometerSourceKey, state.odometerSource.name);
+      _lastPersistedOdometerKm = state.vehicleOdometerKm;
+    } catch (_) {}
   }
 
   /// Permite al usuario sincronizar su kilometraje actual del tablero físico del Clio
   Future<void> updateVehicleOdometerKm(double exactKm) async {
     if (exactKm < 0) return;
-    state = state.copyWith(vehicleOdometerKm: exactKm);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble(_prefOdometerKey, exactKm);
-    } catch (_) {}
+    state = state.copyWith(
+      vehicleOdometerKm: exactKm,
+      odometerSource: OdometerSource.manual,
+    );
+    await flushOdometerPersistence();
     await _evaluateAutomaticMileageAlerts();
   }
 

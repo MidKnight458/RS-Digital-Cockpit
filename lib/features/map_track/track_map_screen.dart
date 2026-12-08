@@ -5,6 +5,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../settings/providers/app_settings_provider.dart';
+import '../telemetry/providers/telemetry_providers.dart';
 import 'map_providers.dart';
 
 /// Vista **TRACK** (Mapa 2/3 con filtros simples + ruta azul calculada + Tarjeta Laps GPS 1/3)
@@ -60,6 +61,14 @@ class TrackMapScreen extends ConsumerWidget {
     final mapNotifier = ref.read(trackMapTelemetryProvider.notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final accentGold = RenaultSportPalette.accentGold(context);
+    final insetBg = RenaultSportPalette.cardInsetBg(context);
+    final insetBorder = RenaultSportPalette.cardInsetBorder(context);
+    final subtleText = RenaultSportPalette.subtleText(context);
+    final overlayBg = RenaultSportPalette.mapOverlayBg(context);
+    final overlayFg = RenaultSportPalette.mapOverlayFg(context);
+    final overlayBorder = RenaultSportPalette.mapOverlayBorder(context);
 
     // =========================================================================
     // MODO 1: MINI GOOGLE MAPS EN COCKPIT (ESTILO VIDEOJUEGO CENTRADO)
@@ -325,21 +334,24 @@ class TrackMapScreen extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: mapState.currentGpsPosition,
-              zoom: 15.6,
+          Listener(
+            onPointerMove: (_) => mapNotifier.pauseTrackMapFollow(),
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: mapState.currentGpsPosition,
+                zoom: 16.2,
+              ),
+              style: isDark ? _darkMapStyleJson : null,
+              onMapCreated: mapNotifier.attachFullTrackMapController,
+              markers: markers,
+              circles: circles,
+              polylines: polylines,
+              myLocationEnabled: mapState.hasRealGpsFix,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: true,
+              compassEnabled: true,
+              mapToolbarEnabled: false,
             ),
-            style: isDark ? _darkMapStyleJson : null,
-            onMapCreated: mapNotifier.attachFullTrackMapController,
-            markers: markers,
-            circles: circles,
-            polylines: polylines,
-            myLocationEnabled: mapState.hasRealGpsFix,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: true,
-            compassEnabled: true,
-            mapToolbarEnabled: false,
           ),
 
           // Barra superior de Filtros Simples (Talleres, Gasolineras, Estacionamientos)
@@ -359,30 +371,44 @@ class TrackMapScreen extends ConsumerWidget {
                         Icons.local_gas_station_rounded,
                       TrackMapFilter.parking => Icons.local_parking_rounded,
                     };
+                    final onPrimary = Theme.of(context).colorScheme.onPrimary;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: FilterChip(
+                        key: ValueKey<String>('track_filter_${filter.name}'),
+                        showCheckmark: false,
                         avatar: Icon(
                           icon,
                           size: 16,
-                          color: selected ? Colors.black : primary,
+                          color: selected
+                              ? onPrimary
+                              : (isDark
+                                  ? RenaultSportPalette.accentBlue(context)
+                                  : RenaultSportPalette.mondialBlue),
                         ),
-                        label: Text(
-                          filter.localizedLabel(l10n),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: selected ? Colors.black : Colors.white,
-                          ),
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              filter.localizedLabel(l10n),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: selected ? onPrimary : overlayFg,
+                              ),
+                            ),
+                            if (selected) ...[
+                              const SizedBox(width: 5),
+                              Icon(Icons.check_rounded,
+                                  size: 14, color: onPrimary),
+                            ],
+                          ],
                         ),
                         selected: selected,
-                        backgroundColor: const Color(0xE6141820),
+                        backgroundColor: overlayBg,
                         selectedColor: primary,
-                        checkmarkColor: Colors.black,
                         side: BorderSide(
-                          color: selected
-                              ? primary
-                              : Colors.white.withValues(alpha: 0.25),
+                          color: selected ? primary : overlayBorder,
                         ),
                         onSelected: (_) => mapNotifier.toggleMapFilter(filter),
                       ),
@@ -392,8 +418,9 @@ class TrackMapScreen extends ConsumerWidget {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xE6141820),
+                        color: overlayBg,
                         borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: overlayBorder),
                       ),
                       child: const SizedBox(
                         width: 14,
@@ -408,11 +435,10 @@ class TrackMapScreen extends ConsumerWidget {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xE6141820),
+                        color: overlayBg,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: RenaultSportPalette.oemShiftGreen
-                              .withValues(alpha: 0.6),
+                          color: shiftGreen.withValues(alpha: 0.7),
                         ),
                       ),
                       child: Text(
@@ -422,7 +448,7 @@ class TrackMapScreen extends ConsumerWidget {
                         ),
                         style: AppTheme.telemetryNumericStyle(
                           fontSize: 10.5,
-                          color: RenaultSportPalette.oemShiftGreen,
+                          color: shiftGreen,
                         ),
                       ),
                     ),
@@ -431,22 +457,34 @@ class TrackMapScreen extends ConsumerWidget {
             ),
           ),
 
-          // Botón Centrar GPS
+          // Botón Seguir / Re-centrar GPS en el conductor
           Positioned(
             top: 10,
             right: 10,
-            child: Material(
-              color: const Color(0xE6141820),
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                onTap: mapNotifier.centerCameraOnCurrentLocation,
+            child: Tooltip(
+              message: mapState.followDriverOnTrackMap
+                  ? l10n.pick('Siguiendo al conductor', 'Following driver')
+                  : l10n.pick('Seguir al conductor', 'Follow driver'),
+              child: Material(
+                color: mapState.followDriverOnTrackMap
+                    ? primary.withValues(alpha: 0.92)
+                    : overlayBg,
                 borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.all(9),
-                  child: Icon(
-                    Icons.my_location_rounded,
-                    size: 20,
-                    color: primary,
+                elevation: 2,
+                child: InkWell(
+                  onTap: mapNotifier.centerCameraOnCurrentLocation,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(9),
+                    child: Icon(
+                      mapState.followDriverOnTrackMap
+                          ? Icons.gps_fixed_rounded
+                          : Icons.gps_not_fixed_rounded,
+                      size: 20,
+                      color: mapState.followDriverOnTrackMap
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : primary,
+                    ),
                   ),
                 ),
               ),
@@ -612,9 +650,7 @@ class TrackMapScreen extends ConsumerWidget {
                   vertical: 3,
                 ),
                 decoration: BoxDecoration(
-                  color: (mapState.isLapSessionActive
-                          ? RenaultSportPalette.oemShiftGreen
-                          : Colors.grey)
+                  color: (mapState.isLapSessionActive ? shiftGreen : subtleText)
                       .withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(6),
                 ),
@@ -624,9 +660,8 @@ class TrackMapScreen extends ConsumerWidget {
                       : l10n.pick('EN ESPERA', 'STANDBY'),
                   style: AppTheme.telemetryNumericStyle(
                     fontSize: 10,
-                    color: mapState.isLapSessionActive
-                        ? RenaultSportPalette.oemShiftGreen
-                        : Colors.grey,
+                    color:
+                        mapState.isLapSessionActive ? shiftGreen : subtleText,
                   ),
                 ),
               ),
@@ -680,12 +715,12 @@ class TrackMapScreen extends ConsumerWidget {
           final clockBox = Container(
             padding: EdgeInsets.all(isCompactVertical ? 10 : 12),
             decoration: BoxDecoration(
-              color: Colors.black26,
+              color: insetBg,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: mapState.isLapSessionActive
-                    ? RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.5)
-                    : Colors.white12,
+                    ? shiftGreen.withValues(alpha: 0.5)
+                    : insetBorder,
               ),
             ),
             child: Column(
@@ -693,10 +728,10 @@ class TrackMapScreen extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.signpost_rounded,
                       size: 14,
-                      color: RenaultSportPalette.siriusLiquidYellow,
+                      color: accentGold,
                     ),
                     const SizedBox(width: 5),
                     Flexible(
@@ -706,10 +741,10 @@ class TrackMapScreen extends ConsumerWidget {
                             : mapState.currentStreetName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: RenaultSportPalette.siriusLiquidYellow,
+                          color: accentGold,
                         ),
                       ),
                     ),
@@ -723,7 +758,7 @@ class TrackMapScreen extends ConsumerWidget {
                     style: AppTheme.digitalDisplayStyle(
                       fontSize: isCompactVertical ? 28 : 34,
                       color: mapState.isLapSessionActive
-                          ? RenaultSportPalette.oemShiftGreen
+                          ? shiftGreen
                           : Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
@@ -772,7 +807,7 @@ class TrackMapScreen extends ConsumerWidget {
                   ),
                   style: AppTheme.telemetryNumericStyle(
                     fontSize: 11,
-                    color: RenaultSportPalette.oemShiftGreen,
+                    color: shiftGreen,
                   ),
                 ),
             ],
@@ -787,14 +822,10 @@ class TrackMapScreen extends ConsumerWidget {
                 vertical: 8,
               ),
               decoration: BoxDecoration(
-                color: isBest
-                    ? RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.14)
-                    : Colors.black26,
+                color: isBest ? shiftGreen.withValues(alpha: 0.14) : insetBg,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: isBest
-                      ? RenaultSportPalette.oemShiftGreen
-                      : Colors.white12,
+                  color: isBest ? shiftGreen : insetBorder,
                 ),
               ),
               child: Row(
@@ -804,8 +835,7 @@ class TrackMapScreen extends ConsumerWidget {
                     'LAP ${lap.lapNumber}',
                     style: AppTheme.renaultSportHeaderStyle(
                       fontSize: 13,
-                      color:
-                          isBest ? RenaultSportPalette.oemShiftGreen : primary,
+                      color: isBest ? shiftGreen : primary,
                     ),
                   ),
                   Text(
@@ -813,8 +843,8 @@ class TrackMapScreen extends ConsumerWidget {
                     style: AppTheme.telemetryNumericStyle(
                       fontSize: 14,
                       color: isBest
-                          ? RenaultSportPalette.oemShiftGreen
-                          : Colors.white,
+                          ? shiftGreen
+                          : Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -838,10 +868,10 @@ class TrackMapScreen extends ConsumerWidget {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.cloud_done_rounded,
                           size: 14,
-                          color: RenaultSportPalette.oemShiftGreen,
+                          color: shiftGreen,
                         ),
                         const SizedBox(width: 5),
                         Expanded(
@@ -849,9 +879,9 @@ class TrackMapScreen extends ConsumerWidget {
                             mapState.firebaseSyncStatus!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
-                              color: RenaultSportPalette.oemShiftGreen,
+                              color: shiftGreen,
                             ),
                           ),
                         ),
@@ -870,9 +900,9 @@ class TrackMapScreen extends ConsumerWidget {
                           'No laps completed yet.\nCrossing the start/finish point again will record the lap and sync to Firebase.',
                         ),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: Colors.white60,
+                          color: subtleText,
                         ),
                       ),
                     )
@@ -904,10 +934,10 @@ class TrackMapScreen extends ConsumerWidget {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.cloud_done_rounded,
                         size: 14,
-                        color: RenaultSportPalette.oemShiftGreen,
+                        color: shiftGreen,
                       ),
                       const SizedBox(width: 5),
                       Expanded(
@@ -915,9 +945,9 @@ class TrackMapScreen extends ConsumerWidget {
                           mapState.firebaseSyncStatus!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
-                            color: RenaultSportPalette.oemShiftGreen,
+                            color: shiftGreen,
                           ),
                         ),
                       ),
@@ -936,9 +966,9 @@ class TrackMapScreen extends ConsumerWidget {
                               'No laps completed yet.\nCrossing the start/finish point again will record the lap and sync to Firebase.',
                             ),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
-                              color: Colors.white60,
+                              color: subtleText,
                             ),
                           ),
                         )
@@ -957,6 +987,15 @@ class TrackMapScreen extends ConsumerWidget {
       ),
     );
 
+    final telemetrySidePanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: lapsCard),
+        const SizedBox(height: 8),
+        const _ZeroToHundredSprintCard(),
+      ],
+    );
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 740;
@@ -964,21 +1003,184 @@ class TrackMapScreen extends ConsumerWidget {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(flex: 2, child: mapCard),
+              Expanded(flex: 1, child: telemetrySidePanel),
               const SizedBox(width: 10),
-              Expanded(flex: 1, child: lapsCard),
+              Expanded(flex: 2, child: mapCard),
             ],
           );
         }
 
         return Column(
           children: [
-            Expanded(flex: 55, child: mapCard),
+            Expanded(flex: 48, child: telemetrySidePanel),
             const SizedBox(height: 10),
-            Expanded(flex: 45, child: lapsCard),
+            Expanded(flex: 52, child: mapCard),
           ],
         );
       },
+    );
+  }
+}
+
+class _ZeroToHundredSprintCard extends ConsumerWidget {
+  const _ZeroToHundredSprintCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final sprint = ref.watch(zeroToHundredSprintProvider);
+    final notifier = ref.read(zeroToHundredSprintProvider.notifier);
+    final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final accentGold = RenaultSportPalette.accentGold(context);
+    final cyan = RenaultSportPalette.accentCyan(context);
+    final subtleText = RenaultSportPalette.subtleText(context);
+
+    final (statusLabel, statusColor) = switch (sprint.phase) {
+      ZeroToHundredPhase.waitingForStop => (
+          l10n.pick('DETÉN EL AUTO', 'STOP TO ARM'),
+          subtleText,
+        ),
+      ZeroToHundredPhase.armedReady => (
+          l10n.pick('LISTO (ARME)', 'ARMED READY'),
+          accentGold,
+        ),
+      ZeroToHundredPhase.running => (
+          l10n.pick('CORRIENDO...', 'TIMING...'),
+          shiftGreen,
+        ),
+      ZeroToHundredPhase.completed => (
+          l10n.pick('COMPLETADO', 'COMPLETED'),
+          cyan,
+        ),
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 16, color: accentGold),
+                const SizedBox(width: 5),
+                Text(
+                  '0-100 KM/H',
+                  style: AppTheme.renaultSportHeaderStyle(
+                    fontSize: 13,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 9.5,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  onTap: notifier.resetSprint,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.refresh_rounded,
+                      size: 16,
+                      color: subtleText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        Text(
+                          '${sprint.elapsedSec.toStringAsFixed(2)}s',
+                          style: AppTheme.digitalDisplayStyle(
+                            fontSize: 22,
+                            color: sprint.phase == ZeroToHundredPhase.running
+                                ? shiftGreen
+                                : Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: RenaultSportPalette.cardInsetBg(context),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color:
+                                  RenaultSportPalette.cardInsetBorder(context),
+                            ),
+                          ),
+                          child: Text(
+                            '${sprint.liveSpeedKmh.round()} km/h',
+                            style: AppTheme.telemetryNumericStyle(
+                              fontSize: 11.5,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${l10n.pick('MEJOR', 'BEST')}: '
+                      '${sprint.bestZeroToHundredSec != null ? '${sprint.bestZeroToHundredSec!.toStringAsFixed(2)}s' : '--'}',
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 10.5,
+                        color: shiftGreen,
+                      ),
+                    ),
+                    Text(
+                      '0-60: ${sprint.zeroToSixtySec != null ? '${sprint.zeroToSixtySec!.toStringAsFixed(2)}s' : '--'}'
+                      '${sprint.lastCompletedSec != null ? ' • ${l10n.pick('ÚLT', 'LAST')}: ${sprint.lastCompletedSec!.toStringAsFixed(2)}s' : ''}',
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 9.5,
+                        color: subtleText,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

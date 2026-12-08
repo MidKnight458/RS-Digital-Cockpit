@@ -61,14 +61,38 @@ class VehicleGarageScreen extends ConsumerWidget {
   Future<void> _openAddFuelDialog(
     BuildContext context,
     VehicleGarageNotifier notifier,
-    double currentOdoKm,
-  ) async {
+    double currentOdoKm, {
+    FuelLogEntry? existing,
+    double? suggestedPricePerLiter,
+  }) async {
     final result = await showDialog<FuelLogEntry>(
       context: context,
-      builder: (_) => _AddFuelDialog(initialOdometerKm: currentOdoKm),
+      builder: (_) => _AddFuelDialog(
+        initialOdometerKm: currentOdoKm,
+        existing: existing,
+        suggestedPricePerLiter: suggestedPricePerLiter,
+      ),
     );
     if (result != null) {
       await notifier.addFuelLog(result);
+    }
+  }
+
+  Future<void> _openEditTankCapacityDialog(
+    BuildContext context,
+    VehicleGarageNotifier notifier,
+    VehicleEngineConfig current,
+  ) async {
+    final updated = await showDialog<double>(
+      context: context,
+      builder: (_) => _TankCapacityDialog(
+        initialCapacityLiters: current.fuelTankCapacityLiters,
+      ),
+    );
+    if (updated != null) {
+      await notifier.updateEngineConfig(
+        current.copyWith(fuelTankCapacityLiters: updated),
+      );
     }
   }
 
@@ -81,8 +105,16 @@ class VehicleGarageScreen extends ConsumerWidget {
       fcmTopicsProvider.select((s) => s.vehicleOdometerKm),
     );
     final config = garageState.engineConfig;
-    final fuelSummary = garageState.fuelSummary;
+    final fuelSummary = garageState.fuelSummaryForOdometer(currentOdoKm);
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final accentGold = RenaultSportPalette.accentGold(context);
+    final accentCyan = RenaultSportPalette.accentCyan(context);
+    final insetBg = RenaultSportPalette.cardInsetBg(context);
+    final insetBorder = RenaultSportPalette.cardInsetBorder(context);
+    final subtleText = RenaultSportPalette.subtleText(context);
+    final suggestedPrice =
+        fuelSummary.lastPricePerLiter ?? fuelSummary.averagePricePerLiter;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(14),
@@ -289,7 +321,7 @@ class VehicleGarageScreen extends ConsumerWidget {
                                 ),
                                 style: AppTheme.renaultSportHeaderStyle(
                                   fontSize: 15,
-                                  color: RenaultSportPalette.oemShiftGreen,
+                                  color: shiftGreen,
                                 ),
                               ),
                               ElevatedButton.icon(
@@ -297,6 +329,7 @@ class VehicleGarageScreen extends ConsumerWidget {
                                   context,
                                   garageNotifier,
                                   currentOdoKm,
+                                  suggestedPricePerLiter: suggestedPrice,
                                 ),
                                 icon: const Icon(
                                   Icons.local_gas_station_rounded,
@@ -309,6 +342,174 @@ class VehicleGarageScreen extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: 12),
+                          // Barra de autonomía estimada y capacidad configurable del tanque
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: insetBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: insetBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.local_gas_station_rounded,
+                                      size: 16,
+                                      color: shiftGreen,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        l10n.pick(
+                                          'AUTONOMÍA ESTIMADA',
+                                          'ESTIMATED RANGE',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: subtleText,
+                                          letterSpacing: 0.7,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => _openEditTankCapacityDialog(
+                                        context,
+                                        garageNotifier,
+                                        config,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              primary.withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color:
+                                                primary.withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '${config.fuelTankCapacityLiters.toStringAsFixed(0)} L',
+                                              style: AppTheme
+                                                  .telemetryNumericStyle(
+                                                fontSize: 11,
+                                                color: primary,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Icon(
+                                              Icons.edit_rounded,
+                                              size: 12,
+                                              color: primary,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                if (fuelSummary.estimatedRemainingRangeKm !=
+                                    null) ...[
+                                  Builder(
+                                    builder: (context) {
+                                      final ratio = fuelSummary
+                                              .estimatedFuelRemainingRatio ??
+                                          1.0;
+                                      final barColor = ratio < 0.2
+                                          ? Theme.of(context).colorScheme.error
+                                          : (ratio < 0.4
+                                              ? accentGold
+                                              : shiftGreen);
+                                      final pct = (ratio * 100).round();
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.baseline,
+                                            textBaseline:
+                                                TextBaseline.alphabetic,
+                                            children: [
+                                              Text(
+                                                '~${fuelSummary.estimatedRemainingRangeKm!.toStringAsFixed(0)} km',
+                                                style: AppTheme
+                                                    .digitalDisplayStyle(
+                                                  fontSize: 22,
+                                                  color: barColor,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  '/ ${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km (${l10n.pick('tanque', 'tank')} $pct%)',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: subtleText,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(5),
+                                            child: LinearProgressIndicator(
+                                              value: ratio,
+                                              minHeight: 7,
+                                              backgroundColor: barColor
+                                                  .withValues(alpha: 0.14),
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                barColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ] else if (fuelSummary
+                                        .estimatedFullTankRangeKm !=
+                                    null)
+                                  Text(
+                                    '~${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km ${l10n.pick('por tanque lleno', 'per full tank')} (${config.fuelTankCapacityLiters.toStringAsFixed(0)} L)',
+                                    style: AppTheme.telemetryNumericStyle(
+                                      fontSize: 13,
+                                      color: shiftGreen,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    l10n.pick(
+                                      'Registra 2 cargas llenas para calcular autonomía estimada del tanque.',
+                                      'Log 2 full-tank fill-ups to estimate remaining tank range.',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: subtleText,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           Wrap(
                             spacing: 10,
                             runSpacing: 8,
@@ -316,9 +517,9 @@ class VehicleGarageScreen extends ConsumerWidget {
                               _GarageStatChip(
                                 label: l10n.pick('ÚLTIMO', 'LAST'),
                                 value: fuelSummary.lastKmPerLiter != null
-                                    ? '${fuelSummary.lastKmPerLiter!.toStringAsFixed(1)} km/L'
+                                    ? '${fuelSummary.lastKmPerLiter!.toStringAsFixed(1)} km/L • ${(100.0 / fuelSummary.lastKmPerLiter!).toStringAsFixed(1)} L/100'
                                     : '--',
-                                color: RenaultSportPalette.oemShiftGreen,
+                                color: shiftGreen,
                               ),
                               _GarageStatChip(
                                 label: l10n.pick('PROMEDIO', 'AVERAGE'),
@@ -327,20 +528,63 @@ class VehicleGarageScreen extends ConsumerWidget {
                                     : '--',
                                 color: primary,
                               ),
+                              if (fuelSummary.bestKmPerLiter != null)
+                                _GarageStatChip(
+                                  label: l10n.pick('MEJOR', 'BEST'),
+                                  value:
+                                      '${fuelSummary.bestKmPerLiter!.toStringAsFixed(1)} km/L',
+                                  color: shiftGreen,
+                                ),
+                              _GarageStatChip(
+                                label: l10n.pick('COSTO / KM', 'COST / KM'),
+                                value: fuelSummary.costPerKmMxn != null
+                                    ? '\$${fuelSummary.costPerKmMxn!.toStringAsFixed(2)}/km'
+                                    : '--',
+                                color: accentGold,
+                              ),
+                              _GarageStatChip(
+                                label: l10n.pick('PRECIO / L', 'PRICE / L'),
+                                value: suggestedPrice != null
+                                    ? '\$${suggestedPrice.toStringAsFixed(2)}/L'
+                                    : '--',
+                                color: accentCyan,
+                              ),
+                              _GarageStatChip(
+                                label: l10n.pick('ESTE MES', 'THIS MONTH'),
+                                value:
+                                    '\$${fuelSummary.currentMonthSpentMxn.toStringAsFixed(0)} (${fuelSummary.currentMonthLiters.toStringAsFixed(0)}L)',
+                                color: primary,
+                              ),
                               _GarageStatChip(
                                 label: l10n.pick('LITROS', 'LITERS'),
                                 value:
                                     '${fuelSummary.totalLiters.toStringAsFixed(1)} L',
-                                color: RenaultSportPalette.siriusLiquidYellow,
+                                color: accentGold,
                               ),
                               _GarageStatChip(
                                 label: l10n.pick('GASTO TOTAL', 'TOTAL COST'),
                                 value:
                                     '\$${fuelSummary.totalFuelSpentMxn.toStringAsFixed(0)}',
-                                color: Colors.cyanAccent,
+                                color: accentCyan,
                               ),
                             ],
                           ),
+                          if (fuelSummary.trendPoints.length >= 2) ...[
+                            const SizedBox(height: 12),
+                            _FuelTrendChart(
+                              points: fuelSummary.trendPoints,
+                              averageKmPerLiter: fuelSummary.averageKmPerLiter,
+                              lineColor: shiftGreen,
+                              averageColor: accentGold,
+                              bgColor: insetBg,
+                              borderColor: insetBorder,
+                              subtleTextColor: subtleText,
+                              title: l10n.pick(
+                                'TENDENCIA DE RENDIMIENTO (KM/L)',
+                                'EFFICIENCY TREND (KM/L)',
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           if (garageState.fuelLogs.isEmpty)
                             Padding(
@@ -348,8 +592,8 @@ class VehicleGarageScreen extends ConsumerWidget {
                               child: Center(
                                 child: Text(
                                   l10n.pick(
-                                    'Registra al menos 2 cargas con tanque lleno para calcular tu consumo real en km/L.',
-                                    'Log at least 2 full-tank fill-ups to calculate your real fuel economy (km/L).',
+                                    'Registra al menos 2 cargas con tanque lleno para calcular tu consumo real en km/L (las cargas parciales intermedias se suman automáticamente).',
+                                    'Log at least 2 full-tank fill-ups to calculate your real km/L economy (intermediate partial fills are aggregated automatically).',
                                   ),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(fontSize: 12.5),
@@ -361,44 +605,130 @@ class VehicleGarageScreen extends ConsumerWidget {
                               children: garageState.fuelLogs.map((entry) {
                                 final kml =
                                     fuelSummary.perEntryKmPerLiter[entry.id];
+                                final pricePerL = entry.pricePerLiter;
                                 return ListTile(
                                   contentPadding: EdgeInsets.zero,
                                   leading: CircleAvatar(
-                                    backgroundColor: RenaultSportPalette
-                                        .oemShiftGreen
-                                        .withValues(alpha: 0.16),
-                                    child: const Icon(
+                                    backgroundColor:
+                                        shiftGreen.withValues(alpha: 0.16),
+                                    child: Icon(
                                       Icons.local_gas_station_rounded,
                                       size: 19,
-                                      color: RenaultSportPalette.oemShiftGreen,
+                                      color: shiftGreen,
                                     ),
                                   ),
-                                  title: Text(
-                                    '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
-                                    '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                    ),
+                                  title: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
+                                        '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      if (entry.fuelGrade.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                primary.withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                              color: primary.withValues(
+                                                alpha: 0.35,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '${entry.fuelGrade} OCT',
+                                            style:
+                                                AppTheme.telemetryNumericStyle(
+                                              fontSize: 9.5,
+                                              color: primary,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   subtitle: Text(
                                     '${_formatDate(entry.date)}'
                                     '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)}' : ''}'
+                                    '${pricePerL != null ? ' (\$${pricePerL.toStringAsFixed(2)}/L)' : ''}'
                                     '${entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}'}'
+                                    '${kml != null ? ' • ${(100.0 / kml).toStringAsFixed(1)} L/100' : ''}'
+                                    '${entry.station.isNotEmpty ? ' • ${entry.station}' : ''}'
                                     '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
-                                  trailing: IconButton(
-                                    tooltip: l10n.pick(
-                                      'Eliminar carga',
-                                      'Delete fill-up',
-                                    ),
-                                    onPressed: () =>
-                                        garageNotifier.deleteFuelLog(entry.id),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                    ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: l10n.pick(
+                                          'Editar carga',
+                                          'Edit fill-up',
+                                        ),
+                                        onPressed: () => _openAddFuelDialog(
+                                          context,
+                                          garageNotifier,
+                                          currentOdoKm,
+                                          existing: entry,
+                                          suggestedPricePerLiter:
+                                              suggestedPrice,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 19,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: l10n.pick(
+                                          'Eliminar carga',
+                                          'Delete fill-up',
+                                        ),
+                                        onPressed: () async {
+                                          await garageNotifier
+                                              .deleteFuelLog(entry.id);
+                                          if (!context.mounted) return;
+                                          final messenger =
+                                              ScaffoldMessenger.of(context);
+                                          messenger.clearSnackBars();
+                                          messenger.showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                l10n.pick(
+                                                  'Carga eliminada (${entry.liters.toStringAsFixed(1)} L)',
+                                                  'Fill-up deleted (${entry.liters.toStringAsFixed(1)} L)',
+                                                ),
+                                              ),
+                                              action: SnackBarAction(
+                                                label: l10n.pick(
+                                                  'DESHACER',
+                                                  'UNDO',
+                                                ),
+                                                onPressed: () {
+                                                  garageNotifier
+                                                      .addFuelLog(entry);
+                                                },
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 19,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 );
                               }).toList(),
@@ -718,80 +1048,277 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
 
 class _AddFuelDialog extends StatefulWidget {
   final double initialOdometerKm;
+  final FuelLogEntry? existing;
+  final double? suggestedPricePerLiter;
 
-  const _AddFuelDialog({required this.initialOdometerKm});
+  const _AddFuelDialog({
+    required this.initialOdometerKm,
+    this.existing,
+    this.suggestedPricePerLiter,
+  });
 
   @override
   State<_AddFuelDialog> createState() => _AddFuelDialogState();
 }
 
 class _AddFuelDialogState extends State<_AddFuelDialog> {
-  bool _fullTank = true;
+  static const List<String> _fuelGrades = <String>[
+    '87',
+    '91',
+    '93',
+    '98',
+    'E85',
+  ];
+
+  late bool _fullTank;
+  late DateTime _selectedDate;
+  late String _selectedGrade;
   late final TextEditingController _odoController;
   late final TextEditingController _litersController;
+  late final TextEditingController _pricePerLiterController;
   late final TextEditingController _costController;
+  late final TextEditingController _stationController;
   late final TextEditingController _notesController;
+  bool _isAutoUpdating = false;
+  String? _lastManualField;
 
   @override
   void initState() {
     super.initState();
+    final existing = widget.existing;
+    _fullTank = existing?.fullTank ?? true;
+    _selectedDate = existing?.date ?? DateTime.now();
+    _selectedGrade = existing?.fuelGrade ?? '';
+
     _odoController = TextEditingController(
-      text: widget.initialOdometerKm.toStringAsFixed(0),
+      text:
+          (existing?.odometerKm ?? widget.initialOdometerKm).toStringAsFixed(0),
     );
-    _litersController = TextEditingController();
-    _costController = TextEditingController();
-    _notesController = TextEditingController();
+    _litersController = TextEditingController(
+      text: existing != null ? existing.liters.toStringAsFixed(2) : '',
+    );
+    final initialPrice =
+        existing?.pricePerLiter ?? widget.suggestedPricePerLiter;
+    _pricePerLiterController = TextEditingController(
+      text: initialPrice != null ? initialPrice.toStringAsFixed(2) : '',
+    );
+    _costController = TextEditingController(
+      text: existing?.totalCostMxn != null
+          ? existing!.totalCostMxn!.toStringAsFixed(2)
+          : '',
+    );
+    _stationController = TextEditingController(text: existing?.station ?? '');
+    _notesController = TextEditingController(text: existing?.notes ?? '');
   }
 
   @override
   void dispose() {
     _odoController.dispose();
     _litersController.dispose();
+    _pricePerLiterController.dispose();
     _costController.dispose();
+    _stationController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
+  void _onLitersChanged(String _) {
+    if (_isAutoUpdating) return;
+    _lastManualField = 'liters';
+    final liters = double.tryParse(_litersController.text.trim());
+    if (liters == null || liters <= 0) return;
+    final price = double.tryParse(_pricePerLiterController.text.trim());
+    final cost = double.tryParse(_costController.text.trim());
+
+    _isAutoUpdating = true;
+    try {
+      if (price != null && price > 0) {
+        _costController.text = (liters * price).toStringAsFixed(2);
+      } else if (cost != null && cost > 0) {
+        _pricePerLiterController.text = (cost / liters).toStringAsFixed(2);
+      }
+    } finally {
+      _isAutoUpdating = false;
+    }
+  }
+
+  void _onPriceChanged(String _) {
+    if (_isAutoUpdating) return;
+    _lastManualField = 'price';
+    final price = double.tryParse(_pricePerLiterController.text.trim());
+    if (price == null || price <= 0) return;
+    final liters = double.tryParse(_litersController.text.trim());
+    final cost = double.tryParse(_costController.text.trim());
+
+    _isAutoUpdating = true;
+    try {
+      if (liters != null && liters > 0) {
+        _costController.text = (liters * price).toStringAsFixed(2);
+      } else if (cost != null && cost > 0) {
+        _litersController.text = (cost / price).toStringAsFixed(2);
+      }
+    } finally {
+      _isAutoUpdating = false;
+    }
+  }
+
+  void _onCostChanged(String _) {
+    if (_isAutoUpdating) return;
+    final cost = double.tryParse(_costController.text.trim());
+    if (cost == null || cost <= 0) return;
+    final liters = double.tryParse(_litersController.text.trim());
+    final price = double.tryParse(_pricePerLiterController.text.trim());
+
+    _isAutoUpdating = true;
+    try {
+      if (liters != null &&
+          liters > 0 &&
+          (_lastManualField == 'liters' || price == null || price <= 0)) {
+        _pricePerLiterController.text = (cost / liters).toStringAsFixed(2);
+      } else if (price != null && price > 0) {
+        _litersController.text = (cost / price).toStringAsFixed(2);
+      }
+    } finally {
+      _isAutoUpdating = false;
+    }
+    _lastManualField = 'cost';
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate.isAfter(now) ? now : _selectedDate,
+      firstDate: DateTime(2010),
+      lastDate: now.add(const Duration(days: 1)),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _selectedDate.hour,
+          _selectedDate.minute,
+        );
+      });
+    }
+  }
+
+  String _formatShortDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final primary = Theme.of(context).colorScheme.primary;
+    final isEdit = widget.existing != null;
     return AlertDialog(
-      title:
-          Text(l10n.pick('Registrar Carga de Combustible', 'Log Fuel Fill-Up')),
+      title: Text(
+        isEdit
+            ? l10n.pick('Editar Carga de Combustible', 'Edit Fuel Fill-Up')
+            : l10n.pick('Registrar Carga de Combustible', 'Log Fuel Fill-Up'),
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              controller: _odoController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText:
-                    l10n.pick('Odómetro actual (km)', 'Current odometer (km)'),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _odoController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: l10n.pick('Odómetro (km)', 'Odometer (km)'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.calendar_today_rounded, size: 15),
+                  label: Text(_formatShortDate(_selectedDate)),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
-            TextField(
-              controller: _litersController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText:
-                    l10n.pick('Litros cargados (L)', 'Liters filled (L)'),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _litersController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: _onLitersChanged,
+                    decoration: InputDecoration(
+                      labelText: l10n.pick('Litros (L)', 'Liters (L)'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _pricePerLiterController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: _onPriceChanged,
+                    decoration: InputDecoration(
+                      labelText: l10n.pick('Precio / L (\$)', 'Price / L (\$)'),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _costController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
+              onChanged: _onCostChanged,
               decoration: InputDecoration(
                 labelText: l10n.pick(
-                    'Costo total (opcional)', 'Total cost (optional)'),
+                  'Costo total (calculado o manual)',
+                  'Total cost (auto or manual)',
+                ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
+            Text(
+              l10n.pick('Octanaje / Tipo', 'Octane / Fuel Grade'),
+              style:
+                  const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _fuelGrades.map((grade) {
+                final selected = _selectedGrade == grade;
+                return ChoiceChip(
+                  key: ValueKey<String>('fuel_grade_$grade'),
+                  showCheckmark: false,
+                  selected: selected,
+                  selectedColor: primary.withValues(alpha: 0.2),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (selected) ...[
+                        Icon(Icons.check_rounded, size: 14, color: primary),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(grade),
+                    ],
+                  ),
+                  onSelected: (v) {
+                    setState(() => _selectedGrade = v ? grade : '');
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 6),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
@@ -805,12 +1332,19 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               onChanged: (v) => setState(() => _fullTank = v),
             ),
             TextField(
-              controller: _notesController,
+              controller: _stationController,
               decoration: InputDecoration(
                 labelText: l10n.pick(
-                  'Octanaje / Estación (opcional)',
-                  'Octane / Station (optional)',
+                  'Estación / Marca (opcional)',
+                  'Gas Station / Brand (optional)',
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _notesController,
+              decoration: InputDecoration(
+                labelText: l10n.pick('Notas (opcional)', 'Notes (optional)'),
               ),
             ),
           ],
@@ -827,14 +1361,21 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
             if (liters == null || liters <= 0) return;
             final odo = double.tryParse(_odoController.text.trim()) ??
                 widget.initialOdometerKm;
-            final cost = double.tryParse(_costController.text.trim());
+            var cost = double.tryParse(_costController.text.trim());
+            final price = double.tryParse(_pricePerLiterController.text.trim());
+            if (cost == null && price != null && price > 0) {
+              cost = liters * price;
+            }
             final entry = FuelLogEntry(
-              id: 'FUEL-${DateTime.now().millisecondsSinceEpoch}',
-              date: DateTime.now(),
+              id: widget.existing?.id ??
+                  'FUEL-${DateTime.now().millisecondsSinceEpoch}',
+              date: _selectedDate,
               odometerKm: odo,
               liters: liters,
               totalCostMxn: cost,
               fullTank: _fullTank,
+              fuelGrade: _selectedGrade,
+              station: _stationController.text.trim(),
               notes: _notesController.text.trim(),
             );
             Navigator.of(context).pop(entry);
@@ -843,5 +1384,307 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
         ),
       ],
     );
+  }
+}
+
+class _TankCapacityDialog extends StatefulWidget {
+  final double initialCapacityLiters;
+
+  const _TankCapacityDialog({required this.initialCapacityLiters});
+
+  @override
+  State<_TankCapacityDialog> createState() => _TankCapacityDialogState();
+}
+
+class _TankCapacityDialogState extends State<_TankCapacityDialog> {
+  static const List<double> _presets = <double>[45, 50, 55, 60];
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.initialCapacityLiters.toStringAsFixed(0),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(
+        l10n.pick('Capacidad del Tanque (L)', 'Fuel Tank Capacity (L)'),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _presets
+                .map(
+                  (preset) => ActionChip(
+                    label: Text('${preset.toStringAsFixed(0)} L'),
+                    onPressed: () {
+                      _ctrl.text = preset.toStringAsFixed(0);
+                    },
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _ctrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.pick(
+                'Capacidad (20 a 120 litros)',
+                'Capacity (20 to 120 liters)',
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.pick('CANCELAR', 'CANCEL')),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final parsed = double.tryParse(_ctrl.text.trim());
+            if (parsed == null) return;
+            Navigator.of(context).pop(parsed.clamp(20.0, 120.0));
+          },
+          child: Text(l10n.pick('GUARDAR', 'SAVE')),
+        ),
+      ],
+    );
+  }
+}
+
+class _FuelTrendChart extends StatelessWidget {
+  final List<FuelTrendPoint> points;
+  final double? averageKmPerLiter;
+  final Color lineColor;
+  final Color averageColor;
+  final Color bgColor;
+  final Color borderColor;
+  final Color subtleTextColor;
+  final String title;
+
+  const _FuelTrendChart({
+    required this.points,
+    required this.averageKmPerLiter,
+    required this.lineColor,
+    required this.averageColor,
+    required this.bgColor,
+    required this.borderColor,
+    required this.subtleTextColor,
+    required this.title,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final visible =
+        points.length > 12 ? points.sublist(points.length - 12) : points;
+    var minVal = visible.first.kmPerLiter;
+    var maxVal = visible.first.kmPerLiter;
+    for (final p in visible) {
+      if (p.kmPerLiter < minVal) minVal = p.kmPerLiter;
+      if (p.kmPerLiter > maxVal) maxVal = p.kmPerLiter;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: subtleTextColor,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              Text(
+                '${minVal.toStringAsFixed(1)}–${maxVal.toStringAsFixed(1)} km/L',
+                style: AppTheme.telemetryNumericStyle(
+                  fontSize: 10.5,
+                  color: lineColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 92,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _FuelTrendChartPainter(
+                points: visible,
+                averageKmPerLiter: averageKmPerLiter,
+                lineColor: lineColor,
+                averageColor: averageColor,
+                gridColor: borderColor,
+                bgColor: bgColor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FuelTrendChartPainter extends CustomPainter {
+  final List<FuelTrendPoint> points;
+  final double? averageKmPerLiter;
+  final Color lineColor;
+  final Color averageColor;
+  final Color gridColor;
+  final Color bgColor;
+
+  _FuelTrendChartPainter({
+    required this.points,
+    required this.averageKmPerLiter,
+    required this.lineColor,
+    required this.averageColor,
+    required this.gridColor,
+    required this.bgColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2 || size.width <= 0 || size.height <= 0) return;
+
+    var minVal = points.first.kmPerLiter;
+    var maxVal = points.first.kmPerLiter;
+    for (final p in points) {
+      if (p.kmPerLiter < minVal) minVal = p.kmPerLiter;
+      if (p.kmPerLiter > maxVal) maxVal = p.kmPerLiter;
+    }
+    if (averageKmPerLiter != null) {
+      if (averageKmPerLiter! < minVal) minVal = averageKmPerLiter!;
+      if (averageKmPerLiter! > maxVal) maxVal = averageKmPerLiter!;
+    }
+    if ((maxVal - minVal) < 0.8) {
+      minVal -= 0.5;
+      maxVal += 0.5;
+    } else {
+      final pad = (maxVal - minVal) * 0.12;
+      minVal -= pad;
+      maxVal += pad;
+    }
+    final range = maxVal - minVal;
+
+    const topPad = 8.0;
+    const bottomPad = 8.0;
+    const horizPad = 6.0;
+    final drawHeight = size.height - topPad - bottomPad;
+    final drawWidth = size.width - (horizPad * 2);
+
+    double yFor(double v) =>
+        topPad + drawHeight * (1.0 - ((v - minVal) / range).clamp(0.0, 1.0));
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1.0;
+    canvas.drawLine(
+      Offset(horizPad, yFor(minVal)),
+      Offset(size.width - horizPad, yFor(minVal)),
+      gridPaint,
+    );
+    canvas.drawLine(
+      Offset(horizPad, yFor(maxVal)),
+      Offset(size.width - horizPad, yFor(maxVal)),
+      gridPaint,
+    );
+
+    if (averageKmPerLiter != null) {
+      final avgY = yFor(averageKmPerLiter!);
+      final avgPaint = Paint()
+        ..color = averageColor.withValues(alpha: 0.7)
+        ..strokeWidth = 1.2;
+      const dashLen = 5.0;
+      const dashGap = 4.0;
+      var x = horizPad;
+      while (x < size.width - horizPad) {
+        final nextX = (x + dashLen).clamp(horizPad, size.width - horizPad);
+        canvas.drawLine(Offset(x, avgY), Offset(nextX, avgY), avgPaint);
+        x += dashLen + dashGap;
+      }
+    }
+
+    final offsets = <Offset>[];
+    for (var i = 0; i < points.length; i++) {
+      final x = horizPad + (drawWidth * i / (points.length - 1));
+      final y = yFor(points[i].kmPerLiter);
+      offsets.add(Offset(x, y));
+    }
+
+    final areaPath = Path()..moveTo(offsets.first.dx, size.height - bottomPad);
+    final linePath = Path()..moveTo(offsets.first.dx, offsets.first.dy);
+    for (var i = 0; i < offsets.length; i++) {
+      areaPath.lineTo(offsets[i].dx, offsets[i].dy);
+      if (i > 0) linePath.lineTo(offsets[i].dx, offsets[i].dy);
+    }
+    areaPath
+      ..lineTo(offsets.last.dx, size.height - bottomPad)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[
+          lineColor.withValues(alpha: 0.28),
+          lineColor.withValues(alpha: 0.02),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawPath(areaPath, fillPaint);
+
+    final strokePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(linePath, strokePaint);
+
+    final dotPaint = Paint()..color = lineColor;
+    final haloPaint = Paint()..color = bgColor;
+    for (final pt in offsets) {
+      canvas.drawCircle(pt, 4.2, haloPaint);
+      canvas.drawCircle(pt, 3.0, dotPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FuelTrendChartPainter oldDelegate) {
+    return oldDelegate.points != points ||
+        oldDelegate.averageKmPerLiter != averageKmPerLiter ||
+        oldDelegate.lineColor != lineColor ||
+        oldDelegate.averageColor != averageColor ||
+        oldDelegate.gridColor != gridColor ||
+        oldDelegate.bgColor != bgColor;
   }
 }

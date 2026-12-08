@@ -61,6 +61,9 @@
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.google.android.apps.youtube.music" />
         <!-- Paquetes comunes de pantallas Android automotrices (FYT / Topway / XYAuto / Microntek) -->
+        <intent>
+            <action android:name="com.syu.ms.toolkit" />
+        </intent>
         <package android:name="com.syu.ms" />
         <package android:name="com.ts.MainUI" />
         <package android:name="com.ts.MainUI8" />
