@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
@@ -18,6 +19,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final coldTemp = ref.watch(
       vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
     );
@@ -40,29 +42,34 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
 
     final gauges = <Widget>[
       _MiniRadialGaugeCard(
-        title: 'TEMP MOTOR',
+        title: l10n.pick('TEMP MOTOR', 'COOLANT TEMP'),
         value: frame.coolantTempC,
         minValue: 0.0,
         maxValue: 120.0,
         displayValue: '${frame.coolantTempC.toStringAsFixed(0)}°C',
-        subtitle: isCold ? 'FRÍO <${coldTemp.round()}°C' : 'ÓPTIMA',
+        subtitle: isCold
+            ? l10n.pick(
+                'FRÍO <${coldTemp.round()}°C',
+                'COLD <${coldTemp.round()}°C',
+              )
+            : l10n.pick('ÓPTIMA', 'OPTIMAL'),
         accentColor: coolantColor,
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
-        title: 'ACELERADOR',
+        title: l10n.pick('ACELERADOR', 'THROTTLE'),
         value: frame.throttleTps,
         minValue: 0.0,
         maxValue: 100.0,
         displayValue: '${frame.throttleTps.toStringAsFixed(0)}%',
-        subtitle: 'MARIPOSA TPS',
+        subtitle: l10n.pick('MARIPOSA TPS', 'TPS BODY'),
         accentColor: primary,
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
-        title: 'BATERÍA',
+        title: l10n.pick('BATERÍA', 'BATTERY'),
         value: frame.batteryVolts,
         minValue: 10.0,
         maxValue: 16.0,
@@ -73,29 +80,29 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
-        title: 'PRESIÓN MAP',
+        title: l10n.pick('PRESIÓN MAP', 'MAP PRESSURE'),
         value: frame.intakeMapKpa.toDouble(),
         minValue: 10.0,
         maxValue: 110.0,
         displayValue: '${frame.intakeMapKpa} kPa',
-        subtitle: 'COLECTOR F4R',
+        subtitle: l10n.pick('COLECTOR F4R', 'F4R MANIFOLD'),
         accentColor: RenaultSportPalette.siriusLiquidYellow,
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
-        title: 'AVANCE',
+        title: l10n.pick('AVANCE', 'TIMING'),
         value: frame.timingAdvance,
         minValue: -10.0,
         maxValue: 45.0,
         displayValue: '${frame.timingAdvance.toStringAsFixed(1)}°',
-        subtitle: 'ENCENDIDO',
+        subtitle: l10n.pick('ENCENDIDO', 'IGNITION'),
         accentColor: RenaultSportPalette.oemShiftGreen,
         isDark: isDark,
         reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
-        title: 'CARGA ECU',
+        title: l10n.pick('CARGA ECU', 'ECU LOAD'),
         value: frame.engineLoad,
         minValue: 0.0,
         maxValue: 100.0,

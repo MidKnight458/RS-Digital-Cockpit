@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../firebase_options.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../cloud_sync_fcm/fcm_notification_service.dart';
@@ -25,6 +26,21 @@ enum TrackMapFilter {
     this.label,
     this.searchQuery,
   );
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        TrackMapFilter.workshops => l10n.pick('Talleres', 'Workshops'),
+        TrackMapFilter.gasStations => l10n.pick('Gasolineras', 'Gas Stations'),
+        TrackMapFilter.parking => l10n.pick('Estacionamientos', 'Parking'),
+      };
+
+  String get systemSearchQuery => switch (this) {
+        TrackMapFilter.workshops =>
+          AppL10n.pickSystem('taller mecanico', 'auto repair'),
+        TrackMapFilter.gasStations =>
+          AppL10n.pickSystem('gasolinera', 'gas station'),
+        TrackMapFilter.parking =>
+          AppL10n.pickSystem('estacionamiento', 'parking'),
+      };
 }
 
 /// Lugar cercano real encontrado por filtro en el mapa
@@ -252,8 +268,12 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       _gpsSubscription = null;
       _lapStopwatchTimer?.cancel();
     });
-    return const TrackMapTelemetryState(
-      currentGpsPosition: LatLng(20.6597, -103.3496),
+    return TrackMapTelemetryState(
+      currentGpsPosition: const LatLng(20.6597, -103.3496),
+      currentStreetName: AppL10n.pickSystem(
+        'Buscando señal GPS...',
+        'Searching for GPS signal...',
+      ),
     );
   }
 
@@ -341,8 +361,12 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        state =
-            state.copyWith(currentStreetName: 'Activa el GPS del dispositivo');
+        state = state.copyWith(
+          currentStreetName: AppL10n.pickSystem(
+            'Activa el GPS del dispositivo',
+            'Enable device GPS',
+          ),
+        );
         return;
       }
 
@@ -352,8 +376,12 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        state =
-            state.copyWith(currentStreetName: 'Permiso de ubicación denegado');
+        state = state.copyWith(
+          currentStreetName: AppL10n.pickSystem(
+            'Permiso de ubicación denegado',
+            'Location permission denied',
+          ),
+        );
         return;
       }
 
@@ -399,7 +427,12 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
         },
       );
     } catch (_) {
-      state = state.copyWith(currentStreetName: 'GPS no disponible');
+      state = state.copyWith(
+        currentStreetName: AppL10n.pickSystem(
+          'GPS no disponible',
+          'GPS unavailable',
+        ),
+      );
     } finally {
       _isStartingGps = false;
     }
@@ -557,7 +590,10 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       client.close(force: true);
     }
 
-    return 'Calle ${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}';
+    return AppL10n.pickSystem(
+      'Calle ${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
+      'Street ${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
+    );
   }
 
   Future<void> _refreshCurrentStreetName(LatLng point) async {
@@ -674,7 +710,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       final uri = Uri.parse(
         'https://nominatim.openstreetmap.org/search'
         '?format=json&addressdetails=1&limit=15&bounded=1'
-        '&q=${Uri.encodeQueryComponent(filter.searchQuery)}'
+        '&q=${Uri.encodeQueryComponent(filter.systemSearchQuery)}'
         '&viewbox=$left,$top,$right,$bottom',
       );
       final req = await client.getUrl(uri);
@@ -726,7 +762,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     try {
       final uri = Uri.parse(
         'https://photon.komoot.io/api/'
-        '?q=${Uri.encodeQueryComponent(filter.searchQuery)}'
+        '?q=${Uri.encodeQueryComponent(filter.systemSearchQuery)}'
         '&lat=${center.latitude}&lon=${center.longitude}&limit=15',
       );
       final req = await client.getUrl(uri);
@@ -935,7 +971,10 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       currentLapElapsedSec: 0.0,
       completedLaps: const <TrackLapEntry>[],
       routePolylinePoints: <LatLng>[startPos],
-      firebaseSyncStatus: 'Punto fijado en $street',
+      firebaseSyncStatus: AppL10n.pickSystem(
+        'Punto fijado en $street',
+        'Start point set at $street',
+      ),
     );
 
     _animateMapTo(_fullTrackMapController, startPos, zoom: 16.0);
@@ -996,17 +1035,25 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
             .set(payload)
             .timeout(const Duration(seconds: 6));
         state = state.copyWith(
-          firebaseSyncStatus:
-              'Sincronizado en Firebase ("$streetName" • ${orderedLaps.length} laps)',
+          firebaseSyncStatus: AppL10n.pickSystem(
+            'Sincronizado en Firebase ("$streetName" • ${orderedLaps.length} laps)',
+            'Synced to Firebase ("$streetName" • ${orderedLaps.length} laps)',
+          ),
         );
       } else {
         state = state.copyWith(
-          firebaseSyncStatus: 'Guardado localmente (Firebase no inicializado)',
+          firebaseSyncStatus: AppL10n.pickSystem(
+            'Guardado localmente (Firebase no inicializado)',
+            'Saved locally (Firebase not initialized)',
+          ),
         );
       }
     } catch (_) {
       state = state.copyWith(
-        firebaseSyncStatus: 'Guardado localmente (pendiente de red)',
+        firebaseSyncStatus: AppL10n.pickSystem(
+          'Guardado localmente (pendiente de red)',
+          'Saved locally (pending network)',
+        ),
       );
     }
   }

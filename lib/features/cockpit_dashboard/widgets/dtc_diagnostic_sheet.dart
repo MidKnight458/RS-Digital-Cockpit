@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
 
 /// Apartado **ECU**:
 /// 1) Switch Maestro ON/OFF para activar o apagar el Bluetooth OBD2 (evitando interferencia con audio).
-/// 2) Selector desplegable en modal de Adaptador OBD-II Bluetooth (ELM327) estilo Blackbox Cloud.
+/// 2) Selector desplegable en modal de Adaptador OBD-II Bluetooth (ELM327).
 /// 3) Diagnóstico y borrado de códigos de falla DTC (Modo 03 / Modo 04 Sirius 34) sin bloqueo de inmovilizador.
 /// 4) Monitor serial de tramas K-Line (10.4 kbps).
 class DtcDiagnosticSheet extends ConsumerWidget {
@@ -30,6 +31,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final adapterState = ref.watch(obdConnectionModeProvider);
     final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
     final dtcAsync = ref.watch(sirius34DtcProvider);
@@ -76,7 +78,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'CONEXIÓN ECU OBD2 (ELM327)',
+                                  l10n.pick(
+                                    'CONEXIÓN ECU OBD2 (ELM327)',
+                                    'ECU OBD2 CONNECTION (ELM327)',
+                                  ),
                                   style: AppTheme.renaultSportHeaderStyle(
                                     fontSize: 16,
                                     color: adapterState.ecuEnabled
@@ -148,14 +153,17 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: Colors.white12),
                           ),
-                          child: const Row(
+                          child: Row(
                             children: [
-                              Icon(Icons.headphones_rounded, size: 20),
-                              SizedBox(width: 10),
+                              const Icon(Icons.headphones_rounded, size: 20),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Módulo ECU Bluetooth apagado. El socket OBD2 está desconectado para evitar cualquier interferencia mientras escuchas música por Bluetooth.',
-                                  style: TextStyle(fontSize: 12.5),
+                                  l10n.pick(
+                                    'Módulo ECU Bluetooth apagado. El socket OBD2 está desconectado para evitar cualquier interferencia mientras escuchas música por Bluetooth.',
+                                    'Bluetooth ECU module disabled. The OBD2 socket is disconnected to avoid interference while playing Bluetooth audio.',
+                                  ),
+                                  style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),
                             ],
@@ -207,7 +215,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       Text(
                                         hasSelectedDevice
                                             ? adapterState.selectedDeviceName!
-                                            : 'Seleccionar adaptador OBD2 Bluetooth',
+                                            : l10n.pick(
+                                                'Seleccionar adaptador OBD2 Bluetooth',
+                                                'Select Bluetooth OBD2 adapter',
+                                              ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -220,8 +231,14 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                                 adapterState
                                                         .selectedMacAddress !=
                                                     null
-                                            ? '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} vinculados'
-                                            : '${adapterState.pairedDevices.length} dispositivos Bluetooth vinculados',
+                                            ? l10n.pick(
+                                                '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} vinculados',
+                                                '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} paired',
+                                              )
+                                            : l10n.pick(
+                                                '${adapterState.pairedDevices.length} dispositivos Bluetooth vinculados',
+                                                '${adapterState.pairedDevices.length} paired Bluetooth devices',
+                                              ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: AppTheme.telemetryNumericStyle(
@@ -257,8 +274,11 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                     ),
                                     child: Text(
                                       adapterState.reconnectAttempt > 0
-                                          ? 'REINTENTO #${adapterState.reconnectAttempt}'
-                                          : 'REINTENTO',
+                                          ? l10n.pick(
+                                              'REINTENTO #${adapterState.reconnectAttempt}',
+                                              'RETRY #${adapterState.reconnectAttempt}',
+                                            )
+                                          : l10n.pick('REINTENTO', 'RETRY'),
                                       style: AppTheme.telemetryNumericStyle(
                                         fontSize: 10,
                                         color:
@@ -303,7 +323,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      'ESPERANDO ECU',
+                                      l10n.pick('ESPERANDO ECU', 'WAITING ECU'),
                                       style: AppTheme.telemetryNumericStyle(
                                         fontSize: 10,
                                         color:
@@ -348,8 +368,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                     children: [
                                       Text(
                                         hasSelectedDevice
-                                            ? 'CAMBIAR'
-                                            : 'ELEGIR',
+                                            ? l10n.pick('CAMBIAR', 'CHANGE')
+                                            : l10n.pick('ELEGIR', 'SELECT'),
                                         style: AppTheme.telemetryNumericStyle(
                                           fontSize: 11,
                                           color: primary,
@@ -388,8 +408,14 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                 ),
                                 label: Text(
                                   adapterState.isConnecting
-                                      ? 'CONECTANDO...'
-                                      : 'RECONECTAR AHORA',
+                                      ? l10n.pick(
+                                          'CONECTANDO...',
+                                          'CONNECTING...',
+                                        )
+                                      : l10n.pick(
+                                          'RECONECTAR AHORA',
+                                          'RECONNECT NOW',
+                                        ),
                                 ),
                               ),
                               if (adapterState.isConnecting ||
@@ -401,7 +427,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                     Icons.close_rounded,
                                     size: 17,
                                   ),
-                                  label: const Text('CANCELAR'),
+                                  label: Text(l10n.pick('CANCELAR', 'CANCEL')),
                                 ),
                             ],
                           ),
@@ -412,9 +438,12 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                         // Switch opcional de Simulador F4R
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: const Text(
-                            'Simulador de Telemetría F4R (Pruebas sin auto)',
-                            style: TextStyle(
+                          title: Text(
+                            l10n.pick(
+                              'Simulador de Telemetría F4R (Pruebas sin auto)',
+                              'F4R Telemetry Simulator (Off-vehicle testing)',
+                            ),
+                            style: const TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -451,7 +480,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                'CÓDIGOS DE FALLA DTC (SIRIUS 34)',
+                                l10n.pick(
+                                  'CÓDIGOS DE FALLA DTC (SIRIUS 34)',
+                                  'DTC FAULT CODES (SIRIUS 34)',
+                                ),
                                 style: AppTheme.renaultSportHeaderStyle(
                                   fontSize: 15,
                                   color: primary,
@@ -469,7 +501,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                         : null,
                                     icon: const Icon(Icons.radar_rounded,
                                         size: 16),
-                                    label: const Text('LEER DTC'),
+                                    label: Text(
+                                      l10n.pick('LEER DTC', 'READ DTC'),
+                                    ),
                                   ),
                                   ElevatedButton.icon(
                                     onPressed: adapterState.ecuEnabled
@@ -479,25 +513,40 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                               context: context,
                                               builder: (dialogCtx) =>
                                                   AlertDialog(
-                                                title: const Text(
-                                                  '¿Borrar códigos DTC de la ECU?',
+                                                title: Text(
+                                                  l10n.pick(
+                                                    '¿Borrar códigos DTC de la ECU?',
+                                                    'Clear ECU DTC fault codes?',
+                                                  ),
                                                 ),
-                                                content: const Text(
-                                                  'Se enviará el comando OBD-II Modo 04 para limpiar la memoria de fallas y apagar el testigo MIL.',
+                                                content: Text(
+                                                  l10n.pick(
+                                                    'Se enviará el comando OBD-II Modo 04 para limpiar la memoria de fallas y apagar el testigo MIL.',
+                                                    'This will send OBD-II Mode 04 to clear fault memory and turn off the MIL warning light.',
+                                                  ),
                                                 ),
                                                 actions: [
                                                   TextButton(
                                                     onPressed: () =>
                                                         Navigator.of(dialogCtx)
                                                             .pop(false),
-                                                    child:
-                                                        const Text('CANCELAR'),
+                                                    child: Text(
+                                                      l10n.pick(
+                                                        'CANCELAR',
+                                                        'CANCEL',
+                                                      ),
+                                                    ),
                                                   ),
                                                   ElevatedButton(
                                                     onPressed: () =>
                                                         Navigator.of(dialogCtx)
                                                             .pop(true),
-                                                    child: const Text('BORRAR'),
+                                                    child: Text(
+                                                      l10n.pick(
+                                                        'BORRAR',
+                                                        'CLEAR',
+                                                      ),
+                                                    ),
                                                   ),
                                                 ],
                                               ),
@@ -516,7 +565,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       Icons.delete_sweep_rounded,
                                       size: 16,
                                     ),
-                                    label: const Text('BORRAR DTC'),
+                                    label: Text(
+                                      l10n.pick('BORRAR DTC', 'CLEAR DTC'),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -526,20 +577,24 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                           dtcAsync.when(
                             data: (dtcs) {
                               if (dtcs.isEmpty) {
-                                return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 28),
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 28),
                                   child: Center(
                                     child: Column(
                                       children: [
-                                        Icon(
+                                        const Icon(
                                           Icons.check_circle_outline_rounded,
                                           size: 40,
                                           color:
                                               RenaultSportPalette.oemShiftGreen,
                                         ),
-                                        SizedBox(height: 8),
+                                        const SizedBox(height: 8),
                                         Text(
-                                          'ECU sin códigos de falla registrados',
+                                          l10n.pick(
+                                            'ECU sin códigos de falla registrados',
+                                            'No fault codes stored in ECU',
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -592,7 +647,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                               padding: EdgeInsets.all(24),
                               child: Center(child: CircularProgressIndicator()),
                             ),
-                            error: (e, _) => Text('Error K-Line: $e'),
+                            error: (e, _) => Text(
+                              l10n.pick('Error K-Line: $e', 'K-Line error: $e'),
+                            ),
                           ),
                         ],
                       ),
@@ -611,7 +668,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'MONITOR SERIAL KWP2000 (10.4 KBPS)',
+                          l10n.pick(
+                            'MONITOR SERIAL KWP2000 (10.4 KBPS)',
+                            'KWP2000 SERIAL MONITOR (10.4 KBPS)',
+                          ),
                           style: AppTheme.telemetryNumericStyle(
                             fontSize: 11.5,
                             color: RenaultSportPalette.oemShiftGreen,
@@ -621,10 +681,13 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                         Expanded(
                           child: terminalLogsAsync.when(
                             data: (logs) => logs.isEmpty
-                                ? const Center(
+                                ? Center(
                                     child: Text(
-                                      'Esperando tramas del adaptador OBD2...',
-                                      style: TextStyle(
+                                      l10n.pick(
+                                        'Esperando tramas del adaptador OBD2...',
+                                        'Waiting for OBD2 adapter frames...',
+                                      ),
+                                      style: const TextStyle(
                                         fontSize: 12,
                                         color: Colors.white54,
                                       ),
@@ -644,10 +707,20 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
-                            loading: () => const Center(
-                              child: Text('Inicializando bus K-Line...'),
+                            loading: () => Center(
+                              child: Text(
+                                l10n.pick(
+                                  'Inicializando bus K-Line...',
+                                  'Initializing K-Line bus...',
+                                ),
+                              ),
                             ),
-                            error: (e, _) => Text('Error serial: $e'),
+                            error: (e, _) => Text(
+                              l10n.pick(
+                                'Error serial: $e',
+                                'Serial error: $e',
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -687,6 +760,7 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final adapterState = ref.watch(obdConnectionModeProvider);
     final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -714,7 +788,10 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'DISPOSITIVOS BLUETOOTH (${devices.length})',
+                            l10n.pick(
+                              'DISPOSITIVOS BLUETOOTH (${devices.length})',
+                              'BLUETOOTH DEVICES (${devices.length})',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.renaultSportHeaderStyle(
@@ -730,7 +807,10 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'Actualizar vinculados',
+                        tooltip: l10n.pick(
+                          'Actualizar vinculados',
+                          'Refresh paired devices',
+                        ),
                         onPressed: obdNotifier.scanPairedBluetoothDevices,
                         icon: const Icon(Icons.refresh_rounded),
                       ),
@@ -742,9 +822,12 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                   ),
                 ],
               ),
-              const Text(
-                'Elige tu adaptador OBD2 ELM327 vinculado para conectarlo por KWP2000 (10.4 kbps).',
-                style: TextStyle(fontSize: 12),
+              Text(
+                l10n.pick(
+                  'Elige tu adaptador OBD2 ELM327 vinculado para conectarlo por KWP2000 (10.4 kbps).',
+                  'Choose your paired ELM327 OBD2 adapter to connect over KWP2000 (10.4 kbps).',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 10),
               Align(
@@ -752,7 +835,12 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                 child: OutlinedButton.icon(
                   onPressed: obdNotifier.openSystemBluetoothSettings,
                   icon: const Icon(Icons.settings_bluetooth_rounded, size: 17),
-                  label: const Text('EMPAREJAR NUEVO EN ANDROID'),
+                  label: Text(
+                    l10n.pick(
+                      'EMPAREJAR NUEVO EN ANDROID',
+                      'PAIR NEW IN ANDROID',
+                    ),
+                  ),
                 ),
               ),
               const Divider(height: 18),
@@ -768,10 +856,13 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                               color: Colors.white54,
                             ),
                             const SizedBox(height: 10),
-                            const Text(
-                              'No se encontraron adaptadores Bluetooth vinculados.\nToca "Emparejar nuevo en Android" (PIN: 1234 o 0000) y luego refresca esta lista.',
+                            Text(
+                              l10n.pick(
+                                'No se encontraron adaptadores Bluetooth vinculados.\nToca "Emparejar nuevo en Android" (PIN: 1234 o 0000) y luego refresca esta lista.',
+                                'No paired Bluetooth adapters found.\nTap "Pair new in Android" (PIN: 1234 or 0000) and refresh this list.',
+                              ),
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12.5),
+                              style: const TextStyle(fontSize: 12.5),
                             ),
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
@@ -779,7 +870,12 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                                   obdNotifier.openSystemBluetoothSettings,
                               icon: const Icon(Icons.settings_bluetooth_rounded,
                                   size: 18),
-                              label: const Text('ABRIR AJUSTES BLUETOOTH'),
+                              label: Text(
+                                l10n.pick(
+                                  'ABRIR AJUSTES BLUETOOTH',
+                                  'OPEN BLUETOOTH SETTINGS',
+                                ),
+                              ),
                             ),
                           ],
                         ),

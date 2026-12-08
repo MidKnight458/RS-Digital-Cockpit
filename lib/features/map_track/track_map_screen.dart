@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../settings/providers/app_settings_provider.dart';
@@ -35,7 +36,10 @@ class TrackMapScreen extends ConsumerWidget {
     return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}.$tenths';
   }
 
-  static String _formatRouteSummary(TrackMapTelemetryState mapState) {
+  static String _formatRouteSummary(
+    TrackMapTelemetryState mapState,
+    AppL10n l10n,
+  ) {
     final distMeters = mapState.navigationDistanceMeters;
     if (distMeters == null) return '';
     final distStr = distMeters < 1000
@@ -43,14 +47,15 @@ class TrackMapScreen extends ConsumerWidget {
         : '${(distMeters / 1000.0).toStringAsFixed(1)} km';
     if (mapState.isDirectFallbackRoute ||
         mapState.navigationDurationSec == null) {
-      return '$distStr (línea directa)';
+      return '$distStr (${l10n.pick('línea directa', 'direct line')})';
     }
     final mins = (mapState.navigationDurationSec! / 60.0).round().clamp(1, 999);
-    return 'Ruta: $distStr • ~$mins min';
+    return '${l10n.pick('Ruta:', 'Route:')} $distStr • ~$mins min';
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final mapState = ref.watch(trackMapTelemetryProvider);
     final mapNotifier = ref.read(trackMapTelemetryProvider.notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -142,8 +147,8 @@ class TrackMapScreen extends ConsumerWidget {
                       Expanded(
                         child: Text(
                           mapState.isCalculatingRoute
-                              ? '${mapState.selectedPlace!.name} • Calculando...'
-                              : '${mapState.selectedPlace!.name} • ${_formatRouteSummary(mapState)}',
+                              ? '${mapState.selectedPlace!.name} • ${l10n.pick('Calculando...', 'Calculating...')}'
+                              : '${mapState.selectedPlace!.name} • ${_formatRouteSummary(mapState, l10n)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -249,7 +254,7 @@ class TrackMapScreen extends ConsumerWidget {
           markerId: const MarkerId('start_finish_flag'),
           position: mapState.startFinishPoint!,
           infoWindow: InfoWindow(
-            title: 'PUNTO DE PARTIDA / META',
+            title: l10n.pick('PUNTO DE PARTIDA / META', 'START / FINISH'),
             snippet: mapState.startStreetName,
           ),
           icon: BitmapDescriptor.defaultMarkerWithHue(
@@ -363,7 +368,7 @@ class TrackMapScreen extends ConsumerWidget {
                           color: selected ? Colors.black : primary,
                         ),
                         label: Text(
-                          filter.label,
+                          filter.localizedLabel(l10n),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -411,7 +416,10 @@ class TrackMapScreen extends ConsumerWidget {
                         ),
                       ),
                       child: Text(
-                        '${mapState.nearbyPlaces.length} encontrados',
+                        l10n.pick(
+                          '${mapState.nearbyPlaces.length} encontrados',
+                          '${mapState.nearbyPlaces.length} found',
+                        ),
                         style: AppTheme.telemetryNumericStyle(
                           fontSize: 10.5,
                           color: RenaultSportPalette.oemShiftGreen,
@@ -495,10 +503,10 @@ class TrackMapScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 3),
                           if (mapState.isCalculatingRoute)
-                            const Row(
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                SizedBox(
+                                const SizedBox(
                                   width: 11,
                                   height: 11,
                                   child: CircularProgressIndicator(
@@ -506,10 +514,13 @@ class TrackMapScreen extends ConsumerWidget {
                                     color: Color(0xFF60A5FA),
                                   ),
                                 ),
-                                SizedBox(width: 6),
+                                const SizedBox(width: 6),
                                 Text(
-                                  'Calculando ruta...',
-                                  style: TextStyle(
+                                  l10n.pick(
+                                    'Calculando ruta...',
+                                    'Calculating route...',
+                                  ),
+                                  style: const TextStyle(
                                     color: Color(0xFF60A5FA),
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -529,7 +540,7 @@ class TrackMapScreen extends ConsumerWidget {
                                 const SizedBox(width: 5),
                                 Flexible(
                                   child: Text(
-                                    _formatRouteSummary(mapState),
+                                    _formatRouteSummary(mapState, l10n),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTheme.telemetryNumericStyle(
@@ -545,7 +556,10 @@ class TrackMapScreen extends ConsumerWidget {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Recalcular ruta desde posición actual',
+                      tooltip: l10n.pick(
+                        'Recalcular ruta desde posición actual',
+                        'Recalculate route from current position',
+                      ),
                       onPressed: mapState.isCalculatingRoute
                           ? null
                           : mapNotifier.recalculateRouteToSelectedPlace,
@@ -557,7 +571,7 @@ class TrackMapScreen extends ConsumerWidget {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Cerrar ruta',
+                      tooltip: l10n.pick('Cerrar ruta', 'Close route'),
                       onPressed: () => mapNotifier.selectNearbyPlace(null),
                       icon: const Icon(
                         Icons.close_rounded,
@@ -582,7 +596,7 @@ class TrackMapScreen extends ConsumerWidget {
             children: [
               Flexible(
                 child: Text(
-                  'CRONÓMETRO LAPS',
+                  l10n.pick('CRONÓMETRO LAPS', 'LAP TIMER'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.renaultSportHeaderStyle(
@@ -605,7 +619,9 @@ class TrackMapScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  mapState.isLapSessionActive ? 'ACTIVO' : 'EN ESPERA',
+                  mapState.isLapSessionActive
+                      ? l10n.pick('ACTIVO', 'ACTIVE')
+                      : l10n.pick('EN ESPERA', 'STANDBY'),
                   style: AppTheme.telemetryNumericStyle(
                     fontSize: 10,
                     color: mapState.isLapSessionActive
@@ -635,8 +651,14 @@ class TrackMapScreen extends ConsumerWidget {
                     fit: BoxFit.scaleDown,
                     child: Text(
                       mapState.isLapSessionActive
-                          ? 'NUEVO PUNTO PARTIDA'
-                          : 'ESTABLECER PUNTO PARTIDA',
+                          ? l10n.pick(
+                              'NUEVO PUNTO PARTIDA',
+                              'NEW START POINT',
+                            )
+                          : l10n.pick(
+                              'ESTABLECER PUNTO PARTIDA',
+                              'SET START POINT',
+                            ),
                     ),
                   ),
                 ),
@@ -644,7 +666,10 @@ class TrackMapScreen extends ConsumerWidget {
               if (mapState.isLapSessionActive) ...[
                 const SizedBox(width: 6),
                 IconButton.outlined(
-                  tooltip: 'Detener sesión de vueltas',
+                  tooltip: l10n.pick(
+                    'Detener sesión de vueltas',
+                    'Stop lap session',
+                  ),
                   onPressed: mapNotifier.stopLapSession,
                   icon: const Icon(Icons.stop_rounded, size: 20),
                 ),
@@ -706,10 +731,19 @@ class TrackMapScreen extends ConsumerWidget {
                 const SizedBox(height: 3),
                 Text(
                   !mapState.isLapSessionActive
-                      ? 'Fija el punto de partida para cronometrar automáticamente'
+                      ? l10n.pick(
+                          'Fija el punto de partida para cronometrar automáticamente',
+                          'Set a start point to time laps automatically',
+                        )
                       : (!mapState.hasLeftStartZone
-                          ? 'Aléjate >35m del punto (${mapState.distanceToStartMeters.round()}m)'
-                          : 'En vuelta • Al volver al punto (<25m) se registra la Lap'),
+                          ? l10n.pick(
+                              'Aléjate >35m del punto (${mapState.distanceToStartMeters.round()}m)',
+                              'Move >35m away from start (${mapState.distanceToStartMeters.round()}m)',
+                            )
+                          : l10n.pick(
+                              'En vuelta • Al volver al punto (<25m) se registra la Lap',
+                              'On lap • Crossing start (<25m) logs the lap',
+                            )),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 10.5),
                 ),
@@ -721,7 +755,10 @@ class TrackMapScreen extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'VUELTAS (${mapState.completedLaps.length})',
+                l10n.pick(
+                  'VUELTAS (${mapState.completedLaps.length})',
+                  'LAPS (${mapState.completedLaps.length})',
+                ),
                 style: AppTheme.telemetryNumericStyle(
                   fontSize: 11.5,
                   color: primary,
@@ -729,7 +766,10 @@ class TrackMapScreen extends ConsumerWidget {
               ),
               if (mapState.bestLapSec != null)
                 Text(
-                  'MEJOR: ${_formatClock(mapState.bestLapSec!)}',
+                  l10n.pick(
+                    'MEJOR: ${_formatClock(mapState.bestLapSec!)}',
+                    'BEST: ${_formatClock(mapState.bestLapSec!)}',
+                  ),
                   style: AppTheme.telemetryNumericStyle(
                     fontSize: 11,
                     color: RenaultSportPalette.oemShiftGreen,
@@ -822,12 +862,15 @@ class TrackMapScreen extends ConsumerWidget {
                   lapsSummaryHeader,
                   const SizedBox(height: 6),
                   if (mapState.completedLaps.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(
-                        'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                        l10n.pick(
+                          'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                          'No laps completed yet.\nCrossing the start/finish point again will record the lap and sync to Firebase.',
+                        ),
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 11,
                           color: Colors.white60,
                         ),
@@ -886,11 +929,14 @@ class TrackMapScreen extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Expanded(
                   child: mapState.completedLaps.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Text(
-                            'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                            l10n.pick(
+                              'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                              'No laps completed yet.\nCrossing the start/finish point again will record the lap and sync to Firebase.',
+                            ),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 11.5,
                               color: Colors.white60,
                             ),

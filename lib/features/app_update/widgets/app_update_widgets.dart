@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/app_update_provider.dart';
 
@@ -17,6 +18,7 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final updateState = ref.watch(appUpdateProvider);
     final release = updateState.availableRelease;
     if (!updateState.showMainBanner || release == null) {
@@ -38,7 +40,10 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Nueva versión ${release.version.displayTag} disponible (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB)',
+              l10n.pick(
+                'Nueva versión ${release.version.displayTag} disponible (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB)',
+                'New version ${release.version.displayTag} available (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB)',
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -55,10 +60,10 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
               foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
             onPressed: () => showAppUpdateDialog(context),
-            child: const Text('ACTUALIZAR'),
+            child: Text(l10n.pick('ACTUALIZAR', 'UPDATE')),
           ),
           IconButton(
-            tooltip: 'Descartar aviso',
+            tooltip: l10n.pick('Descartar aviso', 'Dismiss notice'),
             visualDensity: VisualDensity.compact,
             onPressed: () =>
                 ref.read(appUpdateProvider.notifier).dismissBanner(),
@@ -76,6 +81,7 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final state = ref.watch(appUpdateProvider);
     final notifier = ref.read(appUpdateProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -89,10 +95,16 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
 
     switch (state.status) {
       case AppUpdateStatus.checking:
-        statusSubtitle = 'Consultando GitHub Releases...';
+        statusSubtitle = l10n.pick(
+          'Consultando GitHub Releases...',
+          'Checking GitHub Releases...',
+        );
         statusColor = primary;
       case AppUpdateStatus.upToDate:
-        statusSubtitle = 'Tu aplicación está al día.';
+        statusSubtitle = l10n.pick(
+          'Tu aplicación está al día.',
+          'Your app is up to date.',
+        );
         statusColor = RenaultSportPalette.oemShiftGreen;
       case AppUpdateStatus.available:
       case AppUpdateStatus.downloading:
@@ -100,15 +112,24 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
       case AppUpdateStatus.needsUnknownSourcesPermission:
       case AppUpdateStatus.installing:
         statusSubtitle = release != null
-            ? 'Actualización ${release.version.displayTag} lista (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB).'
-            : 'Actualización disponible.';
+            ? l10n.pick(
+                'Actualización ${release.version.displayTag} lista (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB).',
+                'Update ${release.version.displayTag} ready (${release.apkAsset.sizeMb.toStringAsFixed(1)} MB).',
+              )
+            : l10n.pick('Actualización disponible.', 'Update available.');
         statusColor = RenaultSportPalette.siriusLiquidYellow;
       case AppUpdateStatus.error:
-        statusSubtitle =
-            state.errorMessage ?? 'Error al buscar actualizaciones.';
+        statusSubtitle = state.errorMessage ??
+            l10n.pick(
+              'Error al buscar actualizaciones.',
+              'Failed to check for updates.',
+            );
         statusColor = RenaultSportPalette.revLimiterRed;
       case AppUpdateStatus.idle:
-        statusSubtitle = 'Descarga directa desde GitHub Releases.';
+        statusSubtitle = l10n.pick(
+          'Descarga directa desde GitHub Releases.',
+          'Direct download from GitHub Releases.',
+        );
     }
 
     return Card(
@@ -129,7 +150,7 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
                     Icon(Icons.system_update_rounded, color: primary),
                     const SizedBox(width: 8),
                     Text(
-                      'ACTUALIZACIONES DE LA APP',
+                      l10n.pick('ACTUALIZACIONES DE LA APP', 'APP UPDATES'),
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 15,
                         color: primary,
@@ -147,7 +168,10 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'Instalada: ${state.installedDisplayTag}',
+                    l10n.pick(
+                      'Instalada: ${state.installedDisplayTag}',
+                      'Installed: ${state.installedDisplayTag}',
+                    ),
                     style: AppTheme.telemetryNumericStyle(
                       fontSize: 12,
                       color: primary,
@@ -184,17 +208,28 @@ class AppUpdatesSettingsCard extends ConsumerWidget {
                         )
                       : const Icon(Icons.refresh_rounded, size: 17),
                   label: Text(
-                    isChecking ? 'BUSCANDO...' : 'BUSCAR ACTUALIZACIONES',
+                    isChecking
+                        ? l10n.pick('BUSCANDO...', 'CHECKING...')
+                        : l10n.pick(
+                            'BUSCAR ACTUALIZACIONES',
+                            'CHECK FOR UPDATES',
+                          ),
                   ),
                 ),
-                if (hasUpdate)
+                if (hasUpdate && release != null)
                   ElevatedButton.icon(
                     onPressed: () => showAppUpdateDialog(context),
                     icon: const Icon(Icons.download_rounded, size: 17),
                     label: Text(
                       state.downloadedApkPath != null
-                          ? 'INSTALAR ${release!.version.displayTag}'
-                          : 'ACTUALIZAR A ${release!.version.displayTag}',
+                          ? l10n.pick(
+                              'INSTALAR ${release.version.displayTag}',
+                              'INSTALL ${release.version.displayTag}',
+                            )
+                          : l10n.pick(
+                              'ACTUALIZAR A ${release.version.displayTag}',
+                              'UPDATE TO ${release.version.displayTag}',
+                            ),
                     ),
                   ),
               ],
@@ -212,6 +247,7 @@ class AppUpdateDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final state = ref.watch(appUpdateProvider);
     final notifier = ref.read(appUpdateProvider.notifier);
     final release = state.availableRelease;
@@ -219,13 +255,17 @@ class AppUpdateDialog extends ConsumerWidget {
 
     if (release == null) {
       return AlertDialog(
-        title: const Text('Actualizaciones'),
-        content:
-            const Text('Tu aplicación ya se encuentra en la última versión.'),
+        title: Text(l10n.pick('Actualizaciones', 'Updates')),
+        content: Text(
+          l10n.pick(
+            'Tu aplicación ya se encuentra en la última versión.',
+            'Your app is already on the latest version.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('CERRAR'),
+            child: Text(l10n.pick('CERRAR', 'CLOSE')),
           ),
         ],
       );
@@ -245,10 +285,10 @@ class AppUpdateDialog extends ConsumerWidget {
         children: [
           Icon(Icons.system_update_rounded, color: primary),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Actualización disponible',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              l10n.pick('Actualización disponible', 'Update available'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
           ),
         ],
@@ -304,7 +344,10 @@ class AppUpdateDialog extends ConsumerWidget {
                 child: SingleChildScrollView(
                   child: Text(
                     release.releaseNotes.isEmpty
-                        ? 'Sin notas de versión adicionales.'
+                        ? l10n.pick(
+                            'Sin notas de versión adicionales.',
+                            'No additional release notes.',
+                          )
                         : release.releaseNotes,
                     style: const TextStyle(fontSize: 12.5, height: 1.35),
                   ),
@@ -318,7 +361,10 @@ class AppUpdateDialog extends ConsumerWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Descargando APK... $percentText',
+                      l10n.pick(
+                        'Descargando APK... $percentText',
+                        'Downloading APK... $percentText',
+                      ),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -349,24 +395,35 @@ class AppUpdateDialog extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Permiso necesario para instalar',
-                        style: TextStyle(
+                      Text(
+                        l10n.pick(
+                          'Permiso necesario para instalar',
+                          'Install permission required',
+                        ),
+                        style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 13,
                           color: RenaultSportPalette.coldEngineAmber,
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        'El APK ya se descargó. Activa "Instalar apps desconocidas" para RS Digital Cockpit y regresa aquí para instalar sin volver a descargar.',
-                        style: TextStyle(fontSize: 12),
+                      Text(
+                        l10n.pick(
+                          'El APK ya se descargó. Activa "Instalar apps desconocidas" para RS Digital Cockpit y regresa aquí para instalar sin volver a descargar.',
+                          'The APK is already downloaded. Enable "Install unknown apps" for RS Digital Cockpit and return here to install without re-downloading.',
+                        ),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: notifier.openUnknownSourcesSettings,
                         icon: const Icon(Icons.settings_rounded, size: 17),
-                        label: const Text('ABRIR PERMISO EN AJUSTES'),
+                        label: Text(
+                          l10n.pick(
+                            'ABRIR PERMISO EN AJUSTES',
+                            'OPEN PERMISSION SETTINGS',
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -383,18 +440,21 @@ class AppUpdateDialog extends ConsumerWidget {
                       color: RenaultSportPalette.oemShiftGreen,
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.check_circle_outline_rounded,
                         color: RenaultSportPalette.oemShiftGreen,
                         size: 18,
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'APK descargado y verificado. Listo para instalar.',
-                          style: TextStyle(fontSize: 12),
+                          l10n.pick(
+                            'APK descargado y verificado. Listo para instalar.',
+                            'APK downloaded and verified. Ready to install.',
+                          ),
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
                     ],
@@ -431,18 +491,20 @@ class AppUpdateDialog extends ConsumerWidget {
         TextButton.icon(
           onPressed: notifier.openReleaseInGitHub,
           icon: const Icon(Icons.open_in_new_rounded, size: 16),
-          label: const Text('ABRIR EN GITHUB'),
+          label: Text(l10n.pick('ABRIR EN GITHUB', 'OPEN IN GITHUB')),
         ),
         TextButton(
           onPressed: isDownloading ? null : () => Navigator.of(context).pop(),
-          child: const Text('CERRAR'),
+          child: Text(l10n.pick('CERRAR', 'CLOSE')),
         ),
         if (hasCachedApk)
           ElevatedButton.icon(
             onPressed: isInstalling ? null : notifier.installDownloadedApk,
             icon: const Icon(Icons.install_mobile_rounded, size: 17),
             label: Text(
-              isInstalling ? 'ABRIENDO...' : 'INSTALAR APK AHORA',
+              isInstalling
+                  ? l10n.pick('ABRIENDO...', 'OPENING...')
+                  : l10n.pick('INSTALAR APK AHORA', 'INSTALL APK NOW'),
             ),
           )
         else
@@ -456,10 +518,13 @@ class AppUpdateDialog extends ConsumerWidget {
             ),
             label: Text(
               isDownloading
-                  ? 'DESCARGANDO...'
+                  ? l10n.pick('DESCARGANDO...', 'DOWNLOADING...')
                   : state.status == AppUpdateStatus.error
-                      ? 'REINTENTAR'
-                      : 'DESCARGAR E INSTALAR',
+                      ? l10n.pick('REINTENTAR', 'RETRY')
+                      : l10n.pick(
+                          'DESCARGAR E INSTALAR',
+                          'DOWNLOAD & INSTALL',
+                        ),
             ),
           ),
       ],

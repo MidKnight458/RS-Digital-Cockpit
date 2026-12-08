@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../vehicle_garage/models/vehicle_garage_models.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
@@ -159,6 +160,7 @@ class CabinAudioAlertEvaluator {
     required VehicleEngineConfig engineConfig,
     required CabinAudioAlertSettings settings,
     DateTime? now,
+    bool isSpanish = true,
   }) {
     final ts = now ?? frame.timestamp;
     if (!settings.enabled) {
@@ -187,8 +189,9 @@ class CabinAudioAlertEvaluator {
               gapMs: 70,
             ),
             voice: (
-              message:
-                  'Atención, temperatura de motor alta: ${frame.coolantTempC.round()} grados',
+              message: isSpanish
+                  ? 'Atención, temperatura de motor alta: ${frame.coolantTempC.round()} grados'
+                  : 'Warning, high coolant temperature: ${frame.coolantTempC.round()} degrees',
               urgent: true,
             ),
           );
@@ -217,8 +220,9 @@ class CabinAudioAlertEvaluator {
               gapMs: 80,
             ),
             voice: (
-              message:
-                  'Atención, voltaje de batería bajo: ${frame.batteryVolts.toStringAsFixed(1)} voltios',
+              message: isSpanish
+                  ? 'Atención, voltaje de batería bajo: ${frame.batteryVolts.toStringAsFixed(1)} voltios'
+                  : 'Warning, low battery voltage: ${frame.batteryVolts.toStringAsFixed(1)} volts',
               urgent: false,
             ),
           );
@@ -335,6 +339,7 @@ class CabinAudioAlertNotifier extends Notifier<CabinAudioAlertSettings> {
       frame: frame,
       engineConfig: engineConfig,
       settings: state,
+      isSpanish: AppL10n.systemIsSpanish,
     );
     if (action.isEmpty) return;
 
@@ -365,7 +370,10 @@ class CabinAudioAlertNotifier extends Notifier<CabinAudioAlertSettings> {
       gapMs: 65,
     ));
     await _speak(
-      'Prueba de alertas audibles de RS Digital Cockpit activa',
+      AppL10n.pickSystem(
+        'Prueba de alertas audibles de RS Digital Cockpit activa',
+        'RS Digital Cockpit cabin voice alerts test active',
+      ),
       urgent: true,
     );
   }
@@ -392,6 +400,7 @@ class CabinAudioAlertNotifier extends Notifier<CabinAudioAlertSettings> {
         <String, dynamic>{
           'message': message,
           'urgent': urgent,
+          'lang': AppL10n.systemIsSpanish ? 'es' : 'en',
         },
       );
     } catch (_) {}

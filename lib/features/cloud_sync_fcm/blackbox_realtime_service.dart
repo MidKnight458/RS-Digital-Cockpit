@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
 import '../telemetry/providers/telemetry_providers.dart';
@@ -223,7 +224,10 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
     if (!_isActive(gen)) return;
     state = _sortRecords(localMap.values);
     ref.read(blackboxSyncMetaProvider.notifier).setError(
-          'Modo local sin sesión Firebase. Inicia sesión opcionalmente en ACCOUNT para respaldar en la nube.',
+          AppL10n.pickSystem(
+            'Modo local sin sesión Firebase. Inicia sesión opcionalmente en Ajustes -> Cuenta para respaldar en la nube.',
+            'Local mode without Firebase session. Sign in optionally in Settings -> Account to back up in cloud.',
+          ),
         );
   }
 
@@ -431,14 +435,20 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
 
     if (remoteResp == null) {
       ref.read(blackboxSyncMetaProvider.notifier).setError(
-            'Sin conexión a internet o servidor Firebase no disponible.',
+            AppL10n.pickSystem(
+              'Sin conexión a internet o servidor Firebase no disponible.',
+              'No internet connection or Firebase server unavailable.',
+            ),
           );
       return;
     }
 
     if (remoteResp.statusCode == 401 || remoteResp.statusCode == 403) {
       ref.read(blackboxSyncMetaProvider.notifier).setError(
-            'Permiso denegado en Firebase Realtime Database (revisa Rules en Firebase Console).',
+            AppL10n.pickSystem(
+              'Permiso denegado en Firebase Realtime Database.',
+              'Permission denied in Firebase Realtime Database.',
+            ),
           );
       return;
     }
@@ -446,14 +456,20 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
     if (remoteResp.statusCode == 404) {
       _resolvedDbUrl = null;
       ref.read(blackboxSyncMetaProvider.notifier).setError(
-            'Falta crear Realtime Database en Firebase Console (proyecto rs-digital-cockpit).',
+            AppL10n.pickSystem(
+              'Base de datos Realtime Database no encontrada en Firebase.',
+              'Firebase Realtime Database not found.',
+            ),
           );
       return;
     }
 
     if (remoteResp.statusCode != 200 || resolvedUrl == null) {
       ref.read(blackboxSyncMetaProvider.notifier).setError(
-            'No se pudo sincronizar (HTTP ${remoteResp.statusCode}).',
+            AppL10n.pickSystem(
+              'No se pudo sincronizar (HTTP ${remoteResp.statusCode}).',
+              'Could not sync (HTTP ${remoteResp.statusCode}).',
+            ),
           );
       return;
     }

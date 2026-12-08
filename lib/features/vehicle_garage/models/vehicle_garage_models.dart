@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_l10n.dart';
 
 /// Configuración editable del motor F4R 736 y límites del Shift-Light.
 class VehicleEngineConfig {
@@ -127,6 +128,20 @@ enum MaintenanceCategory {
   final IconData icon;
 
   const MaintenanceCategory(this.syncKey, this.label, this.icon);
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        MaintenanceCategory.oil =>
+          l10n.pick('Aceite 5W40 Sintético', '5W40 Synthetic Oil'),
+        MaintenanceCategory.sparkPlugs =>
+          l10n.pick('Bujías / Encendido', 'Spark Plugs / Ignition'),
+        MaintenanceCategory.timingBelt =>
+          l10n.pick('Distribución + Polea VVT', 'Timing Belt + VVT Pulley'),
+        MaintenanceCategory.brakes => l10n.pick('Frenos', 'Brakes'),
+        MaintenanceCategory.tires =>
+          l10n.pick('Llantas / Alineación', 'Tires / Alignment'),
+        MaintenanceCategory.other =>
+          l10n.pick('Otro servicio', 'Other service'),
+      };
 
   bool get syncsWithServiceTracker =>
       this == MaintenanceCategory.oil ||

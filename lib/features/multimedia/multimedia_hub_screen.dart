@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../settings/models/app_settings_models.dart';
@@ -159,7 +160,17 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       _sessionPollTimer = null;
     });
 
-    return const MultimediaHubState();
+    return MultimediaHubState(
+      title: AppL10n.pickSystem('Reproductor en espera', 'Player on standby'),
+      artist: AppL10n.pickSystem(
+        'Reproduce música en tu dispositivo',
+        'Play music on your device',
+      ),
+      sourceAppName: AppL10n.pickSystem(
+        'Reproductor del Sistema',
+        'System Player',
+      ),
+    );
   }
 
   bool _computeVisibilityActive() {
@@ -582,6 +593,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inkColor = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
@@ -693,9 +705,12 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 onPressed: notifier.openMediaPermissionSettings,
                                 icon: const Icon(Icons.art_track_rounded,
                                     size: 16),
-                                label: const Text(
-                                  'HABILITAR CARÁTULAS',
-                                  style: TextStyle(fontSize: 11),
+                                label: Text(
+                                  l10n.pick(
+                                    'HABILITAR CARÁTULAS',
+                                    'ENABLE ARTWORK',
+                                  ),
+                                  style: const TextStyle(fontSize: 11),
                                 ),
                               ),
                           ],
@@ -791,7 +806,8 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               // RANDOM (SHUFFLE)
                               _CenteredMediaButton(
                                 icon: Icons.shuffle_rounded,
-                                tooltip: 'Aleatorio (Random)',
+                                tooltip:
+                                    l10n.pick('Aleatorio (Random)', 'Shuffle'),
                                 size: 56,
                                 iconSize: 27,
                                 active: state.shuffleEnabled,
@@ -805,7 +821,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               // ANTERIOR
                               _CenteredMediaButton(
                                 icon: Icons.skip_previous_rounded,
-                                tooltip: 'Anterior',
+                                tooltip: l10n.pick('Anterior', 'Previous'),
                                 size: 68,
                                 iconSize: 36,
                                 accentColor: primary,
@@ -821,8 +837,9 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 icon: state.isPlaying
                                     ? Icons.pause_rounded
                                     : Icons.play_arrow_rounded,
-                                tooltip:
-                                    state.isPlaying ? 'Pausar' : 'Reproducir',
+                                tooltip: state.isPlaying
+                                    ? l10n.pick('Pausar', 'Pause')
+                                    : l10n.pick('Reproducir', 'Play'),
                                 size: 88,
                                 iconSize: 48,
                                 isPrimaryFocal: true,
@@ -838,7 +855,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               // SIGUIENTE
                               _CenteredMediaButton(
                                 icon: Icons.skip_next_rounded,
-                                tooltip: 'Siguiente',
+                                tooltip: l10n.pick('Siguiente', 'Next'),
                                 size: 68,
                                 iconSize: 36,
                                 accentColor: primary,
@@ -855,9 +872,12 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                     ? Icons.repeat_one_rounded
                                     : Icons.repeat_rounded,
                                 tooltip: switch (state.repeatMode) {
-                                  MediaRepeatMode.off => 'Repetir: Desactivado',
-                                  MediaRepeatMode.all => 'Repetir: Lista',
-                                  MediaRepeatMode.one => 'Repetir: 1 Canción',
+                                  MediaRepeatMode.off => l10n.pick(
+                                      'Repetir: Desactivado', 'Repeat: Off'),
+                                  MediaRepeatMode.all =>
+                                    l10n.pick('Repetir: Lista', 'Repeat: All'),
+                                  MediaRepeatMode.one => l10n.pick(
+                                      'Repetir: 1 Canción', 'Repeat: 1 Track'),
                                 },
                                 size: 56,
                                 iconSize: 27,
@@ -1054,6 +1074,7 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
     final pctInt = (state.volumePercent * 100).round();
     final isPortrait =
@@ -1130,7 +1151,7 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
 
                 // 2. Botón Bajar Volumen (-)
                 IconButton(
-                  tooltip: 'Bajar Volumen',
+                  tooltip: l10n.pick('Bajar Volumen', 'Volume Down'),
                   visualDensity: isCompact
                       ? VisualDensity.compact
                       : VisualDensity.standard,
@@ -1163,7 +1184,7 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
 
                 // 4. Botón Subir Volumen (+)
                 IconButton(
-                  tooltip: 'Subir Volumen',
+                  tooltip: l10n.pick('Subir Volumen', 'Volume Up'),
                   visualDensity: isCompact
                       ? VisualDensity.compact
                       : VisualDensity.standard,
@@ -1180,7 +1201,10 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                     volumeMode != VolumeControlMode.standard) ...[
                   const SizedBox(width: 2),
                   IconButton(
-                    tooltip: 'Panel de volumen del sistema / MCU',
+                    tooltip: l10n.pick(
+                      'Panel de volumen del sistema / MCU',
+                      'System / MCU volume panel',
+                    ),
                     visualDensity: isCompact
                         ? VisualDensity.compact
                         : VisualDensity.standard,

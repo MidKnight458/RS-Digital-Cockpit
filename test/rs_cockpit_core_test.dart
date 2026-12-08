@@ -1,6 +1,13 @@
+import 'dart:ui';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/core/l10n/app_l10n.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/core/launcher/car_launcher_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/providers/app_settings_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
@@ -112,12 +119,20 @@ void main() {
         emailVerified: true,
       );
       expect(googlePilot.canEditAvatar, isFalse);
+      expect(
+        googlePilot.providerBadgeLabel,
+        anyOf('Foto vinculada a proveedor', 'Photo linked to provider'),
+      );
 
       final githubPilot = emailPilot.copyWith(
         providerIds: const <String>['github.com'],
         emailVerified: true,
       );
       expect(githubPilot.canEditAvatar, isFalse);
+      expect(
+        githubPilot.providerBadgeLabel,
+        anyOf('Foto vinculada a proveedor', 'Photo linked to provider'),
+      );
     });
   });
 
@@ -404,6 +419,148 @@ void main() {
       final phoneDefaults = standardPhoneOrTablet.recommendedDefaults();
       expect(phoneDefaults.performanceMode, isFalse);
       expect(phoneDefaults.layout, equals(CockpitLayoutConfig.classicRs));
+    });
+  });
+
+  group('6. Localización ES/EN, Car Launcher y Navegación v2.5.0', () {
+    test('Resuelve idioma automático Español/Inglés y selecciona textos', () {
+      expect(AppL10n.resolveLocale(const Locale('es')),
+          equals(const Locale('es')));
+      expect(
+        AppL10n.resolveLocale(const Locale('es', 'MX')),
+        equals(const Locale('es')),
+      );
+      expect(AppL10n.resolveLocale(const Locale('en')),
+          equals(const Locale('en')));
+      expect(
+        AppL10n.resolveLocale(const Locale('en', 'US')),
+        equals(const Locale('en')),
+      );
+      expect(AppL10n.resolveLocale(const Locale('fr')),
+          equals(const Locale('en')));
+      expect(AppL10n.resolveLocale(null), equals(const Locale('en')));
+
+      const es = AppL10n(Locale('es'));
+      const en = AppL10n(Locale('en'));
+      expect(es.isEs, isTrue);
+      expect(en.isEs, isFalse);
+      expect(es.pick('Ajustes', 'Settings'), equals('Ajustes'));
+      expect(en.pick('Ajustes', 'Settings'), equals('Settings'));
+    });
+
+    test('Car Launcher inicia sin apps fijas por defecto', () {
+      const state = CabinLauncherState();
+      expect(state.favoritePackages, isEmpty);
+      expect(state.installedApps, isEmpty);
+    });
+
+    test('Dock ubica BLACKBOX a la derecha de ECU y a la izquierda de AJUSTES',
+        () {
+      expect(
+        CockpitSectionTab.values,
+        equals(const <CockpitSectionTab>[
+          CockpitSectionTab.cockpitHud,
+          CockpitSectionTab.multimediaHub,
+          CockpitSectionTab.trackMapGps,
+          CockpitSectionTab.digitalGarage,
+          CockpitSectionTab.ecuDiagnostics,
+          CockpitSectionTab.blackboxCloud,
+          CockpitSectionTab.settingsHub,
+        ]),
+      );
+    });
+
+    test(
+        'Navegación de Ajustes reinicia a vista principal al salir/reingresar y Atrás retrocede por historial',
+        () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final tabNotifier = container.read(cockpitTabProvider.notifier);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.cockpitHud));
+      expect(tabNotifier.handleBackNavigation(), isFalse);
+
+      tabNotifier.selectTab(CockpitSectionTab.multimediaHub);
+      tabNotifier.openSettingsCategory(SettingsCategory.vehicleEngine);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.settingsHub));
+      expect(
+        container.read(selectedSettingsCategoryProvider),
+        equals(SettingsCategory.vehicleEngine),
+      );
+      expect(container.read(settingsMobileDetailOpenProvider), isTrue);
+
+      // Salir de Ajustes mediante una tarjeta inferior debe limpiar el submenú abierto.
+      tabNotifier.selectTab(CockpitSectionTab.digitalGarage);
+      expect(container.read(settingsMobileDetailOpenProvider), isFalse);
+      expect(
+        container.read(selectedSettingsCategoryProvider),
+        equals(SettingsCategory.displayPerformance),
+      );
+
+      // Re-tocar Ajustes en el dock mantiene o restaura la pantalla principal de Ajustes.
+      tabNotifier.selectTab(CockpitSectionTab.settingsHub);
+      expect(container.read(settingsMobileDetailOpenProvider), isFalse);
+      expect(
+        container.read(selectedSettingsCategoryProvider),
+        equals(SettingsCategory.displayPerformance),
+      );
+
+      // El botón Atrás retrocede por el historial: AJUSTES -> GARAGE -> AJUSTES -> MULTIMEDIA -> COCKPIT -> false.
+      expect(tabNotifier.handleBackNavigation(), isTrue);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.digitalGarage));
+
+      expect(tabNotifier.handleBackNavigation(), isTrue);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.settingsHub));
+
+      expect(tabNotifier.handleBackNavigation(), isTrue);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.multimediaHub));
+
+      expect(tabNotifier.handleBackNavigation(), isTrue);
+      expect(container.read(cockpitTabProvider),
+          equals(CockpitSectionTab.cockpitHud));
+
+      expect(tabNotifier.handleBackNavigation(), isFalse);
+    });
+
+    test(
+        'Alertas audibles en cabina generan locuciones en inglés con isSpanish: false',
+        () {
+      final evaluator = CabinAudioAlertEvaluator();
+      const settings = CabinAudioAlertSettings();
+      final t0 = DateTime(2026, 12, 8, 12, 0, 0);
+
+      final lowVolts = ObdTelemetryFrame.initial().copyWith(
+        coolantTempC: 85.0,
+        batteryVolts: 11.4,
+        rpm: 1200.0,
+      );
+      final lowVoltAction = evaluator.evaluate(
+        frame: lowVolts,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0,
+        isSpanish: false,
+      );
+      expect(lowVoltAction.voice?.message, contains('11.4 volts'));
+
+      final overheat =
+          lowVolts.copyWith(coolantTempC: 105.0, batteryVolts: 13.8);
+      final overheatAction = evaluator.evaluate(
+        frame: overheat,
+        engineConfig: VehicleEngineConfig.oemF4r736,
+        settings: settings,
+        now: t0.add(const Duration(seconds: 2)),
+        isSpanish: false,
+      );
+      expect(overheatAction.voice?.message, contains('105 degrees'));
     });
   });
 }

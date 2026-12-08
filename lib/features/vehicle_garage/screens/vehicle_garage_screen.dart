@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth_profile/screens/pilot_profile_screen.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
@@ -9,7 +10,7 @@ import '../models/vehicle_garage_models.dart';
 import '../providers/vehicle_garage_providers.dart';
 
 /// Apartado **GARAGE (Mi Vehículo)**:
-/// 1) Identidad del vehículo y acceso rápido a los ajustes del motor F4R.
+/// 1) Identidad del vehículo y acceso rápido a los ajustes de Vehículo y Motor.
 /// 2) Odómetro automático (OBD2 + GPS) e intervalos de servicio programados.
 /// 3) Bitácora de mantenimiento y registro de combustible con rendimiento km/L.
 class VehicleGarageScreen extends ConsumerWidget {
@@ -73,6 +74,7 @@ class VehicleGarageScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final garageState = ref.watch(vehicleGarageProvider);
     final garageNotifier = ref.read(vehicleGarageProvider.notifier);
     final currentOdoKm = ref.watch(
@@ -130,22 +132,15 @@ class VehicleGarageScreen extends ConsumerWidget {
                         runSpacing: 8,
                         children: [
                           OutlinedButton.icon(
-                            onPressed: () {
-                              ref
-                                  .read(
-                                      selectedSettingsCategoryProvider.notifier)
-                                  .select(SettingsCategory.vehicleEngine);
-                              ref
-                                  .read(
-                                    settingsMobileDetailOpenProvider.notifier,
-                                  )
-                                  .setOpen(true);
-                              ref
-                                  .read(cockpitTabProvider.notifier)
-                                  .selectTab(CockpitSectionTab.settingsHub);
-                            },
+                            onPressed: () => ref
+                                .read(cockpitTabProvider.notifier)
+                                .openSettingsCategory(
+                                  SettingsCategory.vehicleEngine,
+                                ),
                             icon: const Icon(Icons.tune_rounded, size: 16),
-                            label: const Text('AJUSTES MOTOR'),
+                            label: Text(
+                              l10n.pick('AJUSTES MOTOR', 'ENGINE SETTINGS'),
+                            ),
                           ),
                           ElevatedButton.icon(
                             onPressed: () => _openEditVehicleIdentityDialog(
@@ -154,7 +149,9 @@ class VehicleGarageScreen extends ConsumerWidget {
                               config,
                             ),
                             icon: const Icon(Icons.edit_rounded, size: 16),
-                            label: const Text('EDITAR VEHÍCULO'),
+                            label: Text(
+                              l10n.pick('EDITAR VEHÍCULO', 'EDIT VEHICLE'),
+                            ),
                           ),
                         ],
                       ),
@@ -188,7 +185,10 @@ class VehicleGarageScreen extends ConsumerWidget {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                'BITÁCORA DE MANTENIMIENTO (${garageState.maintenanceLogs.length})',
+                                l10n.pick(
+                                  'BITÁCORA DE MANTENIMIENTO (${garageState.maintenanceLogs.length})',
+                                  'MAINTENANCE LOG (${garageState.maintenanceLogs.length})',
+                                ),
                                 style: AppTheme.renaultSportHeaderStyle(
                                   fontSize: 15,
                                   color: primary,
@@ -201,19 +201,24 @@ class VehicleGarageScreen extends ConsumerWidget {
                                   currentOdoKm,
                                 ),
                                 icon: const Icon(Icons.add_rounded, size: 17),
-                                label: const Text('AGREGAR SERVICIO'),
+                                label: Text(
+                                  l10n.pick('AGREGAR SERVICIO', 'ADD SERVICE'),
+                                ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
                           if (garageState.maintenanceLogs.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 20),
                               child: Center(
                                 child: Text(
-                                  'Sin servicios registrados aún. Registra cambios de aceite, bujías, distribución o frenos.',
+                                  l10n.pick(
+                                    'Sin servicios registrados aún. Registra cambios de aceite, bujías, distribución o frenos.',
+                                    'No maintenance records yet. Log oil changes, spark plugs, timing belt or brakes.',
+                                  ),
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 12.5),
+                                  style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),
                             )
@@ -241,12 +246,15 @@ class VehicleGarageScreen extends ConsumerWidget {
                                   ),
                                   subtitle: Text(
                                     '${_formatDate(entry.date)} • ${entry.odometerKm.toStringAsFixed(0)} km'
-                                    '${entry.costMxn != null ? ' • \$${entry.costMxn!.toStringAsFixed(0)} MXN' : ''}'
+                                    '${entry.costMxn != null ? ' • \$${entry.costMxn!.toStringAsFixed(0)}' : ''}'
                                     '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   trailing: IconButton(
-                                    tooltip: 'Eliminar registro',
+                                    tooltip: l10n.pick(
+                                      'Eliminar registro',
+                                      'Delete entry',
+                                    ),
                                     onPressed: () => garageNotifier
                                         .deleteMaintenanceLog(entry.id),
                                     icon: const Icon(
@@ -275,7 +283,10 @@ class VehicleGarageScreen extends ConsumerWidget {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                'COMBUSTIBLE Y RENDIMIENTO',
+                                l10n.pick(
+                                  'COMBUSTIBLE Y RENDIMIENTO',
+                                  'FUEL & EFFICIENCY',
+                                ),
                                 style: AppTheme.renaultSportHeaderStyle(
                                   fontSize: 15,
                                   color: RenaultSportPalette.oemShiftGreen,
@@ -291,7 +302,9 @@ class VehicleGarageScreen extends ConsumerWidget {
                                   Icons.local_gas_station_rounded,
                                   size: 17,
                                 ),
-                                label: const Text('REGISTRAR CARGA'),
+                                label: Text(
+                                  l10n.pick('REGISTRAR CARGA', 'ADD FILL-UP'),
+                                ),
                               ),
                             ],
                           ),
@@ -301,27 +314,27 @@ class VehicleGarageScreen extends ConsumerWidget {
                             runSpacing: 8,
                             children: [
                               _GarageStatChip(
-                                label: 'ÚLTIMO',
+                                label: l10n.pick('ÚLTIMO', 'LAST'),
                                 value: fuelSummary.lastKmPerLiter != null
                                     ? '${fuelSummary.lastKmPerLiter!.toStringAsFixed(1)} km/L'
                                     : '--',
                                 color: RenaultSportPalette.oemShiftGreen,
                               ),
                               _GarageStatChip(
-                                label: 'PROMEDIO',
+                                label: l10n.pick('PROMEDIO', 'AVERAGE'),
                                 value: fuelSummary.averageKmPerLiter != null
                                     ? '${fuelSummary.averageKmPerLiter!.toStringAsFixed(1)} km/L'
                                     : '--',
                                 color: primary,
                               ),
                               _GarageStatChip(
-                                label: 'LITROS',
+                                label: l10n.pick('LITROS', 'LITERS'),
                                 value:
                                     '${fuelSummary.totalLiters.toStringAsFixed(1)} L',
                                 color: RenaultSportPalette.siriusLiquidYellow,
                               ),
                               _GarageStatChip(
-                                label: 'GASTO TOTAL',
+                                label: l10n.pick('GASTO TOTAL', 'TOTAL COST'),
                                 value:
                                     '\$${fuelSummary.totalFuelSpentMxn.toStringAsFixed(0)}',
                                 color: Colors.cyanAccent,
@@ -330,13 +343,16 @@ class VehicleGarageScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 10),
                           if (garageState.fuelLogs.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 20),
                               child: Center(
                                 child: Text(
-                                  'Registra al menos 2 cargas con tanque lleno para calcular tu consumo real en km/L.',
+                                  l10n.pick(
+                                    'Registra al menos 2 cargas con tanque lleno para calcular tu consumo real en km/L.',
+                                    'Log at least 2 full-tank fill-ups to calculate your real fuel economy (km/L).',
+                                  ),
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 12.5),
+                                  style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),
                             )
@@ -367,13 +383,16 @@ class VehicleGarageScreen extends ConsumerWidget {
                                   ),
                                   subtitle: Text(
                                     '${_formatDate(entry.date)}'
-                                    '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)} MXN' : ''}'
-                                    '${entry.fullTank ? ' • Tanque lleno' : ' • Carga parcial'}'
+                                    '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)}' : ''}'
+                                    '${entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}'}'
                                     '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   trailing: IconButton(
-                                    tooltip: 'Eliminar carga',
+                                    tooltip: l10n.pick(
+                                      'Eliminar carga',
+                                      'Delete fill-up',
+                                    ),
                                     onPressed: () =>
                                         garageNotifier.deleteFuelLog(entry.id),
                                     icon: const Icon(
@@ -493,23 +512,27 @@ class _VehicleIdentityDialogState extends State<_VehicleIdentityDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Datos del Vehículo'),
+      title: Text(l10n.pick('Datos del Vehículo', 'Vehicle Details')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Modelo / Nombre',
+              decoration: InputDecoration(
+                labelText: l10n.pick('Modelo / Nombre', 'Model / Name'),
               ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _plateController,
-              decoration: const InputDecoration(
-                labelText: 'Motor / Placa / Serie',
+              decoration: InputDecoration(
+                labelText: l10n.pick(
+                  'Motor / Placa / Serie',
+                  'Engine / Plate / VIN',
+                ),
               ),
             ),
           ],
@@ -518,13 +541,13 @@ class _VehicleIdentityDialogState extends State<_VehicleIdentityDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCELAR'),
+          child: Text(l10n.pick('CANCELAR', 'CANCEL')),
         ),
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop(
             (_nameController.text.trim(), _plateController.text.trim()),
           ),
-          child: const Text('GUARDAR'),
+          child: Text(l10n.pick('GUARDAR', 'SAVE')),
         ),
       ],
     );
@@ -543,6 +566,7 @@ class _AddMaintenanceDialog extends StatefulWidget {
 class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
   MaintenanceCategory _category = MaintenanceCategory.oil;
   bool _syncTracker = true;
+  bool _initializedLocalizedTitle = false;
   late final TextEditingController _titleController;
   late final TextEditingController _odoController;
   late final TextEditingController _costController;
@@ -560,6 +584,15 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedLocalizedTitle) {
+      _initializedLocalizedTitle = true;
+      _titleController.text = _category.localizedLabel(context.l10n);
+    }
+  }
+
+  @override
   void dispose() {
     _titleController.dispose();
     _odoController.dispose();
@@ -570,20 +603,23 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Registrar Mantenimiento'),
+      title: Text(l10n.pick('Registrar Mantenimiento', 'Log Maintenance')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<MaintenanceCategory>(
               initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Categoría'),
+              decoration: InputDecoration(
+                labelText: l10n.pick('Categoría', 'Category'),
+              ),
               items: MaintenanceCategory.values
                   .map(
                     (c) => DropdownMenuItem<MaintenanceCategory>(
                       value: c,
-                      child: Text(c.label),
+                      child: Text(c.localizedLabel(l10n)),
                     ),
                   )
                   .toList(),
@@ -591,22 +627,24 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
                 if (val == null) return;
                 setState(() {
                   _category = val;
-                  _titleController.text = val.label;
+                  _titleController.text = val.localizedLabel(l10n);
                 });
               },
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _titleController,
-              decoration: const InputDecoration(labelText: 'Descripción'),
+              decoration: InputDecoration(
+                labelText: l10n.pick('Descripción', 'Description'),
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _odoController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Kilometraje (km)',
+              decoration: InputDecoration(
+                labelText: l10n.pick('Kilometraje (km)', 'Odometer (km)'),
               ),
             ),
             const SizedBox(height: 10),
@@ -614,25 +652,31 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
               controller: _costController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Costo MXN (opcional)',
+              decoration: InputDecoration(
+                labelText: l10n.pick('Costo (opcional)', 'Cost (optional)'),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _notesController,
               maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Notas (marca, taller, observaciones)',
+              decoration: InputDecoration(
+                labelText: l10n.pick(
+                  'Notas (marca, taller, observaciones)',
+                  'Notes (parts, shop, details)',
+                ),
               ),
             ),
             if (_category.syncsWithServiceTracker) ...[
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Reiniciar contador de alerta en ACCOUNT',
-                  style: TextStyle(fontSize: 12.5),
+                title: Text(
+                  l10n.pick(
+                    'Reiniciar contador de alerta de servicio',
+                    'Reset service interval reminder',
+                  ),
+                  style: const TextStyle(fontSize: 12.5),
                 ),
                 value: _syncTracker,
                 onChanged: (v) => setState(() => _syncTracker = v),
@@ -644,7 +688,7 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCELAR'),
+          child: Text(l10n.pick('CANCELAR', 'CANCEL')),
         ),
         ElevatedButton(
           onPressed: () {
@@ -652,7 +696,7 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
                 widget.initialOdometerKm;
             final cost = double.tryParse(_costController.text.trim());
             final title = _titleController.text.trim().isEmpty
-                ? _category.label
+                ? _category.localizedLabel(l10n)
                 : _titleController.text.trim();
             final entry = MaintenanceLogEntry(
               id: 'MNT-${DateTime.now().millisecondsSinceEpoch}',
@@ -665,7 +709,7 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
             );
             Navigator.of(context).pop((entry, _syncTracker));
           },
-          child: const Text('GUARDAR'),
+          child: Text(l10n.pick('GUARDAR', 'SAVE')),
         ),
       ],
     );
@@ -710,8 +754,10 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Registrar Carga de Combustible'),
+      title:
+          Text(l10n.pick('Registrar Carga de Combustible', 'Log Fuel Fill-Up')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -720,8 +766,9 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               controller: _odoController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Odómetro actual (km)',
+              decoration: InputDecoration(
+                labelText:
+                    l10n.pick('Odómetro actual (km)', 'Current odometer (km)'),
               ),
             ),
             const SizedBox(height: 10),
@@ -729,8 +776,9 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               controller: _litersController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Litros cargados (L)',
+              decoration: InputDecoration(
+                labelText:
+                    l10n.pick('Litros cargados (L)', 'Liters filled (L)'),
               ),
             ),
             const SizedBox(height: 10),
@@ -738,24 +786,31 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               controller: _costController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Total MXN (opcional)',
+              decoration: InputDecoration(
+                labelText: l10n.pick(
+                    'Costo total (opcional)', 'Total cost (optional)'),
               ),
             ),
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Tanque lleno (calcula km/L)',
-                style: TextStyle(fontSize: 12.5),
+              title: Text(
+                l10n.pick(
+                  'Tanque lleno (calcula km/L)',
+                  'Full tank (calculates km/L)',
+                ),
+                style: const TextStyle(fontSize: 12.5),
               ),
               value: _fullTank,
               onChanged: (v) => setState(() => _fullTank = v),
             ),
             TextField(
               controller: _notesController,
-              decoration: const InputDecoration(
-                labelText: 'Octanaje / Estación (opcional)',
+              decoration: InputDecoration(
+                labelText: l10n.pick(
+                  'Octanaje / Estación (opcional)',
+                  'Octane / Station (optional)',
+                ),
               ),
             ),
           ],
@@ -764,7 +819,7 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCELAR'),
+          child: Text(l10n.pick('CANCELAR', 'CANCEL')),
         ),
         ElevatedButton(
           onPressed: () {
@@ -784,7 +839,7 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
             );
             Navigator.of(context).pop(entry);
           },
-          child: const Text('GUARDAR'),
+          child: Text(l10n.pick('GUARDAR', 'SAVE')),
         ),
       ],
     );

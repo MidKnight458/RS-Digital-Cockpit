@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../settings/providers/app_settings_provider.dart';
@@ -17,6 +18,7 @@ class GForceBallWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryAccent = Theme.of(context).colorScheme.primary;
     final gState = ref.watch(gForceSensorProvider);
@@ -74,7 +76,7 @@ class GForceBallWidget extends ConsumerWidget {
                           ),
                         ),
                         child: Text(
-                          'CALIBRAR',
+                          l10n.pick('CALIBRAR', 'CALIBRATE'),
                           style: AppTheme.telemetryNumericStyle(
                             fontSize: 9.5,
                             color: RenaultSportPalette.oemShiftGreen,
@@ -131,12 +133,15 @@ class GForceBallWidget extends ConsumerWidget {
                       color: RenaultSportPalette.coldEngineAmber,
                     ),
                     const SizedBox(width: 6),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Sin sensor IMU en este equipo',
+                        l10n.pick(
+                          'Sin sensor IMU en este equipo',
+                          'No IMU sensor on this device',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
                           color: RenaultSportPalette.coldEngineAmber,
@@ -157,9 +162,9 @@ class GForceBallWidget extends ConsumerWidget {
                             color: RenaultSportPalette.coldEngineAmber,
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: const Text(
-                            'CAMBIAR',
-                            style: TextStyle(
+                          child: Text(
+                            l10n.pick('CAMBIAR', 'REPLACE'),
+                            style: const TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w800,
                               color: Colors.black,

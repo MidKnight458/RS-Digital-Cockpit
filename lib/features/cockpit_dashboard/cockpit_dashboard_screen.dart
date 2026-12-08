@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../app_update/widgets/app_update_widgets.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
@@ -22,7 +24,7 @@ import 'widgets/launcher_dock_widget.dart';
 
 /// Página activa dentro de la tarjeta deslizable de Cockpit:
 /// - `rpmOnly`: 100% ancho de banda K-Line al tacómetro de RPM.
-/// - `engineGauges`: 0% carga de RPM; 100% a mini-gauges de parámetros F4R.
+/// - `engineGauges`: 0% carga de RPM; 100% a mini-gauges de parámetros del motor.
 enum CockpitClusterPage {
   rpmOnly,
   engineGauges,
@@ -75,65 +77,141 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
 });
 
 /// Pantalla Principal de **RS Digital Cockpit**.
-/// Sin barra superior: todo el control de navegación reside en la barra inferior y
-/// los medidores reciben telemetría de forma aislada para evitar rebuilds globales.
-class CockpitDashboardScreen extends ConsumerWidget {
+/// Sin barra superior: todo el control de navegación reside en la barra inferior,
+/// los medidores reciben telemetría de forma aislada y el botón Atrás del sistema
+/// retrocede paso a paso entre submenús y pestañas.
+class CockpitDashboardScreen extends ConsumerStatefulWidget {
   const CockpitDashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CockpitDashboardScreen> createState() =>
+      _CockpitDashboardScreenState();
+}
+
+class _CockpitDashboardScreenState
+    extends ConsumerState<CockpitDashboardScreen> {
+  DateTime? _lastExitBackPressAt;
+
+  void _handleSystemBack() {
+    final activeTab = ref.read(cockpitTabProvider);
+
+    // 1. Si está abierto un submenú móvil de Ajustes, volver a la lista de Ajustes
+    if (activeTab == CockpitSectionTab.settingsHub &&
+        ref.read(settingsMobileDetailOpenProvider)) {
+      ref.read(settingsMobileDetailOpenProvider.notifier).setOpen(false);
+      return;
+    }
+
+    // 2. Si está en Cockpit viendo parámetros de motor, regresar al tacómetro
+    if (activeTab == CockpitSectionTab.cockpitHud &&
+        ref.read(cockpitClusterPageProvider) ==
+            CockpitClusterPage.engineGauges) {
+      ref
+          .read(cockpitClusterPageProvider.notifier)
+          .selectPage(CockpitClusterPage.rpmOnly);
+      final ctrl = ref.read(cockpitPageControllerProvider);
+      if (ctrl.hasClients) {
+        ctrl.animateToPage(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+
+    // 3. Retroceder en el historial de pestañas hacia Cockpit
+    if (ref.read(cockpitTabProvider.notifier).handleBackNavigation()) {
+      return;
+    }
+
+    // 4. Ya en Cockpit raíz: confirmar doble toque para salir de la app
+    final now = DateTime.now();
+    if (_lastExitBackPressAt == null ||
+        now.difference(_lastExitBackPressAt!) > const Duration(seconds: 2)) {
+      _lastExitBackPressAt = now;
+      final l10n = context.l10n;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              l10n.pick(
+                'Presiona atrás de nuevo para salir',
+                'Press back again to exit',
+              ),
+            ),
+          ),
+        );
+      return;
+    }
+
+    SystemNavigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final activeTab = ref.watch(cockpitTabProvider);
     ref.watch(blackboxRealtimeProvider);
     ref.watch(obdPollingProfileSyncProvider);
     ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
 
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isLandscapeWide =
-                constraints.maxWidth >= 800 && constraints.maxHeight >= 460;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleSystemBack();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isLandscapeWide =
+                  constraints.maxWidth >= 800 && constraints.maxHeight >= 460;
 
-            return Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isLandscapeWide ? 14 : 10,
-                vertical: 8,
-              ),
-              child: Column(
-                children: [
-                  const AppUpdateAvailableBanner(),
+              return Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isLandscapeWide ? 14 : 10,
+                  vertical: 8,
+                ),
+                child: Column(
+                  children: [
+                    const AppUpdateAvailableBanner(),
 
-                  // Contenido Principal Responsivo (sin barra superior)
-                  Expanded(
-                    child: switch (activeTab) {
-                      CockpitSectionTab.cockpitHud => isLandscapeWide
-                          ? const _LandscapeModularCockpitView()
-                          : const _CompactModularCockpitView(),
-                      CockpitSectionTab.multimediaHub =>
-                        const MultimediaHubScreen(),
-                      CockpitSectionTab.blackboxCloud =>
-                        const BlackboxHubScreen(),
-                      CockpitSectionTab.trackMapGps => const TrackMapScreen(
-                          isMiniLiveMap: false,
-                        ),
-                      CockpitSectionTab.digitalGarage =>
-                        const VehicleGarageScreen(),
-                      CockpitSectionTab.ecuDiagnostics =>
-                        const DtcDiagnosticSheet(),
-                      CockpitSectionTab.settingsHub =>
-                        const SettingsHubScreen(),
-                    },
-                  ),
-                  const SizedBox(height: 8),
+                    // Contenido Principal Responsivo (sin barra superior)
+                    Expanded(
+                      child: switch (activeTab) {
+                        CockpitSectionTab.cockpitHud => isLandscapeWide
+                            ? const _LandscapeModularCockpitView()
+                            : const _CompactModularCockpitView(),
+                        CockpitSectionTab.multimediaHub =>
+                          const MultimediaHubScreen(),
+                        CockpitSectionTab.trackMapGps => const TrackMapScreen(
+                            isMiniLiveMap: false,
+                          ),
+                        CockpitSectionTab.digitalGarage =>
+                          const VehicleGarageScreen(),
+                        CockpitSectionTab.ecuDiagnostics =>
+                          const DtcDiagnosticSheet(),
+                        CockpitSectionTab.blackboxCloud =>
+                          const BlackboxHubScreen(),
+                        CockpitSectionTab.settingsHub =>
+                          const SettingsHubScreen(),
+                      },
+                    ),
+                    const SizedBox(height: 8),
 
-                  // Dock Inferior Unificado
-                  LauncherDockWidget(
-                    onOpenAppsDrawer: () => showCabinAppsDrawerSheet(context),
-                  ),
-                ],
-              ),
-            );
-          },
+                    // Dock Inferior Unificado
+                    LauncherDockWidget(
+                      onOpenAppsDrawer: () => showCabinAppsDrawerSheet(context),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -270,7 +348,7 @@ class _CompactModularCockpitView extends ConsumerWidget {
 
 /// Tarjeta ampliada y deslizable del Cockpit:
 /// - Página 0: Tacómetro 100% RPM (`010C1`), liberando carga Bluetooth.
-/// - Página 1: Mini-gauges radiales de parámetros del motor F4R (0% carga de RPM).
+/// - Página 1: Mini-gauges radiales de parámetros del motor (0% carga de RPM).
 class _SwipeableTelemetryClusterCard extends ConsumerWidget {
   const _SwipeableTelemetryClusterCard();
 
@@ -288,6 +366,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final activePage = ref.watch(cockpitClusterPageProvider);
     final pageController = ref.watch(cockpitPageControllerProvider);
     final primary = Theme.of(context).colorScheme.primary;
@@ -299,44 +378,34 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         child: Column(
           children: [
-            // Barra de modo deslizable + badges aislados + editor de tarjetas
+            // Barra compacta solo con iconos, editor de tarjetas e indicador de páginas (sin Hz)
             Row(
               children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _ClusterModePill(
-                          label: 'TACÓMETRO RPM',
-                          icon: Icons.speed_rounded,
-                          selected: isRpmPage,
-                          primary: primary,
-                          isDark: isDark,
-                          onTap: () =>
-                              _goToPage(ref, CockpitClusterPage.rpmOnly),
-                        ),
-                        const SizedBox(width: 6),
-                        _ClusterModePill(
-                          label: 'PARÁMETROS F4R',
-                          icon: Icons.tune_rounded,
-                          selected: !isRpmPage,
-                          primary: primary,
-                          isDark: isDark,
-                          onTap: () =>
-                              _goToPage(ref, CockpitClusterPage.engineGauges),
-                        ),
-                      ],
-                    ),
-                  ),
+                _ClusterModeIconPill(
+                  icon: Icons.speed_rounded,
+                  tooltip: l10n.pick('Tacómetro RPM', 'RPM Tachometer'),
+                  selected: isRpmPage,
+                  primary: primary,
+                  isDark: isDark,
+                  onTap: () => _goToPage(ref, CockpitClusterPage.rpmOnly),
                 ),
                 const SizedBox(width: 6),
+                _ClusterModeIconPill(
+                  icon: Icons.tune_rounded,
+                  tooltip:
+                      l10n.pick('Parámetros del motor', 'Engine parameters'),
+                  selected: !isRpmPage,
+                  primary: primary,
+                  isDark: isDark,
+                  onTap: () => _goToPage(ref, CockpitClusterPage.engineGauges),
+                ),
+                const Spacer(),
                 const _SimulatorTempQuickChip(),
-                const _ClusterHzBadge(),
-                const SizedBox(width: 4),
                 Tooltip(
-                  message: 'Personalizar tarjetas del Cockpit',
+                  message: l10n.pick(
+                    'Personalizar tarjetas del Cockpit',
+                    'Customize Cockpit cards',
+                  ),
                   child: InkWell(
                     onTap: () => showCockpitLayoutCustomizerSheet(context),
                     borderRadius: BorderRadius.circular(8),
@@ -419,37 +488,6 @@ class _LiveEngineGaugesHost extends ConsumerWidget {
   }
 }
 
-class _ClusterHzBadge extends ConsumerWidget {
-  const _ClusterHzBadge();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final kLineHz = ref.watch(
-      obdTelemetryStreamProvider.select((s) => s.valueOrNull?.kLineHz ?? 0),
-    );
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: (kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey)
-            .withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: (kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey)
-              .withValues(alpha: 0.6),
-        ),
-      ),
-      child: Text(
-        '$kLineHz Hz',
-        style: AppTheme.telemetryNumericStyle(
-          fontSize: 10.5,
-          color: kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey,
-        ),
-      ),
-    );
-  }
-}
-
 class _SimulatorTempQuickChip extends ConsumerWidget {
   const _SimulatorTempQuickChip();
 
@@ -502,17 +540,17 @@ class _SimulatorTempQuickChip extends ConsumerWidget {
   }
 }
 
-class _ClusterModePill extends StatelessWidget {
-  final String label;
+class _ClusterModeIconPill extends StatelessWidget {
   final IconData icon;
+  final String tooltip;
   final bool selected;
   final Color primary;
   final bool isDark;
   final VoidCallback onTap;
 
-  const _ClusterModePill({
-    required this.label,
+  const _ClusterModeIconPill({
     required this.icon,
+    required this.tooltip,
     required this.selected,
     required this.primary,
     required this.isDark,
@@ -525,33 +563,24 @@ class _ClusterModePill extends StatelessWidget {
         ? (isDark ? Colors.black : Colors.white)
         : (isDark ? Colors.white70 : const Color(0xFF334155));
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color:
-                selected ? primary : (isDark ? Colors.white24 : Colors.black12),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: fg),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: AppTheme.renaultSportHeaderStyle(
-                fontSize: 11,
-                color: fg,
-              ),
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected
+                  ? primary
+                  : (isDark ? Colors.white24 : Colors.black12),
             ),
-          ],
+          ),
+          child: Icon(icon, size: 17, color: fg),
         ),
       ),
     );

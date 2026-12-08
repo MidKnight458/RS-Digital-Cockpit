@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import 'onboarding_provider.dart';
 
@@ -7,44 +8,65 @@ import 'onboarding_provider.dart';
 class OnboardingScreen extends ConsumerWidget {
   const OnboardingScreen({super.key});
 
-  static const List<
-          ({String badge, String title, String subtitle, IconData icon})>
-      _slides = [
-    (
-      badge: '01 // OBD-II KWP2000',
-      title: 'CONEXIÓN ECU SIRIUS 34',
-      subtitle:
-          'Enlace Bluetooth directo con tu adaptador ELM327 para lectura en tiempo real del motor F4R 2.0 16v.',
-      icon: Icons.settings_input_component_rounded,
-    ),
-    (
-      badge: '02 // SHIFT-LIGHT OEM',
-      title: 'INSTRUMENTACIÓN DE PRECISIÓN',
-      subtitle:
-          'Protección automática en frío (5,000 RPM < 75°C) y testigo verde de cambio óptimo a 6,750 RPM en temperatura operativa.',
-      icon: Icons.speed_rounded,
-    ),
-    (
-      badge: '03 // CLOUD TELEMETRY',
-      title: 'SINCRONIZACIÓN EN LA NUBE',
-      subtitle:
-          'Guarda tus sesiones de pista, récords 0-100 km/h, perfil de piloto y alertas de mantenimiento en Firebase.',
-      icon: Icons.cloud_sync_rounded,
-    ),
-    (
-      badge: '04 // COCKPIT & LAUNCHER',
-      title: 'FUERZAS G, GPS & GARAGE',
-      subtitle:
-          'Medidor inercial G-Force, mapa de circuito, garaje F4R personalizable y lanzador rápido de cabina.',
-      icon: Icons.dashboard_customize_rounded,
-    ),
-  ];
+  static List<({String badge, String title, String subtitle, IconData icon})>
+      _localizedSlides(AppL10n l10n) => [
+            (
+              badge: '01 // OBD-II KWP2000',
+              title: l10n.pick(
+                'CONEXIÓN ECU SIRIUS 34',
+                'SIRIUS 34 ECU CONNECTION',
+              ),
+              subtitle: l10n.pick(
+                'Enlace Bluetooth directo con tu adaptador ELM327 para lectura en tiempo real del motor F4R 2.0 16v.',
+                'Direct Bluetooth link with your ELM327 adapter for live telemetry of the F4R 2.0 16v engine.',
+              ),
+              icon: Icons.settings_input_component_rounded,
+            ),
+            (
+              badge: '02 // SHIFT-LIGHT OEM',
+              title: l10n.pick(
+                'INSTRUMENTACIÓN DE PRECISIÓN',
+                'PRECISION INSTRUMENTATION',
+              ),
+              subtitle: l10n.pick(
+                'Protección automática en frío (5,000 RPM < 75°C) y testigo verde de cambio óptimo a 6,750 RPM en temperatura operativa.',
+                'Automatic cold-engine protection (5,000 RPM < 75°C) and green optimal shift light at 6,750 RPM once warmed up.',
+              ),
+              icon: Icons.speed_rounded,
+            ),
+            (
+              badge: l10n.pick('03 // BLACKBOX', '03 // BLACKBOX'),
+              title: l10n.pick(
+                'SINCRONIZACIÓN EN LA NUBE',
+                'CLOUD SYNCHRONIZATION',
+              ),
+              subtitle: l10n.pick(
+                'Guarda tus sesiones de pista, récords 0-100 km/h, perfil de piloto y alertas de mantenimiento en Firebase.',
+                'Save track sessions, 0-100 km/h records, driver profile, and maintenance reminders in Firebase.',
+              ),
+              icon: Icons.cloud_sync_rounded,
+            ),
+            (
+              badge: '04 // COCKPIT & LAUNCHER',
+              title: l10n.pick(
+                'FUERZAS G, GPS & GARAGE',
+                'G-FORCE, GPS & GARAGE',
+              ),
+              subtitle: l10n.pick(
+                'Medidor inercial G-Force, mapa de circuito, garaje personalizable y lanzador rápido de cabina.',
+                'Inertial G-Force meter, circuit GPS map, customizable garage, and quick cabin launcher.',
+              ),
+              icon: Icons.dashboard_customize_rounded,
+            ),
+          ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final slides = _localizedSlides(l10n);
     final onboardingState = ref.watch(onboardingProvider);
     final notifier = ref.read(onboardingProvider.notifier);
-    final slide = _slides[onboardingState.currentPageIndex];
+    final slide = slides[onboardingState.currentPageIndex];
     final primary = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
@@ -72,7 +94,7 @@ class OnboardingScreen extends ConsumerWidget {
                       ),
                       TextButton(
                         onPressed: notifier.completeOnboarding,
-                        child: const Text('SALTAR'),
+                        child: Text(l10n.pick('SALTAR', 'SKIP')),
                       ),
                     ],
                   ),
@@ -129,7 +151,7 @@ class OnboardingScreen extends ConsumerWidget {
                     children: [
                       Row(
                         mainAxisSize: MainAxisSize.min,
-                        children: List<Widget>.generate(_slides.length, (idx) {
+                        children: List<Widget>.generate(slides.length, (idx) {
                           final active =
                               idx == onboardingState.currentPageIndex;
                           return GestureDetector(
@@ -153,7 +175,7 @@ class OnboardingScreen extends ConsumerWidget {
                           if (onboardingState.currentPageIndex > 0) ...[
                             OutlinedButton(
                               onPressed: notifier.previousPage,
-                              child: const Text('ATRÁS'),
+                              child: Text(l10n.pick('ATRÁS', 'BACK')),
                             ),
                             const SizedBox(width: 10),
                           ],
@@ -167,8 +189,8 @@ class OnboardingScreen extends ConsumerWidget {
                             ),
                             label: Text(
                               onboardingState.currentPageIndex == 3
-                                  ? 'ENTRAR'
-                                  : 'SIGUIENTE',
+                                  ? l10n.pick('ENTRAR', 'ENTER')
+                                  : l10n.pick('SIGUIENTE', 'NEXT'),
                             ),
                           ),
                         ],

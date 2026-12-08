@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -71,6 +72,7 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final launcherState = ref.watch(cabinLauncherProvider);
     final launcherNotifier = ref.read(cabinLauncherProvider.notifier);
     final launcherService = ref.read(carLauncherServiceProvider);
@@ -113,7 +115,10 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'CAR LAUNCHER • APPS FAVORITAS',
+                      l10n.pick(
+                        'CAR LAUNCHER • APPS FAVORITAS',
+                        'CAR LAUNCHER • FAVORITE APPS',
+                      ),
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 16,
                         color: primary,
@@ -123,7 +128,10 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                       onPressed:
                           launcherService.openAndroid17DefaultLauncherSelector,
                       icon: const Icon(Icons.home_rounded, size: 16),
-                      label: const Text('CONFIGURAR LAUNCHER'),
+                      label: Text(
+                        l10n.pick(
+                            'CONFIGURAR LAUNCHER', 'SET DEFAULT LAUNCHER'),
+                      ),
                     ),
                   ],
                 ),
@@ -173,7 +181,10 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                                 ),
                                 if (isWide)
                                   IconButton(
-                                    tooltip: 'Abrir en pantalla dividida',
+                                    tooltip: l10n.pick(
+                                      'Abrir en pantalla dividida',
+                                      'Open in split screen',
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(
@@ -202,13 +213,50 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                     }).toList(),
                   ),
                   const Divider(height: 22),
+                ] else ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.star_outline_rounded,
+                          size: 18,
+                          color: primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.pick(
+                              'Sin apps favoritas aún. Toca la estrella ★ en tus aplicaciones instaladas abajo para fijarlas aquí.',
+                              'No favorite apps yet. Tap the star ★ on your installed apps below to pin them here.',
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                 ],
                 TextField(
                   controller: _searchController,
                   onChanged: (v) =>
                       setState(() => _query = v.trim().toLowerCase()),
                   decoration: InputDecoration(
-                    hintText: 'Buscar aplicación instalada en Android...',
+                    hintText: l10n.pick(
+                      'Buscar aplicación instalada en Android...',
+                      'Search installed Android app...',
+                    ),
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
@@ -219,7 +267,10 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                             icon: const Icon(Icons.clear_rounded),
                           )
                         : IconButton(
-                            tooltip: 'Actualizar lista',
+                            tooltip: l10n.pick(
+                              'Actualizar lista',
+                              'Refresh list',
+                            ),
                             onPressed: () => launcherNotifier.loadInstalledApps(
                               forceRefresh: true,
                             ),
@@ -232,10 +283,13 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                   child: launcherState.isLoadingApps
                       ? const Center(child: CircularProgressIndicator())
                       : filteredInstalled.isEmpty
-                          ? const Center(
+                          ? Center(
                               child: Text(
-                                'No se encontraron aplicaciones instaladas.',
-                                style: TextStyle(fontSize: 13),
+                                l10n.pick(
+                                  'No se encontraron aplicaciones instaladas.',
+                                  'No installed apps found.',
+                                ),
+                                style: const TextStyle(fontSize: 13),
                               ),
                             )
                           : ListView.builder(
@@ -265,8 +319,14 @@ class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
                                   ),
                                   trailing: IconButton(
                                     tooltip: isFav
-                                        ? 'Quitar de favoritas'
-                                        : 'Agregar a favoritas',
+                                        ? l10n.pick(
+                                            'Quitar de favoritas',
+                                            'Remove from favorites',
+                                          )
+                                        : l10n.pick(
+                                            'Agregar a favoritas',
+                                            'Add to favorites',
+                                          ),
                                     onPressed: () => launcherNotifier
                                         .toggleFavorite(app.packageName),
                                     icon: Icon(

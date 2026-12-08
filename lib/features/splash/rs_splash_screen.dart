@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 
 class SplashBootState {
@@ -34,7 +35,12 @@ class SplashBootNotifier extends Notifier<SplashBootState> {
   SplashBootState build() {
     _startSequence();
     ref.onDispose(() => _bootTimer?.cancel());
-    return const SplashBootState();
+    return SplashBootState(
+      bootStageText: AppL10n.pickSystem(
+        'INICIALIZANDO K-LINE SIEMENS SIRIUS 34...',
+        'INITIALIZING SIEMENS SIRIUS 34 K-LINE...',
+      ),
+    );
   }
 
   void _startSequence() {
@@ -44,17 +50,26 @@ class SplashBootNotifier extends Notifier<SplashBootState> {
       if (step == 1) {
         state = state.copyWith(
           progress: 0.45,
-          bootStageText: 'LOADING KWP2000 PROTOCOL & IMU SENSORS...',
+          bootStageText: AppL10n.pickSystem(
+            'CARGANDO PROTOCOLO KWP2000 Y SENSORES IMU...',
+            'LOADING KWP2000 PROTOCOL & IMU SENSORS...',
+          ),
         );
       } else if (step == 2) {
         state = state.copyWith(
           progress: 0.80,
-          bootStageText: 'SYNCING FIREBASE TELEMETRY CLOUD...',
+          bootStageText: AppL10n.pickSystem(
+            'SINCRONIZANDO BLACKBOX Y PERFIL...',
+            'SYNCING BLACKBOX & PROFILE...',
+          ),
         );
       } else if (step == 3) {
         state = state.copyWith(
           progress: 1.0,
-          bootStageText: 'SYSTEM READY',
+          bootStageText: AppL10n.pickSystem(
+            'SISTEMA LISTO',
+            'SYSTEM READY',
+          ),
         );
       } else {
         timer.cancel();

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
@@ -9,9 +10,7 @@ import '../telemetry/providers/telemetry_providers.dart';
 import 'blackbox_realtime_service.dart';
 
 /// Pestaña dedicada **BLACKBOX**:
-/// Muestra la sesión actual en vivo (Peak RPM, Vel máx, Temp máx, 0-100, DTCs),
-/// el estado de sincronización con Firebase Realtime Database, resumen de Laps GPS
-/// y el historial completo de registros sincronizados entre dispositivos.
+/// Muestra la sesión actual en vivo, sincronización con Firebase e historial completo.
 class BlackboxHubScreen extends ConsumerWidget {
   const BlackboxHubScreen({super.key});
 
@@ -33,6 +32,7 @@ class BlackboxHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final sessions = ref.watch(blackboxRealtimeProvider);
     final syncMeta = ref.watch(blackboxSyncMetaProvider);
     final notifier = ref.read(blackboxRealtimeProvider.notifier);
@@ -51,15 +51,15 @@ class BlackboxHubScreen extends ConsumerWidget {
     final Color syncColor;
     final IconData syncIcon;
     if (syncMeta.isSyncing) {
-      syncLabel = 'SINCRONIZANDO...';
+      syncLabel = l10n.pick('SINCRONIZANDO...', 'SYNCING...');
       syncColor = RenaultSportPalette.siriusLiquidYellow;
       syncIcon = Icons.sync_rounded;
     } else if (syncMeta.errorMessage != null) {
-      syncLabel = 'SOLO LOCAL';
+      syncLabel = l10n.pick('SOLO LOCAL', 'LOCAL ONLY');
       syncColor = RenaultSportPalette.coldEngineAmber;
       syncIcon = Icons.cloud_off_rounded;
     } else {
-      syncLabel = 'FIREBASE EN VIVO';
+      syncLabel = l10n.pick('FIREBASE EN VIVO', 'FIREBASE LIVE');
       syncColor = RenaultSportPalette.oemShiftGreen;
       syncIcon = Icons.cloud_done_rounded;
     }
@@ -99,7 +99,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'BLACKBOX CLOUD TELEMETRY',
+                                      'BLACKBOX',
                                       style: AppTheme.renaultSportHeaderStyle(
                                         fontSize: 16,
                                         color: primary,
@@ -107,8 +107,14 @@ class BlackboxHubScreen extends ConsumerWidget {
                                     ),
                                     Text(
                                       pilot != null
-                                          ? 'Cuenta: ${pilot.email} • $firebaseCount en nube / $localPendingCount locales'
-                                          : 'Sin sesión activa ($localPendingCount locales)',
+                                          ? l10n.pick(
+                                              'Cuenta: ${pilot.email} • $firebaseCount en nube / $localPendingCount locales',
+                                              'Account: ${pilot.email} • $firebaseCount cloud / $localPendingCount local',
+                                            )
+                                          : l10n.pick(
+                                              'Sin sesión activa ($localPendingCount locales)',
+                                              'No active account ($localPendingCount local)',
+                                            ),
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                   ],
@@ -161,7 +167,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                       )
                                     : const Icon(Icons.refresh_rounded,
                                         size: 17),
-                                label: const Text('SINCRONIZAR'),
+                                label: Text(l10n.pick('SINCRONIZAR', 'SYNC')),
                               ),
                             ],
                           ),
@@ -171,7 +177,10 @@ class BlackboxHubScreen extends ConsumerWidget {
                           syncMeta.errorMessage == null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          'Última sincronización: ${_formatDate(syncMeta.lastSyncedAt!)}',
+                          l10n.pick(
+                            'Última sincronización: ${_formatDate(syncMeta.lastSyncedAt!)}',
+                            'Last sync: ${_formatDate(syncMeta.lastSyncedAt!)}',
+                          ),
                           style: AppTheme.telemetryNumericStyle(
                             fontSize: 11,
                             color: isDark ? Colors.white60 : Colors.black54,
@@ -221,7 +230,10 @@ class BlackboxHubScreen extends ConsumerWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'SESIÓN ACTUAL EN VIVO',
+                            l10n.pick(
+                              'SESIÓN ACTUAL EN VIVO',
+                              'CURRENT LIVE SESSION',
+                            ),
                             style: AppTheme.renaultSportHeaderStyle(
                               fontSize: 15,
                               color: RenaultSportPalette.siriusLiquidYellow,
@@ -240,7 +252,9 @@ class BlackboxHubScreen extends ConsumerWidget {
                                   Icons.restart_alt_rounded,
                                   size: 16,
                                 ),
-                                label: const Text('REINICIAR PICOS'),
+                                label: Text(
+                                  l10n.pick('REINICIAR PICOS', 'RESET PEAKS'),
+                                ),
                               ),
                               ElevatedButton.icon(
                                 onPressed: notifier.syncCurrentSessionToCloud,
@@ -248,7 +262,9 @@ class BlackboxHubScreen extends ConsumerWidget {
                                   Icons.cloud_upload_rounded,
                                   size: 16,
                                 ),
-                                label: const Text('GUARDAR SESIÓN'),
+                                label: Text(
+                                  l10n.pick('GUARDAR SESIÓN', 'SAVE SESSION'),
+                                ),
                               ),
                             ],
                           ),
@@ -265,12 +281,12 @@ class BlackboxHubScreen extends ConsumerWidget {
                             color: primary,
                           ),
                           _LiveStatChip(
-                            label: 'MAX KM/H',
+                            label: l10n.pick('MAX KM/H', 'TOP KM/H'),
                             value: '${stats.maxSpeedKmh}',
                             color: RenaultSportPalette.oemShiftGreen,
                           ),
                           _LiveStatChip(
-                            label: 'TEMP MÁX',
+                            label: l10n.pick('TEMP MÁX', 'MAX TEMP'),
                             value:
                                 '${stats.maxCoolantTempC.toStringAsFixed(0)} °C',
                             color: RenaultSportPalette.coldEngineAmber,
@@ -283,12 +299,12 @@ class BlackboxHubScreen extends ConsumerWidget {
                             color: RenaultSportPalette.siriusLiquidYellow,
                           ),
                           _LiveStatChip(
-                            label: 'MUESTRAS',
+                            label: l10n.pick('MUESTRAS', 'SAMPLES'),
                             value: '${stats.totalSamples}',
                             color: Colors.cyanAccent,
                           ),
                           _LiveStatChip(
-                            label: 'FALLAS DTC',
+                            label: l10n.pick('FALLAS DTC', 'DTC FAULTS'),
                             value: '${dtcs.length}',
                             color: dtcs.isEmpty
                                 ? RenaultSportPalette.oemShiftGreen
@@ -328,15 +344,15 @@ class BlackboxHubScreen extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'LAPS GPS • ${mapState.startStreetName.isNotEmpty ? mapState.startStreetName : mapState.currentStreetName}',
+                                    '${l10n.pick('LAPS GPS', 'GPS LAPS')} • ${mapState.startStreetName.isNotEmpty ? mapState.startStreetName : mapState.currentStreetName}',
                                     style: AppTheme.renaultSportHeaderStyle(
                                       fontSize: 13.5,
                                       color: RenaultSportPalette.oemShiftGreen,
                                     ),
                                   ),
                                   Text(
-                                    '${mapState.completedLaps.length} vueltas'
-                                    '${mapState.bestLapSec != null ? ' • Mejor: ${_formatLapClock(mapState.bestLapSec!)}' : ''}',
+                                    '${mapState.completedLaps.length} ${l10n.pick('vueltas', 'laps')}'
+                                    '${mapState.bestLapSec != null ? ' • ${l10n.pick('Mejor', 'Best')}: ${_formatLapClock(mapState.bestLapSec!)}' : ''}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                 ],
@@ -349,7 +365,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                               .read(cockpitTabProvider.notifier)
                               .selectTab(CockpitSectionTab.trackMapGps),
                           icon: const Icon(Icons.map_rounded, size: 16),
-                          label: const Text('VER EN TRACK'),
+                          label: Text(l10n.pick('VER EN TRACK', 'OPEN TRACK')),
                         ),
                       ],
                     ),
@@ -359,7 +375,7 @@ class BlackboxHubScreen extends ConsumerWidget {
 
               const SizedBox(height: 14),
 
-              // 4. Historial completo de sesiones Blackbox Cloud
+              // 4. Historial completo de sesiones Blackbox
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
@@ -367,14 +383,20 @@ class BlackboxHubScreen extends ConsumerWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'HISTORIAL DE SESIONES (${sessions.length})',
+                    l10n.pick(
+                      'HISTORIAL DE SESIONES (${sessions.length})',
+                      'SESSION HISTORY (${sessions.length})',
+                    ),
                     style: AppTheme.renaultSportHeaderStyle(
                       fontSize: 15,
                       color: primary,
                     ),
                   ),
                   Text(
-                    'Sincronización multi-dispositivo',
+                    l10n.pick(
+                      'Sincronización multi-dispositivo',
+                      'Multi-device synchronization',
+                    ),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: isDark ? Colors.white60 : Colors.black54,
@@ -385,12 +407,18 @@ class BlackboxHubScreen extends ConsumerWidget {
               const SizedBox(height: 10),
 
               if (sessions.isEmpty)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 34),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 34,
+                    ),
                     child: Center(
                       child: Text(
-                        'Todavía no has guardado sesiones en Blackbox Cloud.\nPresiona "GUARDAR SESIÓN" arriba para registrar tus picos en Firebase.',
+                        l10n.pick(
+                          'Todavía no has guardado sesiones en Blackbox.\nPresiona "GUARDAR SESIÓN" arriba para registrar tus picos.',
+                          'No Blackbox sessions saved yet.\nTap "SAVE SESSION" above to store your peak stats.',
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -465,7 +493,10 @@ class BlackboxHubScreen extends ConsumerWidget {
                                       const SizedBox(width: 4),
                                       IconButton(
                                         visualDensity: VisualDensity.compact,
-                                        tooltip: 'Eliminar sesión',
+                                        tooltip: l10n.pick(
+                                          'Eliminar sesión',
+                                          'Delete session',
+                                        ),
                                         onPressed: () => notifier
                                             .deleteSession(rec.sessionId),
                                         icon: const Icon(
@@ -485,11 +516,12 @@ class BlackboxHubScreen extends ConsumerWidget {
                                         value: '${rec.peakRpm.round()}',
                                       ),
                                       _RecordStatColumn(
-                                        label: 'MAX VEL',
+                                        label: l10n.pick('MAX VEL', 'TOP SPD'),
                                         value: '${rec.maxSpeedKmh} km/h',
                                       ),
                                       _RecordStatColumn(
-                                        label: 'TEMP MÁX',
+                                        label:
+                                            l10n.pick('TEMP MÁX', 'MAX TEMP'),
                                         value:
                                             '${rec.maxCoolantTempC.toStringAsFixed(0)} °C',
                                       ),
@@ -500,7 +532,10 @@ class BlackboxHubScreen extends ConsumerWidget {
                                             : '--',
                                       ),
                                       _RecordStatColumn(
-                                        label: 'FALLAS DTC',
+                                        label: l10n.pick(
+                                          'FALLAS DTC',
+                                          'DTC FAULTS',
+                                        ),
                                         value: '${rec.dtcCount}',
                                       ),
                                     ],

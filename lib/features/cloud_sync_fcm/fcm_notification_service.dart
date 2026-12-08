@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/l10n/app_l10n.dart';
 
 /// Handler de Segundo Plano de Nivel Superior para FCM Background.
 @pragma('vm:entry-point')
@@ -149,9 +150,6 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
       if (state.maintenanceSubscribed) {
         await messaging.subscribeToTopic('clio_rs_maintenance');
       }
-      if (state.trackDaysSubscribed) {
-        await messaging.subscribeToTopic('track_day_events');
-      }
 
       final initialMessage = await messaging.getInitialMessage();
       if (initialMessage != null) {
@@ -169,7 +167,11 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
   void _handleIncomingRemoteMessage(RemoteMessage message) {
     final title = message.notification?.title ?? 'RS DIGITAL COCKPIT';
     final body = message.notification?.body ??
-        (message.data['body'] as String? ?? 'Nueva alerta recibida.');
+        (message.data['body'] as String? ??
+            AppL10n.pickSystem(
+              'Nueva alerta recibida.',
+              'New alert received.',
+            ));
     final topic = message.from ?? 'clio_rs_maintenance';
     triggerSystemNotification(title: title, body: body, topic: topic);
   }
@@ -247,17 +249,26 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
     final checks = <({String id, String name, double remaining})>[
       (
         id: 'oil',
-        name: 'Cambio de Aceite 5W40 Sintético',
+        name: AppL10n.pickSystem(
+          'Cambio de Aceite 5W40 Sintético',
+          '5W40 Synthetic Oil Change',
+        ),
         remaining: state.kmUntilOilService,
       ),
       (
         id: 'plugs',
-        name: 'Bujías NGK PFR6E-10 y Filtros',
+        name: AppL10n.pickSystem(
+          'Bujías NGK PFR6E-10 y Filtros',
+          'NGK PFR6E-10 Spark Plugs & Filters',
+        ),
         remaining: state.kmUntilSparkPlugs,
       ),
       (
         id: 'belt',
-        name: 'Kit de Distribución y Polea VVT F4R',
+        name: AppL10n.pickSystem(
+          'Kit de Distribución y Polea VVT F4R',
+          'Timing Belt Kit & VVT Pulley',
+        ),
         remaining: state.kmUntilTimingBelt,
       ),
     ];
@@ -284,13 +295,25 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
           );
 
           final body = check.remaining <= 0
-              ? 'Kilometraje actual: ${state.vehicleOdometerKm.round()} km. ${check.name} vencido por ${check.remaining.abs().round()} km.'
-              : 'Kilometraje actual: ${state.vehicleOdometerKm.round()} km. Faltan ${check.remaining.round()} km para ${check.name}.';
+              ? AppL10n.pickSystem(
+                  'Kilometraje actual: ${state.vehicleOdometerKm.round()} km. ${check.name} vencido por ${check.remaining.abs().round()} km.',
+                  'Current mileage: ${state.vehicleOdometerKm.round()} km. ${check.name} overdue by ${check.remaining.abs().round()} km.',
+                )
+              : AppL10n.pickSystem(
+                  'Kilometraje actual: ${state.vehicleOdometerKm.round()} km. Faltan ${check.remaining.round()} km para ${check.name}.',
+                  'Current mileage: ${state.vehicleOdometerKm.round()} km. ${check.remaining.round()} km left for ${check.name}.',
+                );
 
           await triggerSystemNotification(
             title: check.remaining <= 0
-                ? 'SERVICIO REQUERIDO (${state.vehicleOdometerKm.round()} KM)'
-                : 'PRÓXIMO MANTENIMIENTO F4R',
+                ? AppL10n.pickSystem(
+                    'SERVICIO REQUERIDO (${state.vehicleOdometerKm.round()} KM)',
+                    'SERVICE DUE (${state.vehicleOdometerKm.round()} KM)',
+                  )
+                : AppL10n.pickSystem(
+                    'PRÓXIMO MANTENIMIENTO',
+                    'UPCOMING MAINTENANCE',
+                  ),
             body: body,
             topic: 'clio_rs_maintenance',
           );

@@ -3,24 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Aplicación externa del Dock de Cabina en RS Digital Cockpit
-class CabinExternalApp {
-  final String name;
-  final String packageName;
-  final String fallbackWebUrl;
-  final IconData icon;
-  final Color brandColor;
-
-  const CabinExternalApp({
-    required this.name,
-    required this.packageName,
-    required this.fallbackWebUrl,
-    required this.icon,
-    required this.brandColor,
-  });
-}
-
-/// Aplicación instalada en Android (o acceso directo favorito) para el cajón del Car Launcher.
+/// Aplicación instalada en Android para el cajón del Car Launcher y accesos favoritos.
 class InstalledCabinApp {
   final String packageName;
   final String label;
@@ -42,48 +25,6 @@ class InstalledCabinApp {
 class CarLauncherService {
   static const MethodChannel _launcherChannel =
       MethodChannel('com.renaultsport.clio172/launcher');
-
-  static const List<CabinExternalApp> kQuickCabinApps = <CabinExternalApp>[
-    CabinExternalApp(
-      name: 'Spotify',
-      packageName: 'com.spotify.music',
-      fallbackWebUrl: 'https://open.spotify.com',
-      icon: Icons.music_note_rounded,
-      brandColor: Color(0xFF1DB954),
-    ),
-    CabinExternalApp(
-      name: 'Waze',
-      packageName: 'com.waze',
-      fallbackWebUrl: 'https://www.waze.com/live-map',
-      icon: Icons.navigation_rounded,
-      brandColor: Color(0xFF33CCFF),
-    ),
-    CabinExternalApp(
-      name: 'Google Maps',
-      packageName: 'com.google.android.apps.maps',
-      fallbackWebUrl: 'https://maps.google.com',
-      icon: Icons.location_on_rounded,
-      brandColor: Color(0xFF34A853),
-    ),
-    CabinExternalApp(
-      name: 'YouTube Music',
-      packageName: 'com.google.android.apps.youtube.music',
-      fallbackWebUrl: 'https://music.youtube.com',
-      icon: Icons.play_circle_fill_rounded,
-      brandColor: Color(0xFFFF0033),
-    ),
-  ];
-
-  Future<bool> launchCabinApp(
-    CabinExternalApp app, {
-    bool splitScreen = false,
-  }) {
-    return launchPackage(
-      app.packageName,
-      fallbackWebUrl: app.fallbackWebUrl,
-      splitScreen: splitScreen,
-    );
-  }
 
   Future<bool> launchPackage(
     String packageName, {
@@ -157,12 +98,7 @@ class CabinLauncherState {
   final bool isLoadingApps;
 
   const CabinLauncherState({
-    this.favoritePackages = const <String>[
-      'com.spotify.music',
-      'com.waze',
-      'com.google.android.apps.maps',
-      'com.google.android.apps.youtube.music',
-    ],
+    this.favoritePackages = const <String>[],
     this.installedApps = const <InstalledCabinApp>[],
     this.isLoadingApps = false,
   });
@@ -171,36 +107,12 @@ class CabinLauncherState {
     final installedByPkg = <String, InstalledCabinApp>{
       for (final app in installedApps) app.packageName: app,
     };
-    final quickByPkg = <String, CabinExternalApp>{
-      for (final app in CarLauncherService.kQuickCabinApps)
-        app.packageName: app,
-    };
 
     final result = <InstalledCabinApp>[];
     for (final pkg in favoritePackages) {
       final installed = installedByPkg[pkg];
-      final quick = quickByPkg[pkg];
       if (installed != null) {
-        result.add(
-          InstalledCabinApp(
-            packageName: installed.packageName,
-            label: installed.label,
-            iconBytes: installed.iconBytes,
-            fallbackWebUrl: quick?.fallbackWebUrl,
-            fallbackIcon: quick?.icon,
-            fallbackColor: quick?.brandColor,
-          ),
-        );
-      } else if (quick != null) {
-        result.add(
-          InstalledCabinApp(
-            packageName: quick.packageName,
-            label: quick.name,
-            fallbackWebUrl: quick.fallbackWebUrl,
-            fallbackIcon: quick.icon,
-            fallbackColor: quick.brandColor,
-          ),
-        );
+        result.add(installed);
       } else {
         result.add(
           InstalledCabinApp(
@@ -228,7 +140,7 @@ class CabinLauncherState {
 }
 
 class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
-  static const String _prefFavoritesKey = 'rs_cabin_favorite_apps_v1';
+  static const String _prefFavoritesKey = 'rs_cabin_favorite_apps_v2';
 
   @override
   CabinLauncherState build() {
@@ -240,8 +152,11 @@ class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_prefFavoritesKey);
-      if (saved != null && saved.isNotEmpty) {
+      if (saved != null) {
         state = state.copyWith(favoritePackages: saved);
+        if (saved.isNotEmpty) {
+          await loadInstalledApps();
+        }
       }
     } catch (_) {}
   }

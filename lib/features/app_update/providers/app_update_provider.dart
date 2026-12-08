@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../models/app_update_models.dart';
 import '../services/github_update_service.dart';
 
@@ -31,7 +32,7 @@ class AppUpdateState {
   final String? errorMessage;
 
   const AppUpdateState({
-    this.installedVersion = '2.3.0',
+    this.installedVersion = '2.5.0',
     this.status = AppUpdateStatus.idle,
     this.availableRelease,
     this.downloadedBytes = 0,
@@ -55,7 +56,7 @@ class AppUpdateState {
   String get installedDisplayTag {
     final parsed = AppVersion.tryParse(installedVersion);
     return parsed?.displayTag ??
-        (installedVersion.isEmpty ? 'v2.3.0' : 'v$installedVersion');
+        (installedVersion.isEmpty ? 'v2.5.0' : 'v$installedVersion');
   }
 
   AppUpdateState copyWith({
@@ -211,7 +212,10 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       state = state.copyWith(
         status: AppUpdateStatus.error,
         hasCheckedOnce: true,
-        errorMessage: 'No se pudo buscar actualizaciones: $e',
+        errorMessage: AppL10n.pickSystem(
+          'No se pudo buscar actualizaciones: $e',
+          'Could not check for updates: $e',
+        ),
       );
     }
   }
@@ -266,7 +270,10 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
     } catch (e) {
       state = state.copyWith(
         status: AppUpdateStatus.error,
-        errorMessage: 'Error al descargar el APK: $e',
+        errorMessage: AppL10n.pickSystem(
+          'Error al descargar el APK: $e',
+          'APK download failed: $e',
+        ),
       );
     }
   }
@@ -298,8 +305,11 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       case ApkInstallStatus.failed:
         state = state.copyWith(
           status: AppUpdateStatus.error,
-          errorMessage:
-              result.message ?? 'No se pudo iniciar la instalación del APK.',
+          errorMessage: result.message ??
+              AppL10n.pickSystem(
+                'No se pudo iniciar la instalación del APK.',
+                'Could not start APK installation.',
+              ),
         );
     }
   }

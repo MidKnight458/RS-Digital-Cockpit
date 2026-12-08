@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../models/app_settings_models.dart';
 
 /// Categorías del menú unificado **AJUSTES**.
@@ -17,7 +18,7 @@ enum SettingsCategory {
     'CARDS',
   ),
   vehicleEngine(
-    'Vehículo y Motor F4R',
+    'Vehículo y Motor',
     'Carátulas, umbrales térmicos/VVT/Shift-Light y alertas de cabina',
     'ENGINE',
   ),
@@ -42,6 +43,48 @@ enum SettingsCategory {
   final String shortTag;
 
   const SettingsCategory(this.title, this.subtitle, this.shortTag);
+
+  String localizedTitle(AppL10n l10n) => switch (this) {
+        SettingsCategory.displayPerformance =>
+          l10n.pick('Pantalla y Rendimiento', 'Display & Performance'),
+        SettingsCategory.cockpitCards =>
+          l10n.pick('Tarjetas del Cockpit', 'Cockpit Cards'),
+        SettingsCategory.vehicleEngine =>
+          l10n.pick('Vehículo y Motor', 'Vehicle & Engine'),
+        SettingsCategory.obdConnection =>
+          l10n.pick('OBD-II y Conexión', 'OBD-II & Connection'),
+        SettingsCategory.audioLauncher =>
+          l10n.pick('Audio y Car Launcher', 'Audio & Car Launcher'),
+        SettingsCategory.accountUpdates =>
+          l10n.pick('Cuenta, Nube y App', 'Account, Cloud & App'),
+      };
+
+  String localizedSubtitle(AppL10n l10n) => switch (this) {
+        SettingsCategory.displayPerformance => l10n.pick(
+            'Modo pantalla automotriz, FPS, mapa ligero, tema y reposo',
+            'Car display performance mode, FPS cap, lite map, theme & wake lock',
+          ),
+        SettingsCategory.cockpitCards => l10n.pick(
+            'Quitar, reemplazar o intercambiar paneles junto al tacómetro',
+            'Remove, replace or swap panels beside the main tachometer',
+          ),
+        SettingsCategory.vehicleEngine => l10n.pick(
+            'Carátulas, umbrales térmicos/VVT/Shift-Light y alertas de cabina',
+            'Dial skins, thermal/VVT/Shift-Light thresholds and cabin alerts',
+          ),
+        SettingsCategory.obdConnection => l10n.pick(
+            'Auto-conexión ELM327, Blackbox automática y simulador de pista',
+            'ELM327 auto-connect, auto Blackbox saving and track simulator',
+          ),
+        SettingsCategory.audioLauncher => l10n.pick(
+            'Volumen en pantallas automotrices, diagnóstico y launcher Android',
+            'Head-unit volume control, hardware diagnostics and Android launcher',
+          ),
+        SettingsCategory.accountUpdates => l10n.pick(
+            'Respaldo Firebase opcional, notificaciones y actualizaciones GitHub',
+            'Optional Firebase backup, mileage alerts and GitHub updates',
+          ),
+      };
 }
 
 class SelectedSettingsCategoryNotifier extends Notifier<SettingsCategory> {

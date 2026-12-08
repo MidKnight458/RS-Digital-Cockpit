@@ -1,3 +1,5 @@
+import '../../../core/l10n/app_l10n.dart';
+
 /// Proveedor de identidad con el que inició sesión el piloto en Firebase Auth
 enum AuthIdentityProvider {
   emailPassword('password', 'Correo y Contraseña (Firebase Email Auth)'),
@@ -48,13 +50,17 @@ class PilotProfile {
       providerIds.contains('password') && !emailVerified;
 
   String get providerBadgeLabel {
-    if (providerIds.contains('google.com')) {
-      return 'Avatar gestionado por Google';
+    if (providerIds.contains('google.com') ||
+        providerIds.contains('github.com')) {
+      return AppL10n.pickSystem(
+        'Foto vinculada a proveedor',
+        'Photo linked to provider',
+      );
     }
-    if (providerIds.contains('github.com')) {
-      return 'Avatar gestionado por GitHub';
-    }
-    return 'Cuenta Email Verificada (Edición de Avatar Habilitada)';
+    return AppL10n.pickSystem(
+      'Foto de perfil editable',
+      'Editable profile photo',
+    );
   }
 
   PilotProfile copyWith({

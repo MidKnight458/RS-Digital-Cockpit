@@ -94,6 +94,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var cabinTtsReady: Boolean = false
     @Volatile
     private var pendingTtsMessage: String? = null
+    @Volatile
+    private var pendingTtsLang: String = "es"
 
     // Caché inteligente de carátula: se invalida si cambia la canción O si el bitmap era null
     private var cachedArtworkKey: String = ""
@@ -306,8 +308,9 @@ class MainActivity : FlutterFragmentActivity() {
                     "speakCabinAlert" -> {
                         val message = call.argument<String>("message") ?: ""
                         val urgent = call.argument<Boolean>("urgent") ?: false
+                        val lang = call.argument<String>("lang") ?: "es"
                         if (message.isNotBlank()) {
-                            speakCabinMessage(message, urgent)
+                            speakCabinMessage(message, urgent, lang)
                         }
                         result.success(true)
                     }
@@ -1274,18 +1277,31 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun speakCabinMessage(message: String, urgent: Boolean) {
+    private fun applyTtsLocale(tts: TextToSpeech, lang: String) {
+        val targetLocale = if (lang.equals("en", ignoreCase = true)) {
+            Locale.US
+        } else {
+            Locale.Builder().setLanguage("es").setRegion("MX").build()
+        }
+        val res = tts.setLanguage(targetLocale)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.language = if (lang.equals("en", ignoreCase = true)) {
+                Locale.ENGLISH
+            } else {
+                Locale.getDefault()
+            }
+        }
+    }
+
+    private fun speakCabinMessage(message: String, urgent: Boolean, lang: String) {
         runOnUiThread {
             if (cabinTts == null) {
                 pendingTtsMessage = message
+                pendingTtsLang = lang
                 cabinTts = TextToSpeech(this) { status ->
                     if (status == TextToSpeech.SUCCESS) {
                         val tts = cabinTts ?: return@TextToSpeech
-                        val esMx = Locale.Builder().setLanguage("es").setRegion("MX").build()
-                        val res = tts.setLanguage(esMx)
-                        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            tts.language = Locale.getDefault()
-                        }
+                        applyTtsLocale(tts, pendingTtsLang)
                         tts.setAudioAttributes(
                             AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -1306,15 +1322,20 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
             } else if (cabinTtsReady) {
-                val queueMode = if (urgent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                cabinTts?.speak(
-                    message,
-                    queueMode,
-                    null,
-                    "rs_alert_${System.currentTimeMillis()}"
-                )
+                val tts = cabinTts
+                if (tts != null) {
+                    applyTtsLocale(tts, lang)
+                    val queueMode = if (urgent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                    tts.speak(
+                        message,
+                        queueMode,
+                        null,
+                        "rs_alert_${System.currentTimeMillis()}"
+                    )
+                }
             } else {
                 pendingTtsMessage = message
+                pendingTtsLang = lang
             }
         }
     }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/auth_profile_providers.dart';
 
@@ -9,6 +10,7 @@ class PasswordRecoveryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final formState = ref.watch(authUiFormProvider);
     final formNotifier = ref.read(authUiFormProvider.notifier);
     final authNotifier = ref.read(pilotAuthProvider.notifier);
@@ -16,7 +18,12 @@ class PasswordRecoveryScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('RECUPERACIÓN DE CREDENCIALES RS'),
+        title: Text(
+          l10n.pick(
+            'RECUPERACIÓN DE CREDENCIALES RS',
+            'RS CREDENTIAL RECOVERY',
+          ),
+        ),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -33,7 +40,7 @@ class PasswordRecoveryScreen extends ConsumerWidget {
                     Icon(Icons.lock_reset_rounded, size: 48, color: primary),
                     const SizedBox(height: 12),
                     Text(
-                      'RESTABLECER CONTRASEÑA FIREBASE',
+                      l10n.pick('RESTABLECER CONTRASEÑA', 'RESET PASSWORD'),
                       textAlign: TextAlign.center,
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 18,
@@ -41,8 +48,11 @@ class PasswordRecoveryScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text(
-                      'Ingresa tu correo registrado para disparar sendPasswordResetEmail() desde Firebase Auth.',
+                    Text(
+                      l10n.pick(
+                        'Ingresa tu correo registrado para recibir un enlace de restablecimiento.',
+                        'Enter your registered email to receive a password reset link.',
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 18),
@@ -50,9 +60,10 @@ class PasswordRecoveryScreen extends ConsumerWidget {
                       initialValue: formState.email,
                       onChanged: formNotifier.updateEmail,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Correo del Piloto',
-                        prefixIcon: Icon(Icons.email_outlined),
+                      decoration: InputDecoration(
+                        labelText:
+                            l10n.pick('Correo del Piloto', 'Driver Email'),
+                        prefixIcon: const Icon(Icons.email_outlined),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -72,7 +83,12 @@ class PasswordRecoveryScreen extends ConsumerWidget {
                       onPressed: () =>
                           authNotifier.sendPasswordReset(formState.email),
                       icon: const Icon(Icons.send_rounded),
-                      label: const Text('ENVIAR CORREO DE RECUPERACIÓN'),
+                      label: Text(
+                        l10n.pick(
+                          'ENVIAR CORREO DE RECUPERACIÓN',
+                          'SEND RECOVERY EMAIL',
+                        ),
+                      ),
                     ),
                   ],
                 ),

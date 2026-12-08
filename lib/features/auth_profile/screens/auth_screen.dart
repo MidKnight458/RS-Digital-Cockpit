@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../models/pilot_profile.dart';
 import '../providers/auth_profile_providers.dart';
@@ -16,6 +17,7 @@ class AuthScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     if (launchedFromAccount) {
       ref.listen<PilotProfile?>(pilotAuthProvider, (previous, next) {
         if (next != null && context.mounted) {
@@ -32,7 +34,9 @@ class AuthScreen extends ConsumerWidget {
     return Scaffold(
       appBar: launchedFromAccount
           ? AppBar(
-              title: const Text('CUENTA Y NUBE FIREBASE'),
+              title: Text(
+                l10n.pick('CUENTA Y NUBE FIREBASE', 'ACCOUNT & FIREBASE CLOUD'),
+              ),
             )
           : null,
       body: SafeArea(
@@ -66,9 +70,12 @@ class AuthScreen extends ConsumerWidget {
                                     color: primary,
                                   ),
                                 ),
-                                const Text(
-                                  'Inicia sesión con tu cuenta de piloto',
-                                  style: TextStyle(fontSize: 12.5),
+                                Text(
+                                  l10n.pick(
+                                    'Inicia sesión con tu cuenta de piloto',
+                                    'Sign in with your driver account',
+                                  ),
+                                  style: const TextStyle(fontSize: 12.5),
                                 ),
                               ],
                             ),
@@ -80,9 +87,13 @@ class AuthScreen extends ConsumerWidget {
                         TextFormField(
                           initialValue: formState.pilotName,
                           onChanged: formNotifier.updatePilotName,
-                          decoration: const InputDecoration(
-                            labelText: 'Nombre o Apodo',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          decoration: InputDecoration(
+                            labelText: l10n.pick(
+                              'Nombre o Apodo',
+                              'Name or Nickname',
+                            ),
+                            prefixIcon:
+                                const Icon(Icons.person_outline_rounded),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -91,9 +102,12 @@ class AuthScreen extends ConsumerWidget {
                         initialValue: formState.email,
                         onChanged: formNotifier.updateEmail,
                         keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'Correo electrónico',
-                          prefixIcon: Icon(Icons.alternate_email_rounded),
+                        decoration: InputDecoration(
+                          labelText: l10n.pick(
+                            'Correo electrónico',
+                            'Email address',
+                          ),
+                          prefixIcon: const Icon(Icons.alternate_email_rounded),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -102,7 +116,7 @@ class AuthScreen extends ConsumerWidget {
                         onChanged: formNotifier.updatePassword,
                         obscureText: formState.obscurePassword,
                         decoration: InputDecoration(
-                          labelText: 'Contraseña',
+                          labelText: l10n.pick('Contraseña', 'Password'),
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
                           suffixIcon: IconButton(
                             onPressed: formNotifier.togglePasswordVisibility,
@@ -124,7 +138,12 @@ class AuthScreen extends ConsumerWidget {
                               ),
                             );
                           },
-                          child: const Text('¿Olvidaste tu contraseña?'),
+                          child: Text(
+                            l10n.pick(
+                              '¿Olvidaste tu contraseña?',
+                              'Forgot your password?',
+                            ),
+                          ),
                         ),
                       ),
                       if (formState.feedbackMessage != null) ...[
@@ -160,8 +179,8 @@ class AuthScreen extends ConsumerWidget {
                                 ),
                         child: Text(
                           formState.isRegisterMode
-                              ? 'CREAR CUENTA'
-                              : 'INICIAR SESIÓN',
+                              ? l10n.pick('CREAR CUENTA', 'CREATE ACCOUNT')
+                              : l10n.pick('INICIAR SESIÓN', 'SIGN IN'),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -169,14 +188,20 @@ class AuthScreen extends ConsumerWidget {
                         onPressed: formNotifier.toggleRegisterMode,
                         child: Text(
                           formState.isRegisterMode
-                              ? '¿Ya tienes cuenta? Inicia sesión'
-                              : '¿No tienes cuenta? Regístrate con correo',
+                              ? l10n.pick(
+                                  '¿Ya tienes cuenta? Inicia sesión',
+                                  'Already have an account? Sign in',
+                                )
+                              : l10n.pick(
+                                  '¿No tienes cuenta? Regístrate con correo',
+                                  "Don't have an account? Sign up with email",
+                                ),
                         ),
                       ),
                       const Divider(height: 24),
-                      const Text(
-                        'O CONTINÚA CON',
-                        style: TextStyle(
+                      Text(
+                        l10n.pick('O CONTINÚA CON', 'OR CONTINUE WITH'),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -211,7 +236,12 @@ class AuthScreen extends ConsumerWidget {
                         const SizedBox(height: 12),
                         TextButton(
                           onPressed: () => Navigator.of(context).maybePop(),
-                          child: const Text('Seguir en modo local sin cuenta'),
+                          child: Text(
+                            l10n.pick(
+                              'Seguir en modo local sin cuenta',
+                              'Continue in local mode without account',
+                            ),
+                          ),
                         ),
                       ],
                     ],

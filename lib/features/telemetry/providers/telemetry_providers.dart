@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../models/obd_telemetry_frame.dart';
@@ -170,7 +171,12 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     });
 
     _loadSavedAdapterAndScan();
-    return const ObdAdapterState();
+    return ObdAdapterState(
+      statusText: AppL10n.pickSystem(
+        'Selecciona tu adaptador OBD2 en ECU',
+        'Select your OBD2 adapter in ECU',
+      ),
+    );
   }
 
   ObdDataSource get activeDataSource =>
@@ -214,7 +220,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: true,
           reconnectAttempt: 0,
-          statusText: 'Conectado a $devName (KWP2000 10.4 kbps)',
+          statusText: AppL10n.pickSystem(
+            'Conectado a $devName (KWP2000 10.4 kbps)',
+            'Connected to $devName (KWP2000 10.4 kbps)',
+          ),
         );
       case ObdLinkStatus.adapterConnectedEcuWaiting:
         _cancelAutoReconnect();
@@ -223,8 +232,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: false,
           reconnectAttempt: 0,
-          statusText:
-              '$devName enlazado • Esperando contacto del vehículo (ECU)...',
+          statusText: AppL10n.pickSystem(
+            '$devName enlazado • Esperando contacto del vehículo (ECU)...',
+            '$devName paired • Waiting for vehicle ignition (ECU)...',
+          ),
         );
         if (previousStatus == ObdLinkStatus.connectedEcuReady &&
             state.autoSaveOnEngineOff &&
@@ -236,8 +247,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           linkStatus: ObdLinkStatus.reconnecting,
           isConnecting: false,
           isConnected: false,
-          statusText:
-              'OBD2 desconectado o sin respuesta. Reintentando conexión automática...',
+          statusText: AppL10n.pickSystem(
+            'OBD2 desconectado o sin respuesta. Reintentando conexión automática...',
+            'OBD2 disconnected or unresponsive. Retrying connection automatically...',
+          ),
         );
         if (previousStatus == ObdLinkStatus.connectedEcuReady &&
             state.autoSaveOnEngineOff &&
@@ -259,11 +272,13 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       await ref
           .read(blackboxRealtimeProvider.notifier)
           .syncCurrentSessionToCloud();
-      final summary =
-          'Sesión guardada automáticamente (${stats.peakRpm.round()} RPM máx, ${stats.maxSpeedKmh} km/h)';
+      final summary = AppL10n.pickSystem(
+        'Sesión guardada automáticamente (${stats.peakRpm.round()} RPM máx, ${stats.maxSpeedKmh} km/h)',
+        'Session auto-saved (${stats.peakRpm.round()} peak RPM, ${stats.maxSpeedKmh} km/h)',
+      );
       state = state.copyWith(lastAutoSaveSummary: summary);
       await ref.read(fcmTopicsProvider.notifier).triggerSystemNotification(
-            title: 'BLACKBOX GUARDADO',
+            title: AppL10n.pickSystem('BLACKBOX GUARDADO', 'BLACKBOX SAVED'),
             body: summary,
             topic: 'clio_rs_maintenance',
           );
@@ -297,8 +312,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       isConnecting: false,
       isConnected: false,
       reconnectAttempt: nextAttempt,
-      statusText:
-          '$devName desconectado • Reintentando en ${delaySec}s (intento #$nextAttempt)...',
+      statusText: AppL10n.pickSystem(
+        '$devName desconectado • Reintentando en ${delaySec}s (intento #$nextAttempt)...',
+        '$devName disconnected • Retrying in ${delaySec}s (attempt #$nextAttempt)...',
+      ),
     );
 
     _autoReconnectTimer = Timer(Duration(seconds: delaySec), () {
@@ -335,7 +352,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
             savedName ?? (savedMac != null ? 'ELM327 OBD-II' : null),
         statusText: ecuEnabled
             ? state.statusText
-            : 'ECU Bluetooth apagado (sin interferencia con audio)',
+            : AppL10n.pickSystem(
+                'ECU Bluetooth apagado (sin interferencia con audio)',
+                'Bluetooth ECU off (no audio interference)',
+              ),
       );
 
       if (!ecuEnabled) return;
@@ -408,7 +428,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnecting: false,
         isConnected: false,
         reconnectAttempt: 0,
-        statusText: 'ECU Bluetooth apagado (sin interferencia con audio)',
+        statusText: AppL10n.pickSystem(
+          'ECU Bluetooth apagado (sin interferencia con audio)',
+          'Bluetooth ECU off (no audio interference)',
+        ),
       );
       await _realDataSource.disconnect();
       await _simulatorDataSource.disconnect();
@@ -420,7 +443,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       linkStatus: ObdLinkStatus.disconnected,
       isConnecting: false,
       reconnectAttempt: 0,
-      statusText: 'ECU activada. Buscando adaptador OBD2...',
+      statusText: AppL10n.pickSystem(
+        'ECU activada. Buscando adaptador OBD2...',
+        'ECU enabled. Scanning for OBD2 adapter...',
+      ),
     );
     await scanPairedBluetoothDevices();
     if (state.ecuEnabled && state.selectedMacAddress != null) {
@@ -443,7 +469,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
             final map =
                 Map<String, dynamic>.from(item as Map<dynamic, dynamic>);
             return PairedBluetoothObdDevice(
-              name: (map['name'] as String?) ?? 'Dispositivo Bluetooth',
+              name: (map['name'] as String?) ??
+                  AppL10n.pickSystem(
+                    'Dispositivo Bluetooth',
+                    'Bluetooth Device',
+                  ),
               macAddress: (map['address'] as String?) ?? '',
             );
           })
@@ -461,12 +491,21 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         statusText: state.isConnected || state.isConnecting
             ? state.statusText
             : (devices.isEmpty
-                ? 'Vincula tu ELM327 en Ajustes Bluetooth'
-                : '${devices.length} dispositivos Bluetooth detectados'),
+                ? AppL10n.pickSystem(
+                    'Vincula tu ELM327 en Ajustes Bluetooth',
+                    'Pair your ELM327 in Bluetooth Settings',
+                  )
+                : AppL10n.pickSystem(
+                    '${devices.length} dispositivos Bluetooth detectados',
+                    '${devices.length} Bluetooth devices detected',
+                  )),
       );
     } catch (_) {
       state = state.copyWith(
-        statusText: 'Activa el permiso de Bluetooth para buscar adaptadores',
+        statusText: AppL10n.pickSystem(
+          'Activa el permiso de Bluetooth para buscar adaptadores',
+          'Enable Bluetooth permission to scan for adapters',
+        ),
       );
     }
   }
@@ -485,7 +524,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       isConnecting: false,
       isConnected: false,
       reconnectAttempt: 0,
-      statusText: 'Conexión cancelada. Elige un adaptador o toca Reconectar.',
+      statusText: AppL10n.pickSystem(
+        'Conexión cancelada. Elige un adaptador o toca Reconectar.',
+        'Connection canceled. Select an adapter or tap Reconnect.',
+      ),
     );
     await _realDataSource.disconnect();
   }
@@ -521,8 +563,14 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       isConnected: false,
       reconnectAttempt: isAutoRetry ? state.reconnectAttempt : 0,
       statusText: isAutoRetry
-          ? 'Reconectando a $deviceName...'
-          : 'Conectando a $deviceName ($macAddress)...',
+          ? AppL10n.pickSystem(
+              'Reconectando a $deviceName...',
+              'Reconnecting to $deviceName...',
+            )
+          : AppL10n.pickSystem(
+              'Conectando a $deviceName ($macAddress)...',
+              'Connecting to $deviceName ($macAddress)...',
+            ),
     );
 
     try {
@@ -555,7 +603,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: true,
           reconnectAttempt: 0,
-          statusText: 'Conectado a $deviceName (KWP2000 10.4 kbps)',
+          statusText: AppL10n.pickSystem(
+            'Conectado a $deviceName (KWP2000 10.4 kbps)',
+            'Connected to $deviceName (KWP2000 10.4 kbps)',
+          ),
         );
       } else if (liveStatus == ObdLinkStatus.adapterConnectedEcuWaiting) {
         state = state.copyWith(
@@ -563,8 +614,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: false,
           reconnectAttempt: 0,
-          statusText:
-              '$deviceName enlazado • Esperando contacto del vehículo (ECU)...',
+          statusText: AppL10n.pickSystem(
+            '$deviceName enlazado • Esperando contacto del vehículo (ECU)...',
+            '$deviceName paired • Waiting for vehicle ignition (ECU)...',
+          ),
         );
       }
     } catch (_) {
@@ -591,7 +644,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnecting: false,
         isConnected: true,
         reconnectAttempt: 0,
-        statusText: 'Simulador F4R Activo',
+        statusText: AppL10n.pickSystem(
+          'Simulador F4R Activo',
+          'F4R Simulator Active',
+        ),
       );
     } else {
       await _simulatorDataSource.disconnect();
@@ -602,8 +658,14 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnected: _realDataSource.isConnected,
         reconnectAttempt: 0,
         statusText: state.selectedDeviceName != null
-            ? 'Listo para conectar a ${state.selectedDeviceName}'
-            : 'Selecciona tu adaptador OBD2 en la pestaña ECU',
+            ? AppL10n.pickSystem(
+                'Listo para conectar a ${state.selectedDeviceName}',
+                'Ready to connect to ${state.selectedDeviceName}',
+              )
+            : AppL10n.pickSystem(
+                'Selecciona tu adaptador OBD2 en la pestaña ECU',
+                'Select your OBD2 adapter in the ECU tab',
+              ),
       );
       if (state.ecuEnabled && state.selectedMacAddress != null) {
         await connectToBluetoothAdapter(

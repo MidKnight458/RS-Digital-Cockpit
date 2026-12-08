@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
@@ -87,6 +88,7 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
     final layout = settings.cockpitLayout;
@@ -120,22 +122,25 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'TARJETAS DEL COCKPIT',
+                  l10n.pick('TARJETAS DEL COCKPIT', 'COCKPIT CARDS'),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 16,
                     color: primary,
                   ),
                 ),
-                const Text(
-                  'Quita, reemplaza o intercambia los paneles que acompañan al tacómetro.',
-                  style: TextStyle(fontSize: 12),
+                Text(
+                  l10n.pick(
+                    'Quita, reemplaza o intercambia los paneles que acompañan al tacómetro.',
+                    'Remove, replace or swap the panels displayed beside the tachometer.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
                 ),
               ],
             ),
             OutlinedButton.icon(
               onPressed: notifier.swapSideCards,
               icon: const Icon(Icons.swap_vert_rounded, size: 18),
-              label: const Text('INTERCAMBIAR'),
+              label: Text(l10n.pick('INTERCAMBIAR', 'SWAP')),
             ),
           ],
         ),
@@ -170,8 +175,8 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Acelerómetro: ${hw.hasAccelerometer ? 'Detectado' : 'No disponible'} • '
-                    'Giroscopio: ${hw.hasGyroscope ? 'Detectado' : 'No disponible'}',
+                    '${l10n.pick('Acelerómetro', 'Accelerometer')}: ${hw.hasAccelerometer ? l10n.pick('Detectado', 'Detected') : l10n.pick('No disponible', 'Unavailable')} • '
+                    '${l10n.pick('Giroscopio', 'Gyroscope')}: ${hw.hasGyroscope ? l10n.pick('Detectado', 'Detected') : l10n.pick('No disponible', 'Unavailable')}',
                     style: const TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -183,7 +188,7 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
           ),
         const SizedBox(height: 12),
         Text(
-          'CONFIGURACIONES RÁPIDAS',
+          l10n.pick('CONFIGURACIONES RÁPIDAS', 'QUICK PRESETS'),
           style: AppTheme.renaultSportHeaderStyle(
             fontSize: 12.5,
             color: primary,
@@ -195,7 +200,10 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
           runSpacing: 8,
           children: [
             _PresetActionChip(
-              label: 'Pantalla Sin IMU (Música + Viaje)',
+              label: l10n.pick(
+                'Pantalla Sin IMU (Música + Viaje)',
+                'No-IMU Head Unit (Media + Trip)',
+              ),
               selected: layout == CockpitLayoutConfig.headUnitNoImu,
               primary: primary,
               isDark: isDark,
@@ -203,7 +211,10 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
                   .applyCockpitPreset(CockpitLayoutConfig.headUnitNoImu),
             ),
             _PresetActionChip(
-              label: 'Solo Tacómetro (Máximo FPS)',
+              label: l10n.pick(
+                'Solo Tacómetro (Máximo FPS)',
+                'Tachometer Only (Max FPS)',
+              ),
               selected: layout == CockpitLayoutConfig.maxPerformanceFullCluster,
               primary: primary,
               isDark: isDark,
@@ -212,7 +223,7 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
               ),
             ),
             _PresetActionChip(
-              label: 'Navegación + Música',
+              label: l10n.pick('Navegación + Música', 'Navigation + Media'),
               selected: layout == CockpitLayoutConfig.navigationMedia,
               primary: primary,
               isDark: isDark,
@@ -221,7 +232,10 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
               ),
             ),
             _PresetActionChip(
-              label: 'Telemetría F4R + Viaje',
+              label: l10n.pick(
+                'Telemetría Motor + Viaje',
+                'Engine Telemetry + Trip',
+              ),
               selected: layout == CockpitLayoutConfig.telemetryFocus,
               primary: primary,
               isDark: isDark,
@@ -229,7 +243,10 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
                   .applyCockpitPreset(CockpitLayoutConfig.telemetryFocus),
             ),
             _PresetActionChip(
-              label: 'RS Clásico (G-Force + Mapa)',
+              label: l10n.pick(
+                'RS Clásico (G-Force + Mapa)',
+                'Classic RS (G-Force + Map)',
+              ),
               selected: layout == CockpitLayoutConfig.classicRs,
               primary: primary,
               isDark: isDark,
@@ -240,14 +257,14 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
         ),
         const SizedBox(height: 14),
         _SlotSelectorCard(
-          slotLabel: 'PANEL 1 (SUPERIOR)',
+          slotLabel: l10n.pick('PANEL 1 (SUPERIOR)', 'SLOT 1 (TOP)'),
           selectedType: layout.topSideCard,
           hasImuSensors: hw.hasAccelerometer,
           onSelect: notifier.setTopSideCard,
         ),
         const SizedBox(height: 10),
         _SlotSelectorCard(
-          slotLabel: 'PANEL 2 (INFERIOR)',
+          slotLabel: l10n.pick('PANEL 2 (INFERIOR)', 'SLOT 2 (BOTTOM)'),
           selectedType: layout.bottomSideCard,
           hasImuSensors: hw.hasAccelerometer,
           onSelect: notifier.setBottomSideCard,
@@ -307,6 +324,7 @@ class _SlotSelectorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -329,7 +347,7 @@ class _SlotSelectorCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  selectedType.label,
+                  selectedType.localizedLabel(l10n),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -345,6 +363,7 @@ class _SlotSelectorCard extends StatelessWidget {
               children: CockpitCardType.values.map((card) {
                 final selected = card == selectedType;
                 final warnNoImu = card.requiresImu && !hasImuSensors;
+                final labelText = card.localizedLabel(l10n);
                 return ChoiceChip(
                   selected: selected,
                   avatar: Icon(
@@ -355,7 +374,9 @@ class _SlotSelectorCard extends StatelessWidget {
                         : (selected ? primary : null),
                   ),
                   label: Text(
-                    warnNoImu ? '${card.label} (Sin IMU)' : card.label,
+                    warnNoImu
+                        ? '$labelText (${l10n.pick('Sin IMU', 'No IMU')})'
+                        : labelText,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -376,7 +397,7 @@ class _SlotSelectorCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              selectedType.shortDescription,
+              selectedType.localizedDescription(l10n),
               style: TextStyle(
                 fontSize: 11.5,
                 color: isDark ? Colors.white60 : Colors.black54,
@@ -395,6 +416,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final media = ref.watch(multimediaHubProvider);
     final notifier = ref.read(multimediaHubProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -498,7 +520,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 IconButton(
-                  tooltip: 'Anterior',
+                  tooltip: l10n.pick('Anterior', 'Previous'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () =>
                       notifier.sendMediaTransportCommand('previous'),
@@ -520,7 +542,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Siguiente',
+                  tooltip: l10n.pick('Siguiente', 'Next'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => notifier.sendMediaTransportCommand('next'),
                   icon: const Icon(Icons.skip_next_rounded, size: 24),
@@ -561,7 +583,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: 'Bajar volumen',
+                  tooltip: l10n.pick('Bajar volumen', 'Volume down'),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
@@ -585,7 +607,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Subir volumen',
+                  tooltip: l10n.pick('Subir volumen', 'Volume up'),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
@@ -597,7 +619,10 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                 ),
                 if (media.isHeadUnitVolume || media.isVolumeFixed)
                   IconButton(
-                    tooltip: 'Panel de volumen del sistema',
+                    tooltip: l10n.pick(
+                      'Panel de volumen del sistema',
+                      'System volume panel',
+                    ),
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -616,7 +641,7 @@ class CockpitMediaMiniCard extends ConsumerWidget {
   }
 }
 
-/// Tarjeta compacta de Telemetría F4R en vivo (no requiere sensores IMU).
+/// Tarjeta compacta de Telemetría de Motor en vivo (sin indicador Hz ni requerir IMU).
 class CockpitObdMetricsCard extends ConsumerWidget {
   final VoidCallback? onOpenEngineGauges;
 
@@ -627,6 +652,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final telemetry = ref.watch(obdTelemetryStreamProvider).valueOrNull ??
         ObdTelemetryFrame.initial(isSimulator: false);
     final coldThreshold = ref.watch(
@@ -657,22 +683,13 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'TELEMETRÍA F4R',
+                      l10n.pick('TELEMETRÍA MOTOR', 'ENGINE TELEMETRY'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 12,
                         color: primary,
                       ),
-                    ),
-                  ),
-                  Text(
-                    '${telemetry.kLineHz} Hz',
-                    style: AppTheme.telemetryNumericStyle(
-                      fontSize: 10.5,
-                      color: telemetry.kLineHz > 0
-                          ? RenaultSportPalette.oemShiftGreen
-                          : Colors.grey,
                     ),
                   ),
                 ],
@@ -686,7 +703,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                         children: [
                           Expanded(
                             child: _MiniMetricTile(
-                              label: 'AGUA',
+                              label: l10n.pick('AGUA', 'COOLANT'),
                               value:
                                   '${telemetry.coolantTempC.toStringAsFixed(0)}°C',
                               color: coolantColor,
@@ -696,7 +713,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: _MiniMetricTile(
-                              label: 'BATERÍA',
+                              label: l10n.pick('BATERÍA', 'BATTERY'),
                               value:
                                   '${telemetry.batteryVolts.toStringAsFixed(1)}V',
                               color: telemetry.batteryVolts > 0 &&
@@ -740,7 +757,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                         children: [
                           Expanded(
                             child: _MiniMetricTile(
-                              label: 'AVANCE',
+                              label: l10n.pick('AVANCE', 'TIMING'),
                               value:
                                   '${telemetry.timingAdvance.toStringAsFixed(1)}°',
                               color: RenaultSportPalette.oemShiftGreen,
@@ -750,7 +767,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: _MiniMetricTile(
-                              label: 'VELOCIDAD',
+                              label: l10n.pick('VELOCIDAD', 'SPEED'),
                               value: '${telemetry.speedKmh} km/h',
                               color: isDark
                                   ? Colors.white
@@ -858,6 +875,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final stats = ref.watch(telemetrySessionStatsProvider);
     final sessionKm = ref.watch(
       fcmTopicsProvider.select((s) => s.sessionDistanceKm),
@@ -886,7 +904,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'VIAJE Y PICOS',
+                    l10n.pick('VIAJE Y PICOS', 'TRIP & PEAKS'),
                     style: AppTheme.renaultSportHeaderStyle(
                       fontSize: 12,
                       color: primary,
@@ -939,7 +957,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: _MiniMetricTile(
-                      label: 'VEL MÁX',
+                      label: l10n.pick('VEL MÁX', 'TOP SPD'),
                       value: '${stats.maxSpeedKmh} km/h',
                       color: primary,
                       isDark: isDark,
@@ -951,7 +969,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
                 children: [
                   Expanded(
                     child: _MiniMetricTile(
-                      label: 'TEMP MÁX',
+                      label: l10n.pick('TEMP MÁX', 'MAX TEMP'),
                       value: stats.maxCoolantTempC > 0
                           ? '${stats.maxCoolantTempC.toStringAsFixed(0)}°C'
                           : '--',
@@ -982,7 +1000,7 @@ class _CockpitTripClockCardState extends ConsumerState<CockpitTripClockCard> {
   }
 }
 
-/// Tarjeta de accesos rápidos directos a tus apps favoritas del coche.
+/// Tarjeta de accesos rápidos directos a las apps favoritas elegidas por el usuario.
 class CockpitQuickAppsCard extends ConsumerWidget {
   final VoidCallback? onOpenAllApps;
 
@@ -993,6 +1011,7 @@ class CockpitQuickAppsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final launcherState = ref.watch(cabinLauncherProvider);
     final launcherService = ref.read(carLauncherServiceProvider);
     final primary = Theme.of(context).colorScheme.primary;
@@ -1011,7 +1030,7 @@ class CockpitQuickAppsCard extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'APPS DE CABINA',
+                    l10n.pick('APPS DE CABINA', 'CABIN APPS'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTheme.renaultSportHeaderStyle(
@@ -1028,79 +1047,114 @@ class CockpitQuickAppsCard extends ConsumerWidget {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     onPressed: onOpenAllApps,
-                    child: const Text('TODAS', style: TextStyle(fontSize: 11)),
+                    child: Text(
+                      l10n.pick('TODAS', 'ALL'),
+                      style: const TextStyle(fontSize: 11),
+                    ),
                   ),
               ],
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: GridView.builder(
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 1.55,
-                ),
-                itemCount: apps.length,
-                itemBuilder: (context, index) {
-                  final app = apps[index];
-                  final tint = app.fallbackColor ?? primary;
-                  return InkWell(
-                    onTap: () => launcherService.launchPackage(
-                      app.packageName,
-                      fallbackWebUrl: app.fallbackWebUrl,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF101319)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: tint.withValues(alpha: 0.45)),
-                      ),
-                      child: Row(
+              child: apps.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (app.iconBytes != null &&
-                              app.iconBytes!.isNotEmpty)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: Image.memory(
-                                app.iconBytes!,
-                                width: 24,
-                                height: 24,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          else
-                            Icon(
-                              app.fallbackIcon ?? Icons.apps_rounded,
-                              size: 20,
-                              color: tint,
+                          Text(
+                            l10n.pick(
+                              'Sin apps favoritas configuradas',
+                              'No favorite apps configured',
                             ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              app.label,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.white60 : Colors.black54,
                             ),
                           ),
+                          if (onOpenAllApps != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: onOpenAllApps,
+                              icon: const Icon(Icons.star_rounded, size: 16),
+                              label: Text(
+                                l10n.pick('ELEGIR APPS', 'CHOOSE APPS'),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
+                    )
+                  : GridView.builder(
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 1.55,
+                      ),
+                      itemCount: apps.length,
+                      itemBuilder: (context, index) {
+                        final app = apps[index];
+                        final tint = app.fallbackColor ?? primary;
+                        return InkWell(
+                          onTap: () => launcherService.launchPackage(
+                            app.packageName,
+                            fallbackWebUrl: app.fallbackWebUrl,
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF101319)
+                                  : const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: tint.withValues(alpha: 0.45)),
+                            ),
+                            child: Row(
+                              children: [
+                                if (app.iconBytes != null &&
+                                    app.iconBytes!.isNotEmpty)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Image.memory(
+                                      app.iconBytes!,
+                                      width: 24,
+                                      height: 24,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  )
+                                else
+                                  Icon(
+                                    app.fallbackIcon ?? Icons.apps_rounded,
+                                    size: 20,
+                                    color: tint,
+                                  ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    app.label,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
@@ -15,7 +16,7 @@ import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/app_settings_models.dart';
 import '../providers/app_settings_provider.dart';
 
-/// Menú unificado **AJUSTES** con submenús agrupados para evitar saturación visual:
+/// Menú unificado **AJUSTES** con submenús agrupados:
 /// - Pantalla ancha: navegación lateral maestro-detalle en 2 columnas.
 /// - Pantalla compacta: lista limpia de categorías con navegación a submenú.
 class SettingsHubScreen extends ConsumerWidget {
@@ -32,6 +33,7 @@ class SettingsHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final selectedCategory = ref.watch(selectedSettingsCategoryProvider);
     final categoryNotifier =
         ref.read(selectedSettingsCategoryProvider.notifier);
@@ -71,7 +73,7 @@ class SettingsHubScreen extends ConsumerWidget {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                'AJUSTES',
+                                l10n.pick('AJUSTES', 'SETTINGS'),
                                 style: AppTheme.renaultSportHeaderStyle(
                                   fontSize: 16,
                                   color: primary,
@@ -128,7 +130,7 @@ class SettingsHubScreen extends ConsumerWidget {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              cat.title,
+                                              cat.localizedTitle(l10n),
                                               style: TextStyle(
                                                 fontWeight: selected
                                                     ? FontWeight.w800
@@ -139,7 +141,7 @@ class SettingsHubScreen extends ConsumerWidget {
                                               ),
                                             ),
                                             Text(
-                                              cat.subtitle,
+                                              cat.localizedSubtitle(l10n),
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -189,7 +191,10 @@ class SettingsHubScreen extends ConsumerWidget {
                   child: Row(
                     children: [
                       IconButton(
-                        tooltip: 'Volver a categorías',
+                        tooltip: l10n.pick(
+                          'Volver a Ajustes',
+                          'Back to Settings',
+                        ),
                         onPressed: () => mobileDetailNotifier.setOpen(false),
                         icon: Icon(Icons.arrow_back_rounded, color: primary),
                       ),
@@ -201,7 +206,7 @@ class SettingsHubScreen extends ConsumerWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          selectedCategory.title.toUpperCase(),
+                          selectedCategory.localizedTitle(l10n).toUpperCase(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTheme.renaultSportHeaderStyle(
@@ -233,7 +238,7 @@ class SettingsHubScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 4, 6, 10),
                 child: Text(
-                  'AJUSTES DE CABINA',
+                  l10n.pick('AJUSTES', 'SETTINGS'),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 17,
                     color: primary,
@@ -250,14 +255,14 @@ class SettingsHubScreen extends ConsumerWidget {
                         child: Icon(_categoryIcon(cat), color: primary),
                       ),
                       title: Text(
-                        cat.title,
+                        cat.localizedTitle(l10n),
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
                         ),
                       ),
                       subtitle: Text(
-                        cat.subtitle,
+                        cat.localizedSubtitle(l10n),
                         style: const TextStyle(fontSize: 11.5),
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -315,6 +320,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
     final themeMode = ref.watch(themeModeProvider);
@@ -337,7 +343,10 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'RENDIMIENTO EN PANTALLA AUTOMOTRIZ',
+                        l10n.pick(
+                          'RENDIMIENTO EN PANTALLA AUTOMOTRIZ',
+                          'CAR HEAD UNIT PERFORMANCE',
+                        ),
                         style: AppTheme.renaultSportHeaderStyle(
                           fontSize: 15,
                           color: primary,
@@ -347,18 +356,32 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Optimizado para pantallas Android 8/128 con GPUs básicas: elimina desenfoques pesados, limita sombras en tiempo real y reduce la carga gráfica.',
-                  style: TextStyle(fontSize: 12),
+                Text(
+                  l10n.pick(
+                    'Optimizado para pantallas Android con GPUs básicas: elimina desenfoques pesados, limita sombras en tiempo real y reduce la carga gráfica.',
+                    'Optimized for low-power automotive GPUs: disables heavy blurs, simplifies shadows and reduces frame overhead.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Modo Pantalla Automotriz / Rendimiento'),
+                  title: Text(
+                    l10n.pick(
+                      'Modo Pantalla Automotriz / Rendimiento',
+                      'Car Display / Performance Mode',
+                    ),
+                  ),
                   subtitle: Text(
                     settings.hardwareProfile.isHeadUnit
-                        ? 'Recomendado automáticamente para ${settings.hardwareProfile.platformDisplayName}.'
-                        : 'Desactiva blurs GPU, suaviza animaciones y prioriza fluidez constante.',
+                        ? l10n.pick(
+                            'Recomendado automáticamente para ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
+                            'Automatically recommended for ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
+                          )
+                        : l10n.pick(
+                            'Desactiva blurs GPU, suaviza animaciones y prioriza fluidez constante.',
+                            'Disables GPU blurs, simplifies animations and prioritizes smooth framerates.',
+                          ),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: settings.performanceMode,
@@ -366,11 +389,22 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Limitar tacómetro a 30 FPS estables'),
+                  title: Text(
+                    l10n.pick(
+                      'Limitar tacómetro a 30 FPS estables',
+                      'Cap tachometer to steady 30 FPS',
+                    ),
+                  ),
                   subtitle: Text(
                     settings.performanceMode
-                        ? 'Activo automáticamente por el Modo Rendimiento.'
-                        : 'Reduce el consumo de GPU/CPU durante conducción continua.',
+                        ? l10n.pick(
+                            'Activo automáticamente por el Modo Rendimiento.',
+                            'Enabled automatically by Performance Mode.',
+                          )
+                        : l10n.pick(
+                            'Reduce el consumo de GPU/CPU durante conducción continua.',
+                            'Reduces GPU/CPU load during continuous driving.',
+                          ),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: settings.effective30FpsCap,
@@ -380,11 +414,22 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Mini-Mapa 2D ligero (sin edificios 3D)'),
+                  title: Text(
+                    l10n.pick(
+                      'Mini-Mapa 2D ligero (sin edificios 3D)',
+                      'Lite 2D Mini Map (no 3D buildings)',
+                    ),
+                  ),
                   subtitle: Text(
                     settings.performanceMode
-                        ? 'Activo automáticamente por el Modo Rendimiento.'
-                        : 'Vista plana sin inclinación 3D para evitar tirones al mover el mapa.',
+                        ? l10n.pick(
+                            'Activo automáticamente por el Modo Rendimiento.',
+                            'Enabled automatically by Performance Mode.',
+                          )
+                        : l10n.pick(
+                            'Vista plana sin inclinación 3D para evitar tirones al mover el mapa.',
+                            'Flat top-down map without 3D tilt to prevent stutter.',
+                          ),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: settings.effectiveMiniMap2dLite,
@@ -404,7 +449,10 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'TEMA Y PANTALLA SIEMPRE ACTIVA',
+                  l10n.pick(
+                    'TEMA Y PANTALLA SIEMPRE ACTIVA',
+                    'THEME & KEEP SCREEN ON',
+                  ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 15,
                     color: primary,
@@ -419,7 +467,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       selected: themeMode == ThemeMode.system,
                       avatar:
                           const Icon(Icons.brightness_auto_rounded, size: 17),
-                      label: const Text('Auto (Android)'),
+                      label:
+                          Text(l10n.pick('Auto (Android)', 'Auto (Android)')),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.system
@@ -432,7 +481,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     ChoiceChip(
                       selected: themeMode == ThemeMode.dark,
                       avatar: const Icon(Icons.nightlight_round, size: 17),
-                      label: const Text('Oscuro (Night Stage)'),
+                      label: Text(l10n.pick(
+                          'Oscuro (Night Stage)', 'Dark (Night Stage)')),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.dark
@@ -445,7 +495,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     ChoiceChip(
                       selected: themeMode == ThemeMode.light,
                       avatar: const Icon(Icons.wb_sunny_rounded, size: 17),
-                      label: const Text('Claro (Daylight Cup)'),
+                      label: Text(l10n.pick(
+                          'Claro (Daylight Cup)', 'Light (Daylight Cup)')),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
                         color: themeMode == ThemeMode.light
@@ -458,9 +509,15 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   ],
                 ),
                 const Divider(height: 24),
-                const Text(
-                  'Bloqueo de suspensión de pantalla',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                Text(
+                  l10n.pick(
+                    'Bloqueo de suspensión de pantalla',
+                    'Screen wake lock mode',
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 RadioGroup<KeepScreenOnMode>(
@@ -476,11 +533,11 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                         title: Text(
-                          mode.label,
+                          mode.localizedLabel(l10n),
                           style: const TextStyle(fontSize: 13),
                         ),
                         subtitle: Text(
-                          mode.description,
+                          mode.localizedDescription(l10n),
                           style: const TextStyle(fontSize: 11.5),
                         ),
                         value: mode,
@@ -502,6 +559,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final activeSkin = ref.watch(clusterSkinProvider);
     final garageState = ref.watch(vehicleGarageProvider);
     final garageNotifier = ref.read(vehicleGarageProvider.notifier);
@@ -521,7 +579,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'CARÁTULAS DEL TACÓMETRO',
+                  l10n.pick(
+                    'CARÁTULAS DEL TACÓMETRO',
+                    'TACHOMETER SKINS',
+                  ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 15,
                     color: primary,
@@ -556,7 +617,9 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                         ),
                       ),
                       label: Text(
-                        selected ? '${skin.label} (ACTIVO)' : skin.label,
+                        selected
+                            ? '${skin.label} (${l10n.pick('ACTIVO', 'ACTIVE')})'
+                            : skin.label,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight:
@@ -587,7 +650,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'PARÁMETROS DE MOTOR Y SHIFT-LIGHT',
+                      l10n.pick(
+                        'PARÁMETROS DE MOTOR Y SHIFT-LIGHT',
+                        'ENGINE & SHIFT-LIGHT PARAMETERS',
+                      ),
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 15,
                         color: primary,
@@ -596,18 +662,26 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     OutlinedButton.icon(
                       onPressed: garageNotifier.resetEngineConfigToOem,
                       icon: const Icon(Icons.restore_rounded, size: 16),
-                      label: const Text('RESTAURAR OEM F4R'),
+                      label: Text(
+                        l10n.pick('RESTAURAR OEM F4R', 'RESET OEM F4R'),
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Los ajustes se reflejan de inmediato en las zonas del tacómetro, Shift-Light y alerta de motor frío.',
-                  style: TextStyle(fontSize: 12),
+                Text(
+                  l10n.pick(
+                    'Los ajustes se reflejan de inmediato en las zonas del tacómetro, Shift-Light y alerta de motor frío.',
+                    'Changes apply immediately to tachometer zones, Shift-Light and cold protection warning.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 const SizedBox(height: 12),
                 _SettingsSliderRow(
-                  label: 'Motor caliente a partir de',
+                  label: l10n.pick(
+                    'Motor caliente a partir de',
+                    'Warm engine threshold',
+                  ),
                   valueLabel: '${config.coldTempThresholdC.round()} °C',
                   value: config.coldTempThresholdC,
                   min: 60,
@@ -619,7 +693,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 _SettingsSliderRow(
-                  label: 'Límite RPM con motor frío',
+                  label: l10n.pick(
+                    'Límite RPM con motor frío',
+                    'Cold engine RPM limit',
+                  ),
                   valueLabel: '${config.coldRpmLimit.round()} RPM',
                   value: config.coldRpmLimit,
                   min: 3500,
@@ -633,7 +710,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 _SettingsSliderRow(
-                  label: 'Entrada de decalador VVT',
+                  label: l10n.pick(
+                    'Entrada de decalador VVT',
+                    'VVT cam switch RPM',
+                  ),
                   valueLabel: '${config.vvtActivationRpm.round()} RPM',
                   value: config.vvtActivationRpm,
                   min: 4500,
@@ -647,7 +727,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 _SettingsSliderRow(
-                  label: 'Testigo verde Shift-Light',
+                  label: l10n.pick(
+                    'Testigo verde Shift-Light',
+                    'Green Shift-Light RPM',
+                  ),
                   valueLabel: '${config.shiftLightRpm.round()} RPM',
                   value: config.shiftLightRpm,
                   min: 5500,
@@ -665,7 +748,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 _SettingsSliderRow(
-                  label: 'Zona roja / Corte de inyección',
+                  label: l10n.pick(
+                    'Zona roja / Corte de inyección',
+                    'Redline / Fuel cut RPM',
+                  ),
                   valueLabel: '${config.redlineRpm.round()} RPM',
                   value: config.redlineRpm,
                   min: 6200,
@@ -696,7 +782,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'ALERTAS AUDIBLES EN CABINA',
+                      l10n.pick(
+                        'ALERTAS AUDIBLES EN CABINA',
+                        'CABIN AUDIO ALERTS',
+                      ),
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 15,
                         color: primary,
@@ -709,7 +798,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                         OutlinedButton.icon(
                           onPressed: audioAlertsNotifier.testShiftBeep,
                           icon: const Icon(Icons.graphic_eq_rounded, size: 16),
-                          label: const Text('PROBAR SHIFT'),
+                          label: Text(l10n.pick('PROBAR SHIFT', 'TEST SHIFT')),
                         ),
                         OutlinedButton.icon(
                           onPressed: audioAlertsNotifier.testVoiceAlert,
@@ -717,7 +806,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                             Icons.record_voice_over_rounded,
                             size: 16,
                           ),
-                          label: const Text('PROBAR VOZ'),
+                          label: Text(l10n.pick('PROBAR VOZ', 'TEST VOICE')),
                         ),
                       ],
                     ),
@@ -726,10 +815,18 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Alertas audibles en cabina'),
-                  subtitle: const Text(
-                    'Tonos sintetizados sin pausar tu música y avisos de voz en español.',
-                    style: TextStyle(fontSize: 12),
+                  title: Text(
+                    l10n.pick(
+                      'Alertas audibles en cabina',
+                      'Cabin audio alerts',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Tonos sintetizados sin pausar tu música y avisos de voz.',
+                      'Synthesized tones without pausing music and voice warnings.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   value: audioAlerts.enabled,
                   onChanged: (v) => audioAlertsNotifier.updateSettings(
@@ -738,10 +835,18 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Shift-Light sonoro progresivo'),
-                  subtitle: const Text(
-                    'Tono al entrar en zona de cambio, frío o corte de inyección.',
-                    style: TextStyle(fontSize: 12),
+                  title: Text(
+                    l10n.pick(
+                      'Shift-Light sonoro progresivo',
+                      'Audible Shift-Light tones',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Tono al entrar en zona de cambio, frío o corte de inyección.',
+                      'Beep on cold protection, optimal shift or fuel cut.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   value: audioAlerts.shiftBeepEnabled,
                   onChanged: audioAlerts.enabled
@@ -752,7 +857,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Aviso de voz por sobrecalentamiento'),
+                  title: Text(
+                    l10n.pick(
+                      'Aviso de voz por sobrecalentamiento',
+                      'Overheat voice warning',
+                    ),
+                  ),
                   value: audioAlerts.overheatVoiceEnabled,
                   onChanged: audioAlerts.enabled
                       ? (v) => audioAlertsNotifier.updateSettings(
@@ -762,7 +872,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                 ),
                 if (audioAlerts.overheatVoiceEnabled)
                   _SettingsSliderRow(
-                    label: 'Umbral de alerta térmica',
+                    label: l10n.pick(
+                      'Umbral de alerta térmica',
+                      'Overheat warning threshold',
+                    ),
                     valueLabel: '${audioAlerts.overheatThresholdC.round()} °C',
                     value: audioAlerts.overheatThresholdC,
                     min: 95,
@@ -777,7 +890,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Aviso de voz por voltaje bajo'),
+                  title: Text(
+                    l10n.pick(
+                      'Aviso de voz por voltaje bajo',
+                      'Low voltage voice warning',
+                    ),
+                  ),
                   value: audioAlerts.lowVoltageVoiceEnabled,
                   onChanged: audioAlerts.enabled
                       ? (v) => audioAlertsNotifier.updateSettings(
@@ -787,7 +905,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                 ),
                 if (audioAlerts.lowVoltageVoiceEnabled)
                   _SettingsSliderRow(
-                    label: 'Umbral de voltaje bajo',
+                    label: l10n.pick(
+                      'Umbral de voltaje bajo',
+                      'Low voltage threshold',
+                    ),
                     valueLabel:
                         '${audioAlerts.lowVoltageThresholdV.toStringAsFixed(1)} V',
                     value: audioAlerts.lowVoltageThresholdV,
@@ -803,7 +924,10 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     ),
                   ),
                 _SettingsSliderRow(
-                  label: 'Volumen de tonos de cabina',
+                  label: l10n.pick(
+                    'Volumen de tonos de cabina',
+                    'Cabin alert tone volume',
+                  ),
                   valueLabel: '${(audioAlerts.beepVolume * 100).round()}%',
                   value: audioAlerts.beepVolume,
                   min: 0.2,
@@ -828,6 +952,7 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final obdAdapter = ref.watch(obdConnectionModeProvider);
     final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -846,7 +971,10 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  'CONEXIÓN OBD-II Y AUTOMATIZACIÓN',
+                  l10n.pick(
+                    'CONEXIÓN OBD-II Y AUTOMATIZACIÓN',
+                    'OBD-II CONNECTION & AUTOMATION',
+                  ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 15,
                     color: primary,
@@ -857,7 +985,7 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                       .read(cockpitTabProvider.notifier)
                       .selectTab(CockpitSectionTab.ecuDiagnostics),
                   icon: const Icon(Icons.memory_rounded, size: 16),
-                  label: const Text('ABRIR PESTAÑA ECU'),
+                  label: Text(l10n.pick('ABRIR PESTAÑA ECU', 'OPEN ECU TAB')),
                 ),
               ],
             ),
@@ -881,32 +1009,54 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Módulo Bluetooth ECU activo'),
-              subtitle: const Text(
-                'Apágalo si escuchas música Bluetooth sin usar el adaptador OBD2.',
-                style: TextStyle(fontSize: 12),
+              title: Text(
+                l10n.pick(
+                  'Módulo Bluetooth ECU activo',
+                  'ECU Bluetooth module active',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Apágalo si escuchas música Bluetooth sin usar el adaptador OBD2.',
+                  'Turn off when streaming Bluetooth audio without the OBD2 adapter.',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.ecuEnabled,
               onChanged: obdNotifier.setEcuEnabled,
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Auto-conectar ELM327 al abrir o reanudar'),
-              subtitle: const Text(
-                'Enlaza automáticamente con tu adaptador Bluetooth al iniciar o volver a la app.',
-                style: TextStyle(fontSize: 12),
+              title: Text(
+                l10n.pick(
+                  'Auto-conectar ELM327 al abrir o reanudar',
+                  'Auto-connect ELM327 on launch or resume',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Enlaza automáticamente con tu adaptador Bluetooth al iniciar o volver a la app.',
+                  'Automatically connects to your saved Bluetooth adapter on start/resume.',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.autoConnectEnabled,
               onChanged: obdNotifier.setAutoConnectEnabled,
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Auto-guardar sesión en Blackbox al apagar el motor',
+              title: Text(
+                l10n.pick(
+                  'Auto-guardar sesión en Blackbox al apagar el motor',
+                  'Auto-save session to Blackbox on engine off',
+                ),
               ),
-              subtitle: const Text(
-                'Respalda automáticamente tus picos cuando la ECU corta contacto.',
-                style: TextStyle(fontSize: 12),
+              subtitle: Text(
+                l10n.pick(
+                  'Respalda automáticamente tus picos cuando la ECU corta contacto.',
+                  'Automatically logs peak stats when ECU ignition turns off.',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.autoSaveOnEngineOff,
               onChanged: obdNotifier.setAutoSaveOnEngineOff,
@@ -925,10 +1075,18 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
             const Divider(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Simulador de telemetría Clio RS 172'),
-              subtitle: const Text(
-                'Permite probar el tacómetro, Shift-Light y mapas sin estar conectado al coche.',
-                style: TextStyle(fontSize: 12),
+              title: Text(
+                l10n.pick(
+                  'Simulador de telemetría',
+                  'Telemetry track simulator',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Permite probar el tacómetro, Shift-Light y mapas sin estar conectado al coche.',
+                  'Test tachometer, Shift-Light and maps without being plugged into a car.',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               value: isSimulator,
               onChanged: (enabled) => obdNotifier.setConnectionMode(
@@ -941,7 +1099,12 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               OutlinedButton.icon(
                 onPressed: obdNotifier.toggleSimulatorEngineWarmth,
                 icon: const Icon(Icons.thermostat_rounded, size: 17),
-                label: const Text('ALTERNAR MOTOR FRÍO / CALIENTE'),
+                label: Text(
+                  l10n.pick(
+                    'ALTERNAR MOTOR FRÍO / CALIENTE',
+                    'TOGGLE COLD / WARM ENGINE',
+                  ),
+                ),
               ),
           ],
         ),
@@ -955,6 +1118,7 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final settings = ref.watch(appSettingsProvider);
     final settingsNotifier = ref.read(appSettingsProvider.notifier);
     final mediaState = ref.watch(multimediaHubProvider);
@@ -979,7 +1143,10 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'CONTROL DE VOLUMEN Y HARDWARE',
+                      l10n.pick(
+                        'CONTROL DE VOLUMEN Y HARDWARE',
+                        'VOLUME CONTROL & HARDWARE',
+                      ),
                       style: AppTheme.renaultSportHeaderStyle(
                         fontSize: 15,
                         color: primary,
@@ -988,7 +1155,7 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     OutlinedButton.icon(
                       onPressed: settingsNotifier.refreshHardwareProfile,
                       icon: const Icon(Icons.refresh_rounded, size: 16),
-                      label: const Text('RE-DETECTAR'),
+                      label: Text(l10n.pick('RE-DETECTAR', 'RE-DETECT')),
                     ),
                   ],
                 ),
@@ -1005,7 +1172,7 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        hw.platformDisplayName,
+                        hw.localizedPlatformName(l10n),
                         style: AppTheme.renaultSportHeaderStyle(
                           fontSize: 13,
                           color: primary,
@@ -1018,13 +1185,13 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Flujo fijo Android: ${hw.isVolumeFixed ? 'Sí (MCU/DSP externo)' : 'No (Software Android)'} • '
-                        'Paso actual: ${mediaState.currentStep}/${mediaState.maxStep}',
+                        '${l10n.pick('Flujo fijo Android', 'Fixed Android volume')}: ${hw.isVolumeFixed ? l10n.pick('Sí (MCU/DSP externo)', 'Yes (external MCU/DSP)') : l10n.pick('No (Software Android)', 'No (Android mixer)')} • '
+                        '${l10n.pick('Paso actual', 'Step')}: ${mediaState.currentStep}/${mediaState.maxStep}',
                         style: const TextStyle(fontSize: 11.5),
                       ),
                       Text(
-                        'Acelerómetro: ${hw.hasAccelerometer ? 'Sí' : 'No'} • '
-                        'Giroscopio: ${hw.hasGyroscope ? 'Sí' : 'No'}',
+                        '${l10n.pick('Acelerómetro', 'Accelerometer')}: ${hw.hasAccelerometer ? l10n.pick('Sí', 'Yes') : 'No'} • '
+                        '${l10n.pick('Giroscopio', 'Gyroscope')}: ${hw.hasGyroscope ? l10n.pick('Sí', 'Yes') : 'No'}',
                         style: const TextStyle(fontSize: 11.5),
                       ),
                     ],
@@ -1044,14 +1211,14 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                         title: Text(
-                          mode.label,
+                          mode.localizedLabel(l10n),
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
-                          mode.description,
+                          mode.localizedDescription(l10n),
                           style: const TextStyle(fontSize: 11.5),
                         ),
                         value: mode,
@@ -1067,17 +1234,22 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     OutlinedButton.icon(
                       onPressed: () => mediaNotifier.adjustVolumeStep(-1),
                       icon: const Icon(Icons.volume_down_rounded, size: 18),
-                      label: const Text('BAJAR (-)'),
+                      label: Text(l10n.pick('BAJAR (-)', 'VOL DOWN (-)')),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => mediaNotifier.adjustVolumeStep(1),
                       icon: const Icon(Icons.volume_up_rounded, size: 18),
-                      label: const Text('SUBIR (+)'),
+                      label: Text(l10n.pick('SUBIR (+)', 'VOL UP (+)')),
                     ),
                     ElevatedButton.icon(
                       onPressed: settingsNotifier.openSystemVolumePanel,
                       icon: const Icon(Icons.speaker_rounded, size: 18),
-                      label: const Text('ABRIR PANEL DE VOLUMEN'),
+                      label: Text(
+                        l10n.pick(
+                          'ABRIR PANEL DE VOLUMEN',
+                          'OPEN VOLUME PANEL',
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1093,7 +1265,10 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'CAR LAUNCHER Y LECTOR MULTIMEDIA',
+                  l10n.pick(
+                    'CAR LAUNCHER Y LECTOR MULTIMEDIA',
+                    'CAR LAUNCHER & MEDIA LISTENER',
+                  ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 15,
                     color: primary,
@@ -1107,21 +1282,32 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     ElevatedButton.icon(
                       onPressed: () => showCabinAppsDrawerSheet(context),
                       icon: const Icon(Icons.apps_rounded, size: 18),
-                      label: const Text('APPS FAVORITAS'),
+                      label: Text(l10n.pick('APPS FAVORITAS', 'FAVORITE APPS')),
                     ),
                     OutlinedButton.icon(
                       onPressed:
                           launcherService.openAndroid17DefaultLauncherSelector,
                       icon: const Icon(Icons.home_rounded, size: 18),
-                      label: const Text('ESTABLECER COMO LAUNCHER'),
+                      label: Text(
+                        l10n.pick(
+                          'ESTABLECER COMO LAUNCHER',
+                          'SET AS LAUNCHER',
+                        ),
+                      ),
                     ),
                     OutlinedButton.icon(
                       onPressed: mediaNotifier.openMediaPermissionSettings,
                       icon: const Icon(Icons.notifications_rounded, size: 18),
                       label: Text(
                         mediaState.hasMediaPermission
-                            ? 'LECTOR MULTIMEDIA ACTIVO'
-                            : 'ACTIVAR LECTOR MULTIMEDIA',
+                            ? l10n.pick(
+                                'LECTOR MULTIMEDIA ACTIVO',
+                                'MEDIA LISTENER ACTIVE',
+                              )
+                            : l10n.pick(
+                                'ACTIVAR LECTOR MULTIMEDIA',
+                                'ENABLE MEDIA LISTENER',
+                              ),
                       ),
                     ),
                   ],

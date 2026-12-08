@@ -2,7 +2,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/l10n/app_l10n.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/app_update/providers/app_update_provider.dart';
@@ -89,6 +91,15 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     return MaterialApp(
       title: 'RS Digital Cockpit',
       debugShowCheckedModeBanner: false,
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        AppL10n.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      localeResolutionCallback: (deviceLocale, _) =>
+          AppL10n.resolveLocale(deviceLocale),
       themeMode: themeMode,
       theme: AppTheme.daylightCupTheme,
       darkTheme: AppTheme.nightStageTheme,

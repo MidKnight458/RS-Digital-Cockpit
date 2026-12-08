@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_l10n.dart';
 
 /// Estrategia de control de volumen multimedia según el dispositivo.
 enum VolumeControlMode {
@@ -33,6 +34,40 @@ enum VolumeControlMode {
     this.description,
   );
 
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        VolumeControlMode.auto =>
+          l10n.pick('Automático (Recomendado)', 'Automatic (Recommended)'),
+        VolumeControlMode.standard => l10n.pick(
+            'Estándar Android (Silencioso)', 'Standard Android (Silent)'),
+        VolumeControlMode.headunitHybrid => l10n.pick(
+            'Pantalla Automotriz (MCU / Híbrido)',
+            'Car Head Unit (MCU / Hybrid)',
+          ),
+        VolumeControlMode.systemOverlay => l10n.pick(
+            'Panel del Sistema (Overlay nativo)',
+            'System Panel (Native Overlay)',
+          ),
+      };
+
+  String localizedDescription(AppL10n l10n) => switch (this) {
+        VolumeControlMode.auto => l10n.pick(
+            'Detecta si es teléfono/tablet o pantalla automotriz y elige la estrategia ideal.',
+            'Detects phone/tablet vs. car head unit and selects the best control method.',
+          ),
+        VolumeControlMode.standard => l10n.pick(
+            'Ajuste directo sobre AudioManager sin mostrar popup del sistema.',
+            'Direct AudioManager volume control without showing the system popup.',
+          ),
+        VolumeControlMode.headunitHybrid => l10n.pick(
+            'Combina MediaController, AudioManager con UI, CarAudio y eventos físicos MCU/SWC.',
+            'Combines MediaController, AudioManager UI, CarAudio, and hardware MCU/SWC keys.',
+          ),
+        VolumeControlMode.systemOverlay => l10n.pick(
+            'Invoca el deslizador nativo del sistema Android/MCU para cambiar el volumen maestro.',
+            'Opens the native Android/MCU slider to adjust master amplifier volume.',
+          ),
+      };
+
   static VolumeControlMode fromChannelValue(String? raw) {
     return VolumeControlMode.values.firstWhere(
       (mode) => mode.channelValue == raw,
@@ -64,6 +99,36 @@ enum KeepScreenOnMode {
   final String description;
 
   const KeepScreenOnMode(this.id, this.label, this.description);
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        KeepScreenOnMode.cockpitMediaEcu => l10n.pick(
+            'En Cockpit, Multimedia y ECU',
+            'In Cockpit, Multimedia & ECU',
+          ),
+        KeepScreenOnMode.always => l10n.pick(
+            'Siempre encendida en la app',
+            'Always on inside app',
+          ),
+        KeepScreenOnMode.systemDefault => l10n.pick(
+            'Seguir tiempo de espera de Android',
+            'Follow Android screen timeout',
+          ),
+      };
+
+  String localizedDescription(AppL10n l10n) => switch (this) {
+        KeepScreenOnMode.cockpitMediaEcu => l10n.pick(
+            'Mantiene la pantalla encendida al conducir o diagnosticar y permite reposo en ajustes.',
+            'Keeps screen awake while driving or diagnosing and allows sleep in settings.',
+          ),
+        KeepScreenOnMode.always => l10n.pick(
+            'Ideal para pantallas fijas en consola o uso continuo como Car Launcher.',
+            'Ideal for dashboard head units or continuous Car Launcher use.',
+          ),
+        KeepScreenOnMode.systemDefault => l10n.pick(
+            'Deja que Android apague la pantalla según el temporizador del sistema.',
+            'Lets Android turn off the screen using the system timeout.',
+          ),
+      };
 
   static KeepScreenOnMode fromId(String? raw) {
     return KeepScreenOnMode.values.firstWhere(
@@ -132,6 +197,52 @@ enum CockpitCardType {
     this.icon, {
     this.requiresImu = false,
   });
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        CockpitCardType.gForce =>
+          l10n.pick('Monitor Fuerzas G', 'G-Force Monitor'),
+        CockpitCardType.miniMap => l10n.pick('Mini Mapa GPS', 'GPS Mini Map'),
+        CockpitCardType.mediaControl =>
+          l10n.pick('Control Multimedia', 'Media Control'),
+        CockpitCardType.obdLiveMetrics =>
+          l10n.pick('Telemetría Motor', 'Engine Telemetry'),
+        CockpitCardType.tripSession =>
+          l10n.pick('Viaje, Reloj y Picos', 'Trip, Clock & Peaks'),
+        CockpitCardType.quickApps =>
+          l10n.pick('Apps Rápidas de Cabina', 'Quick Cabin Apps'),
+        CockpitCardType.none => l10n.pick('Ocultar panel', 'Hide panel'),
+      };
+
+  String localizedDescription(AppL10n l10n) => switch (this) {
+        CockpitCardType.gForce => l10n.pick(
+            'Vector inercial lateral/longitudinal en tiempo real (requiere sensor IMU o simulador).',
+            'Real-time lateral/longitudinal G vector (requires IMU sensor or simulator).',
+          ),
+        CockpitCardType.miniMap => l10n.pick(
+            'Vista de navegación en vivo centrada en el vehículo.',
+            'Live navigation view centered on your vehicle.',
+          ),
+        CockpitCardType.mediaControl => l10n.pick(
+            'Carátula, pista activa, transporte y volumen rápido directo en el Cockpit.',
+            'Artwork, active track, playback controls and quick volume in Cockpit.',
+          ),
+        CockpitCardType.obdLiveMetrics => l10n.pick(
+            'Refrigerante, batería, mariposa TPS, MAP, avance de encendido y velocidad.',
+            'Coolant, battery, throttle TPS, MAP, ignition advance and vehicle speed.',
+          ),
+        CockpitCardType.tripSession => l10n.pick(
+            'Hora actual, distancia del viaje, Peak RPM, velocidad máxima y mejor 0-100 km/h.',
+            'Clock, trip distance, peak RPM, top speed and best 0-100 km/h.',
+          ),
+        CockpitCardType.quickApps => l10n.pick(
+            'Accesos táctiles directos a tus aplicaciones favoritas instaladas.',
+            'Direct shortcuts to your pinned favorite apps.',
+          ),
+        CockpitCardType.none => l10n.pick(
+            'Libera este espacio para dar más protagonismo al tacómetro principal.',
+            'Frees this slot to give more screen space to the main tachometer.',
+          ),
+      };
 
   static CockpitCardType fromId(String? raw) {
     return CockpitCardType.values.firstWhere(
@@ -266,6 +377,33 @@ class DeviceHardwareProfile {
         'microntek' => 'Pantalla Microntek (MTCD / MTCE)',
         'generic_headunit' => 'Pantalla Android Automotriz',
         _ => 'Android Estándar (Teléfono / Tablet)',
+      };
+
+  String localizedPlatformName(AppL10n l10n) => switch (detectedPlatform) {
+        'fyt' => l10n.pick(
+            'Pantalla FYT / SYU (UIS/Unisoc)',
+            'FYT / SYU Head Unit (UIS/Unisoc)',
+          ),
+        'topway' => l10n.pick(
+            'Pantalla Topway (TS10 / TS18 / Allwinner)',
+            'Topway Head Unit (TS10 / TS18 / Allwinner)',
+          ),
+        'xyauto' => l10n.pick(
+            'Pantalla XYAuto / AutoChips (MTK)',
+            'XYAuto / AutoChips Head Unit (MTK)',
+          ),
+        'microntek' => l10n.pick(
+            'Pantalla Microntek (MTCD / MTCE)',
+            'Microntek Head Unit (MTCD / MTCE)',
+          ),
+        'generic_headunit' => l10n.pick(
+            'Pantalla Android Automotriz',
+            'Android Car Head Unit',
+          ),
+        _ => l10n.pick(
+            'Android Estándar (Teléfono / Tablet)',
+            'Standard Android (Phone / Tablet)',
+          ),
       };
 
   String get deviceSummary {

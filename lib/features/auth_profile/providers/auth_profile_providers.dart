@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../models/pilot_profile.dart';
 
 /// Estado del formulario de inicio de sesión / registro.
@@ -131,7 +132,8 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       email: user.email ?? '',
       displayName: (user.displayName != null && user.displayName!.isNotEmpty)
           ? user.displayName!
-          : (user.email?.split('@').first ?? 'Piloto RS'),
+          : (user.email?.split('@').first ??
+              AppL10n.pickSystem('Piloto RS', 'RS Driver')),
       chassisNumber: 'CLIO RS 172 // F4R 736',
       avatarUrl: user.photoURL ??
           'https://ui-avatars.com/api/?name=RS&background=FF6B00&color=000000&size=256',
@@ -164,11 +166,23 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
   }) async {
     final ui = ref.read(authUiFormProvider.notifier);
     if (email.isEmpty || password.isEmpty) {
-      ui.setFeedback('Ingresa tu correo y contraseña.', isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Ingresa tu correo y contraseña.',
+          'Enter your email and password.',
+        ),
+        isError: true,
+      );
       return;
     }
 
-    ui.setFeedback('Conectando con Firebase Auth...', isSubmitting: true);
+    ui.setFeedback(
+      AppL10n.pickSystem(
+        'Conectando con Firebase Auth...',
+        'Connecting to Firebase Auth...',
+      ),
+      isSubmitting: true,
+    );
 
     try {
       final auth = FirebaseAuth.instance;
@@ -200,7 +214,7 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       );
     } catch (e) {
       ui.setFeedback(
-        'Error de conexión: $e',
+        AppL10n.pickSystem('Error de conexión: $e', 'Connection error: $e'),
         isError: true,
         isSubmitting: false,
       );
@@ -210,7 +224,13 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
   /// 2. Google Sign-In Real (`com.rs.digital.cockpit`)
   Future<void> signInWithGoogle() async {
     final ui = ref.read(authUiFormProvider.notifier);
-    ui.setFeedback('Iniciando sesión con Google...', isSubmitting: true);
+    ui.setFeedback(
+      AppL10n.pickSystem(
+        'Iniciando sesión con Google...',
+        'Signing in with Google...',
+      ),
+      isSubmitting: true,
+    );
 
     try {
       final googleSignIn = GoogleSignIn(serverClientId: _webClientId);
@@ -232,7 +252,10 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       ui.setFeedback(null, isSubmitting: false);
     } catch (e) {
       ui.setFeedback(
-        'No se pudo iniciar con Google: $e',
+        AppL10n.pickSystem(
+          'No se pudo iniciar con Google: $e',
+          'Could not sign in with Google: $e',
+        ),
         isError: true,
         isSubmitting: false,
       );
@@ -242,7 +265,13 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
   /// 3. GitHub OAuth Real (`GithubAuthProvider`)
   Future<void> signInWithGitHub() async {
     final ui = ref.read(authUiFormProvider.notifier);
-    ui.setFeedback('Abriendo autorización de GitHub...', isSubmitting: true);
+    ui.setFeedback(
+      AppL10n.pickSystem(
+        'Abriendo autorización de GitHub...',
+        'Opening GitHub authorization...',
+      ),
+      isSubmitting: true,
+    );
 
     try {
       final githubProvider = GithubAuthProvider();
@@ -254,7 +283,10 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       ui.setFeedback(null, isSubmitting: false);
     } catch (e) {
       ui.setFeedback(
-        'Error en GitHub Auth (verifica Client ID/Secret en Firebase Console): $e',
+        AppL10n.pickSystem(
+          'Error en GitHub Auth (verifica Client ID/Secret en Firebase Console): $e',
+          'GitHub Auth error (verify Client ID/Secret in Firebase Console): $e',
+        ),
         isError: true,
         isSubmitting: false,
       );
@@ -265,10 +297,20 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
     final ui = ref.read(authUiFormProvider.notifier);
     try {
       await FirebaseAuth.instance.currentUser?.sendEmailVerification();
-      ui.setFeedback('Correo de verificación enviado a ${state?.email}.');
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Correo de verificación enviado a ${state?.email}.',
+          'Verification email sent to ${state?.email}.',
+        ),
+      );
     } catch (e) {
-      ui.setFeedback('Espera unos segundos antes de reenviar: $e',
-          isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Espera unos segundos antes de reenviar: $e',
+          'Wait a few seconds before resending: $e',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -281,7 +323,10 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
         state = _mapFirebaseUser(updatedUser);
         if (!updatedUser.emailVerified) {
           ui.setFeedback(
-            'Aún no figura como verificado. Haz clic en el enlace de tu correo.',
+            AppL10n.pickSystem(
+              'Aún no figura como verificado. Haz clic en el enlace de tu correo.',
+              'Not verified yet. Click the link sent to your email.',
+            ),
             isError: true,
           );
         } else {
@@ -289,24 +334,50 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
         }
       }
     } catch (e) {
-      ui.setFeedback('Error al verificar estado: $e', isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Error al verificar estado: $e',
+          'Failed to check status: $e',
+        ),
+        isError: true,
+      );
     }
   }
 
   Future<void> sendPasswordReset(String targetEmail) async {
     final ui = ref.read(authUiFormProvider.notifier);
     if (targetEmail.trim().isEmpty) {
-      ui.setFeedback('Ingresa tu correo electrónico.', isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Ingresa tu correo electrónico.',
+          'Enter your email address.',
+        ),
+        isError: true,
+      );
       return;
     }
-    ui.setFeedback('Enviando enlace...', isSubmitting: true);
+    ui.setFeedback(
+      AppL10n.pickSystem('Enviando enlace...', 'Sending link...'),
+      isSubmitting: true,
+    );
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(
         email: targetEmail.trim(),
       );
-      ui.setFeedback('Enlace enviado a $targetEmail. Revisa tu bandeja.');
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Enlace enviado a $targetEmail. Revisa tu bandeja.',
+          'Reset link sent to $targetEmail. Check your inbox.',
+        ),
+      );
     } catch (e) {
-      ui.setFeedback('No se pudo enviar el correo: $e', isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'No se pudo enviar el correo: $e',
+          'Could not send email: $e',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -331,7 +402,10 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       );
       if (picked == null) return;
 
-      ui.setFeedback('Subiendo foto...', isSubmitting: true);
+      ui.setFeedback(
+        AppL10n.pickSystem('Subiendo foto...', 'Uploading photo...'),
+        isSubmitting: true,
+      );
       String finalDownloadUrl = current.avatarUrl;
 
       try {
@@ -353,9 +427,20 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
         localAvatarPath: picked.path,
         lastSyncedAt: DateTime.now(),
       );
-      ui.setFeedback('Foto de perfil actualizada.');
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Foto de perfil actualizada.',
+          'Profile photo updated.',
+        ),
+      );
     } catch (e) {
-      ui.setFeedback('Error al actualizar imagen: $e', isError: true);
+      ui.setFeedback(
+        AppL10n.pickSystem(
+          'Error al actualizar imagen: $e',
+          'Failed to update image: $e',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -373,17 +458,36 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
     switch (code) {
       case 'user-not-found':
       case 'invalid-credential':
-        return 'Credenciales incorrectas o cuenta no registrada.';
+        return AppL10n.pickSystem(
+          'Credenciales incorrectas o cuenta no registrada.',
+          'Incorrect credentials or account not registered.',
+        );
       case 'wrong-password':
-        return 'Contraseña incorrecta.';
+        return AppL10n.pickSystem(
+          'Contraseña incorrecta.',
+          'Incorrect password.',
+        );
       case 'email-already-in-use':
-        return 'Este correo ya está registrado. Inicia sesión.';
+        return AppL10n.pickSystem(
+          'Este correo ya está registrado. Inicia sesión.',
+          'This email is already registered. Please sign in.',
+        );
       case 'weak-password':
-        return 'La contraseña debe tener al menos 6 caracteres.';
+        return AppL10n.pickSystem(
+          'La contraseña debe tener al menos 6 caracteres.',
+          'Password must be at least 6 characters.',
+        );
       case 'invalid-email':
-        return 'El formato del correo no es válido.';
+        return AppL10n.pickSystem(
+          'El formato del correo no es válido.',
+          'Invalid email format.',
+        );
       default:
-        return fallback ?? 'Error de autenticación ($code).';
+        return fallback ??
+            AppL10n.pickSystem(
+              'Error de autenticación ($code).',
+              'Authentication error ($code).',
+            );
     }
   }
 }

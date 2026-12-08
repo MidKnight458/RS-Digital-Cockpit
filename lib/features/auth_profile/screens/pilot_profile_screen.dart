@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../app_update/widgets/app_update_widgets.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
@@ -43,6 +44,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final profile = ref.watch(pilotAuthProvider);
     final authNotifier = ref.read(pilotAuthProvider.notifier);
     final formState = ref.watch(authUiFormProvider);
@@ -80,16 +82,22 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'MODO LOCAL (SIN CUENTA)',
+                              l10n.pick(
+                                'MODO LOCAL (SIN CUENTA)',
+                                'LOCAL MODE (NO ACCOUNT)',
+                              ),
                               style: AppTheme.renaultSportHeaderStyle(
                                 fontSize: 16,
                                 color: primary,
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              'Todas las funciones operan 100% offline. Inicia sesión opcionalmente si deseas respaldar Blackbox en Firebase.',
-                              style: TextStyle(fontSize: 12.5),
+                            Text(
+                              l10n.pick(
+                                'Todas las funciones operan 100% offline. Inicia sesión opcionalmente si deseas respaldar Blackbox en Firebase.',
+                                'All features run 100% offline. Sign in optionally if you want to back up Blackbox in Firebase.',
+                              ),
+                              style: const TextStyle(fontSize: 12.5),
                             ),
                           ],
                         ),
@@ -106,7 +114,12 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                       );
                     },
                     icon: const Icon(Icons.login_rounded, size: 18),
-                    label: const Text('INICIAR SESIÓN / CREAR CUENTA'),
+                    label: Text(
+                      l10n.pick(
+                        'INICIAR SESIÓN / CREAR CUENTA',
+                        'SIGN IN / CREATE ACCOUNT',
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -197,30 +210,6 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                             color: primary,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: (canEditAvatar
-                                    ? RenaultSportPalette.oemShiftGreen
-                                    : RenaultSportPalette.coldEngineAmber)
-                                .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            profile.providerBadgeLabel,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: canEditAvatar
-                                  ? RenaultSportPalette.oemShiftGreen
-                                  : RenaultSportPalette.coldEngineAmber,
-                            ),
-                          ),
-                        ),
                         const SizedBox(height: 12),
                         Wrap(
                           spacing: 10,
@@ -238,14 +227,19 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                               ),
                               label: Text(
                                 canEditAvatar
-                                    ? 'CAMBIAR FOTO'
-                                    : 'FOTO VINCULADA A PROVEEDOR',
+                                    ? l10n.pick('CAMBIAR FOTO', 'CHANGE PHOTO')
+                                    : l10n.pick(
+                                        'FOTO VINCULADA A PROVEEDOR',
+                                        'PHOTO LINKED TO PROVIDER',
+                                      ),
                               ),
                             ),
                             OutlinedButton.icon(
                               onPressed: authNotifier.signOut,
                               icon: const Icon(Icons.logout_rounded, size: 17),
-                              label: const Text('CERRAR SESIÓN'),
+                              label: Text(
+                                l10n.pick('CERRAR SESIÓN', 'SIGN OUT'),
+                              ),
                             ),
                           ],
                         ),
@@ -275,7 +269,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
   }
 }
 
-/// Tarjeta reutilizable de Odómetro Automático e Intervalos de Servicio F4R.
+/// Tarjeta reutilizable de Odómetro Automático e Intervalos de Servicio.
 class OdometerMaintenanceCard extends ConsumerWidget {
   const OdometerMaintenanceCard({super.key});
 
@@ -284,24 +278,28 @@ class OdometerMaintenanceCard extends ConsumerWidget {
     FcmTopicsNotifier fcmNotifier,
     double currentKm,
   ) {
+    final l10n = context.l10n;
     var draftKm = currentKm.round().toString();
     showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Sincronizar Odómetro'),
+        title: Text(l10n.pick('Sincronizar Odómetro', 'Sync Odometer')),
         content: TextFormField(
           initialValue: draftKm,
           keyboardType: TextInputType.number,
           onChanged: (v) => draftKm = v,
-          decoration: const InputDecoration(
-            labelText: 'Kilometraje actual del tablero (km)',
+          decoration: InputDecoration(
+            labelText: l10n.pick(
+              'Kilometraje actual del tablero (km)',
+              'Current dashboard mileage (km)',
+            ),
             suffixText: 'km',
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('CANCELAR'),
+            child: Text(l10n.pick('CANCELAR', 'CANCEL')),
           ),
           ElevatedButton(
             onPressed: () {
@@ -311,7 +309,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
               }
               Navigator.of(dialogCtx).pop();
             },
-            child: const Text('GUARDAR'),
+            child: Text(l10n.pick('GUARDAR', 'SAVE')),
           ),
         ],
       ),
@@ -320,6 +318,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final fcmTopics = ref.watch(fcmTopicsProvider);
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -345,7 +344,10 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          'ODÓMETRO Y SERVICIOS PROGRAMADOS',
+                          l10n.pick(
+                            'ODÓMETRO Y SERVICIOS PROGRAMADOS',
+                            'ODOMETER & SCHEDULED SERVICES',
+                          ),
                           softWrap: true,
                           style: AppTheme.renaultSportHeaderStyle(
                             fontSize: 15,
@@ -362,7 +364,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                       fcmTopics.vehicleOdometerKm,
                     ),
                     icon: const Icon(Icons.edit_rounded, size: 16),
-                    label: const Text('AJUSTAR KM'),
+                    label: Text(l10n.pick('AJUSTAR KM', 'SET KM')),
                   ),
                 ],
               ),
@@ -382,11 +384,14 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'KILOMETRAJE DETECTADO (GPS + OBD2)',
+                        Text(
+                          l10n.pick(
+                            'KILOMETRAJE DETECTADO (GPS + OBD2)',
+                            'DETECTED MILEAGE (GPS + OBD2)',
+                          ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10.5),
+                          style: const TextStyle(fontSize: 10.5),
                         ),
                         FittedBox(
                           fit: BoxFit.scaleDown,
@@ -413,7 +418,7 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '+${fcmTopics.sessionDistanceKm.toStringAsFixed(2)} km hoy',
+                      '+${fcmTopics.sessionDistanceKm.toStringAsFixed(2)} km ${l10n.pick('hoy', 'today')}',
                       style: AppTheme.telemetryNumericStyle(
                         fontSize: 12,
                         color: primary,
@@ -425,21 +430,30 @@ class OdometerMaintenanceCard extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             _ServiceMileageRow(
-              title: 'Cambio de Aceite 5W40 Sintético',
+              title: l10n.pick(
+                'Cambio de Aceite 5W40 Sintético',
+                '5W40 Synthetic Oil Change',
+              ),
               intervalKm: FcmTopicsState.kOilIntervalKm,
               remainingKm: fcmTopics.kmUntilOilService,
               onMarkDone: () => fcmNotifier.markServiceCompleted('oil'),
             ),
             const SizedBox(height: 10),
             _ServiceMileageRow(
-              title: 'Bujías NGK PFR6E-10 y Filtros',
+              title: l10n.pick(
+                'Bujías NGK PFR6E-10 y Filtros',
+                'NGK PFR6E-10 Spark Plugs & Filters',
+              ),
               intervalKm: FcmTopicsState.kSparkPlugIntervalKm,
               remainingKm: fcmTopics.kmUntilSparkPlugs,
               onMarkDone: () => fcmNotifier.markServiceCompleted('plugs'),
             ),
             const SizedBox(height: 10),
             _ServiceMileageRow(
-              title: 'Kit de Distribución + Polea VVT F4R',
+              title: l10n.pick(
+                'Kit de Distribución + Polea VVT F4R',
+                'Timing Belt Kit + VVT Pulley',
+              ),
               intervalKm: FcmTopicsState.kTimingBeltIntervalKm,
               remainingKm: fcmTopics.kmUntilTimingBelt,
               onMarkDone: () => fcmNotifier.markServiceCompleted('belt'),
@@ -451,12 +465,13 @@ class OdometerMaintenanceCard extends ConsumerWidget {
   }
 }
 
-/// Tarjeta de suscripciones FCM / notificaciones del sistema.
+/// Tarjeta simplificada de notificaciones: solo alertas automáticas por kilometraje.
 class SystemNotificationsSettingsCard extends ConsumerWidget {
   const SystemNotificationsSettingsCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final fcmTopics = ref.watch(fcmTopicsProvider);
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
@@ -474,7 +489,10 @@ class SystemNotificationsSettingsCard extends ConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  'NOTIFICACIONES DEL SISTEMA',
+                  l10n.pick(
+                    'NOTIFICACIONES DEL SISTEMA',
+                    'SYSTEM NOTIFICATIONS',
+                  ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 15,
                     color: primary,
@@ -482,57 +500,43 @@ class SystemNotificationsSettingsCard extends ConsumerWidget {
                 ),
                 OutlinedButton.icon(
                   onPressed: () => fcmNotifier.triggerSystemNotification(
-                    title:
-                        'MANTENIMIENTO F4R (${fcmTopics.vehicleOdometerKm.round()} KM)',
-                    body:
-                        'Aceite: ${fcmTopics.kmUntilOilService.round()} km restantes • Distribución: ${fcmTopics.kmUntilTimingBelt.round()} km.',
+                    title: l10n.pick(
+                      'MANTENIMIENTO (${fcmTopics.vehicleOdometerKm.round()} KM)',
+                      'MAINTENANCE (${fcmTopics.vehicleOdometerKm.round()} KM)',
+                    ),
+                    body: l10n.pick(
+                      'Aceite: ${fcmTopics.kmUntilOilService.round()} km restantes • Distribución: ${fcmTopics.kmUntilTimingBelt.round()} km.',
+                      'Oil: ${fcmTopics.kmUntilOilService.round()} km remaining • Timing belt: ${fcmTopics.kmUntilTimingBelt.round()} km.',
+                    ),
                     topic: 'clio_rs_maintenance',
                   ),
                   icon: const Icon(
                     Icons.notifications_active_rounded,
                     size: 16,
                   ),
-                  label: const Text('PROBAR ALERTA'),
+                  label: Text(l10n.pick('PROBAR ALERTA', 'TEST ALERT')),
                 ),
               ],
             ),
             const SizedBox(height: 6),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Alertas automáticas por kilometraje'),
-              subtitle: const Text(
-                'Notifica automáticamente en Android al acercarse a cada servicio.',
-                style: TextStyle(fontSize: 12),
+              title: Text(
+                l10n.pick(
+                  'Alertas automáticas por kilometraje',
+                  'Automatic mileage alerts',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Notifica automáticamente en Android al acercarse a cada servicio.',
+                  'Automatically sends Android notifications as service intervals approach.',
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
               value: fcmTopics.maintenanceSubscribed,
               onChanged: (val) => fcmNotifier.toggleTopic(
                 'clio_rs_maintenance',
-                val,
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Track Days & Eventos RS'),
-              subtitle: const Text(
-                'Convocatorias de circuito y salidas del club.',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: fcmTopics.trackDaysSubscribed,
-              onChanged: (val) => fcmNotifier.toggleTopic(
-                'track_day_events',
-                val,
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Nuevas Carátulas de Instrumentos'),
-              subtitle: const Text(
-                'Avisos de nuevos estilos para el tablero.',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: fcmTopics.otaThemesSubscribed,
-              onChanged: (val) => fcmNotifier.toggleTopic(
-                'ota_gauge_themes',
                 val,
               ),
             ),
@@ -558,6 +562,7 @@ class _ServiceMileageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final usedRatio = ((intervalKm - remainingKm) / intervalKm).clamp(0.0, 1.0);
     final isDue = remainingKm <= 0;
     final isSoon = remainingKm > 0 && remainingKm <= 500;
@@ -594,8 +599,14 @@ class _ServiceMileageRow extends StatelessWidget {
                     ),
                     Text(
                       isDue
-                          ? 'VENCIDO por ${remainingKm.abs().round()} km'
-                          : 'Faltan ${remainingKm.round()} km (cada ${intervalKm.round()} km)',
+                          ? l10n.pick(
+                              'VENCIDO por ${remainingKm.abs().round()} km',
+                              'OVERDUE by ${remainingKm.abs().round()} km',
+                            )
+                          : l10n.pick(
+                              'Faltan ${remainingKm.round()} km (cada ${intervalKm.round()} km)',
+                              '${remainingKm.round()} km left (every ${intervalKm.round()} km)',
+                            ),
                       style: AppTheme.telemetryNumericStyle(
                         fontSize: 11,
                         color: statusColor,
@@ -610,7 +621,7 @@ class _ServiceMileageRow extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onMarkDone,
-                child: const Text('REGISTRAR HECHO'),
+                child: Text(l10n.pick('REGISTRAR HECHO', 'MARK DONE')),
               ),
             ],
           ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../onboarding/onboarding_provider.dart';
 import '../../settings/models/app_settings_models.dart';
@@ -12,26 +13,104 @@ import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../../telemetry/services/elm327_service.dart';
 
 /// Apartados principales centrados en la barra inferior:
-/// COCKPIT, MULTIMEDIA, BLACKBOX, TRACK, GARAGE, ECU, AJUSTES
+/// COCKPIT, MULTIMEDIA, TRACK, GARAGE, ECU, BLACKBOX, AJUSTES
 enum CockpitSectionTab {
   cockpitHud('COCKPIT', Icons.speed_rounded),
   multimediaHub('MULTIMEDIA', Icons.headphones_rounded),
-  blackboxCloud('BLACKBOX', Icons.cloud_done_rounded),
   trackMapGps('TRACK', Icons.map_rounded),
   digitalGarage('GARAGE', Icons.garage_rounded),
   ecuDiagnostics('ECU', Icons.memory_rounded),
+  blackboxCloud('BLACKBOX', Icons.cloud_done_rounded),
   settingsHub('AJUSTES', Icons.settings_rounded);
 
   final String label;
   final IconData icon;
   const CockpitSectionTab(this.label, this.icon);
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        CockpitSectionTab.cockpitHud => 'COCKPIT',
+        CockpitSectionTab.multimediaHub => 'MULTIMEDIA',
+        CockpitSectionTab.trackMapGps => 'TRACK',
+        CockpitSectionTab.digitalGarage => 'GARAGE',
+        CockpitSectionTab.ecuDiagnostics => 'ECU',
+        CockpitSectionTab.blackboxCloud => 'BLACKBOX',
+        CockpitSectionTab.settingsHub => l10n.pick('AJUSTES', 'SETTINGS'),
+      };
 }
 
 class CockpitTabNotifier extends Notifier<CockpitSectionTab> {
+  final List<CockpitSectionTab> _history = <CockpitSectionTab>[];
+
   @override
   CockpitSectionTab build() => CockpitSectionTab.cockpitHud;
 
-  void selectTab(CockpitSectionTab tab) => state = tab;
+  void _resetSettingsNavigation() {
+    ref.read(settingsMobileDetailOpenProvider.notifier).setOpen(false);
+    ref
+        .read(selectedSettingsCategoryProvider.notifier)
+        .select(SettingsCategory.displayPerformance);
+  }
+
+  void selectTab(
+    CockpitSectionTab tab, {
+    bool resetSettingsOnExitOrReselect = true,
+  }) {
+    final leavingSettings =
+        state == CockpitSectionTab.settingsHub && tab != state;
+    final enteringSettingsDirectly =
+        tab == CockpitSectionTab.settingsHub && resetSettingsOnExitOrReselect;
+
+    if (resetSettingsOnExitOrReselect &&
+        (leavingSettings || enteringSettingsDirectly)) {
+      _resetSettingsNavigation();
+    }
+
+    if (tab == state) return;
+
+    if (tab == CockpitSectionTab.cockpitHud) {
+      _history.clear();
+    } else {
+      if (_history.isEmpty || _history.last != state) {
+        _history.add(state);
+        if (_history.length > 12) {
+          _history.removeAt(0);
+        }
+      }
+    }
+    state = tab;
+  }
+
+  /// Abre un submenú específico de Ajustes (desde accesos directos fuera del dock).
+  void openSettingsCategory(SettingsCategory category) {
+    ref.read(selectedSettingsCategoryProvider.notifier).select(category);
+    ref.read(settingsMobileDetailOpenProvider.notifier).setOpen(true);
+    selectTab(
+      CockpitSectionTab.settingsHub,
+      resetSettingsOnExitOrReselect: false,
+    );
+  }
+
+  /// Gestiona el botón Atrás del sistema entre pestañas.
+  /// Devuelve `true` si se navegó hacia atrás, o `false` si ya está en Cockpit raíz.
+  bool handleBackNavigation() {
+    if (_history.isNotEmpty) {
+      final previous = _history.removeLast();
+      if (state == CockpitSectionTab.settingsHub &&
+          previous != CockpitSectionTab.settingsHub) {
+        _resetSettingsNavigation();
+      }
+      state = previous;
+      return true;
+    }
+    if (state != CockpitSectionTab.cockpitHud) {
+      if (state == CockpitSectionTab.settingsHub) {
+        _resetSettingsNavigation();
+      }
+      state = CockpitSectionTab.cockpitHud;
+      return true;
+    }
+    return false;
+  }
 }
 
 final cockpitTabProvider =
@@ -91,7 +170,7 @@ final screenWakeLockProvider = NotifierProvider<ScreenWakeLockNotifier, bool>(
 
 /// Barra inferior unificada para **RS Digital Cockpit**:
 /// - Izquierda: acceso rápido al cajón de apps (Car Launcher).
-/// - Centro: las 7 pestañas con indicador OBD en vivo en `ECU`.
+/// - Centro: las 7 pestañas (`COCKPIT`, `MULTIMEDIA`, `TRACK`, `GARAGE`, `ECU`, `BLACKBOX`, `AJUSTES`).
 /// - Derecha (pantallas anchas): silenciar alertas y reloj de cabina.
 class LauncherDockWidget extends ConsumerWidget {
   final VoidCallback? onOpenAppsDrawer;
@@ -101,13 +180,13 @@ class LauncherDockWidget extends ConsumerWidget {
     this.onOpenAppsDrawer,
   });
 
-  double _measureFullTabsWidth(BuildContext context) {
+  double _measureFullTabsWidth(BuildContext context, AppL10n l10n) {
     final textScaler = MediaQuery.textScalerOf(context);
     var totalWidth = 0.0;
     for (final tab in CockpitSectionTab.values) {
       final painter = TextPainter(
         text: TextSpan(
-          text: tab.label,
+          text: tab.localizedLabel(l10n),
           style: AppTheme.renaultSportHeaderStyle(
             fontSize: 12.0,
             color: Colors.white,
@@ -120,16 +199,17 @@ class LauncherDockWidget extends ConsumerWidget {
       // margen horizontal (6) + borde (2) + padding (24) + icono (16) + espacio (5) + texto
       totalWidth += 6.0 + 2.0 + 24.0 + 16.0 + 5.0 + painter.width;
     }
-    return totalWidth + 16.0;
+    return totalWidth + 18.0;
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final activeTab = ref.watch(cockpitTabProvider);
     final tabNotifier = ref.read(cockpitTabProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fullTabsWidth = _measureFullTabsWidth(context);
+    final fullTabsWidth = _measureFullTabsWidth(context, l10n);
 
     return LayoutBuilder(
       builder: (context, outerConstraints) {
@@ -156,7 +236,10 @@ class LauncherDockWidget extends ConsumerWidget {
               // 1. Botón Car Launcher / Apps Favoritas
               if (onOpenAppsDrawer != null) ...[
                 Tooltip(
-                  message: 'Apps favoritas / Car Launcher',
+                  message: l10n.pick(
+                    'Apps favoritas / Car Launcher',
+                    'Favorite apps / Car Launcher',
+                  ),
                   child: InkWell(
                     onTap: onOpenAppsDrawer,
                     borderRadius: BorderRadius.circular(10),
@@ -199,7 +282,7 @@ class LauncherDockWidget extends ConsumerWidget {
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 2.5),
                               child: Tooltip(
-                                message: tab.label,
+                                message: tab.localizedLabel(l10n),
                                 child: InkWell(
                                   onTap: () => tabNotifier.selectTab(tab),
                                   borderRadius: BorderRadius.circular(10),
@@ -290,7 +373,7 @@ class LauncherDockWidget extends ConsumerWidget {
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
-                                      tab.label,
+                                      tab.localizedLabel(l10n),
                                       style: AppTheme.renaultSportHeaderStyle(
                                         fontSize: 12.0,
                                         color: fgColor,
@@ -372,13 +455,15 @@ class _DockAudioMuteButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final enabled = ref.watch(
       cabinAudioAlertProvider.select((s) => s.enabled),
     );
     final primary = Theme.of(context).colorScheme.primary;
     return Tooltip(
-      message:
-          enabled ? 'Silenciar alertas de cabina' : 'Activar alertas de cabina',
+      message: enabled
+          ? l10n.pick('Silenciar alertas de cabina', 'Mute cabin alerts')
+          : l10n.pick('Activar alertas de cabina', 'Enable cabin alerts'),
       child: InkWell(
         onTap: () => ref.read(cabinAudioAlertProvider.notifier).toggleMute(),
         borderRadius: BorderRadius.circular(10),
