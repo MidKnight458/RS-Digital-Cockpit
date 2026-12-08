@@ -20,18 +20,28 @@ class ZeroToHundredSprintState {
   final ZeroToHundredPhase phase;
   final double liveSpeedKmh;
   final double elapsedSec;
+  final double? zeroToThirtySec;
   final double? zeroToSixtySec;
   final double? lastCompletedSec;
   final double? bestZeroToHundredSec;
+  final double? eighthMileSec;
+  final double? quarterMileSec;
+  final double runDistanceMeters;
+  final double targetDistanceMeters;
   final bool usingObdSpeed;
 
   const ZeroToHundredSprintState({
     this.phase = ZeroToHundredPhase.waitingForStop,
     this.liveSpeedKmh = 0.0,
     this.elapsedSec = 0.0,
+    this.zeroToThirtySec,
     this.zeroToSixtySec,
     this.lastCompletedSec,
     this.bestZeroToHundredSec,
+    this.eighthMileSec,
+    this.quarterMileSec,
+    this.runDistanceMeters = 0.0,
+    this.targetDistanceMeters = 402.336,
     this.usingObdSpeed = false,
   });
 
@@ -39,18 +49,28 @@ class ZeroToHundredSprintState {
     ZeroToHundredPhase? phase,
     double? liveSpeedKmh,
     double? elapsedSec,
+    double? zeroToThirtySec,
+    bool clearZeroToThirty = false,
     double? zeroToSixtySec,
     bool clearZeroToSixty = false,
     double? lastCompletedSec,
     bool clearLastCompleted = false,
     double? bestZeroToHundredSec,
     bool clearBest = false,
+    double? eighthMileSec,
+    bool clearEighthMile = false,
+    double? quarterMileSec,
+    bool clearQuarterMile = false,
+    double? runDistanceMeters,
+    double? targetDistanceMeters,
     bool? usingObdSpeed,
   }) {
     return ZeroToHundredSprintState(
       phase: phase ?? this.phase,
       liveSpeedKmh: liveSpeedKmh ?? this.liveSpeedKmh,
       elapsedSec: elapsedSec ?? this.elapsedSec,
+      zeroToThirtySec:
+          clearZeroToThirty ? null : (zeroToThirtySec ?? this.zeroToThirtySec),
       zeroToSixtySec:
           clearZeroToSixty ? null : (zeroToSixtySec ?? this.zeroToSixtySec),
       lastCompletedSec: clearLastCompleted
@@ -59,6 +79,12 @@ class ZeroToHundredSprintState {
       bestZeroToHundredSec: clearBest
           ? null
           : (bestZeroToHundredSec ?? this.bestZeroToHundredSec),
+      eighthMileSec:
+          clearEighthMile ? null : (eighthMileSec ?? this.eighthMileSec),
+      quarterMileSec:
+          clearQuarterMile ? null : (quarterMileSec ?? this.quarterMileSec),
+      runDistanceMeters: runDistanceMeters ?? this.runDistanceMeters,
+      targetDistanceMeters: targetDistanceMeters ?? this.targetDistanceMeters,
       usingObdSpeed: usingObdSpeed ?? this.usingObdSpeed,
     );
   }
@@ -799,8 +825,13 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
   static const double minValidSprintSec = 2.5;
   static const double maxValidSprintSec = 35.0;
 
+  static const double eighthMileMeters = 201.168;
+  static const double quarterMileMeters = 402.336;
+
   DateTime? _sprintStartedAt;
   DateTime? _lastObdSampleAt;
+  DateTime? _prevSampleAt;
+  double _prevSpeedKmh = 0.0;
   Timer? _tickTimer;
 
   @override
@@ -878,26 +909,99 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
     final safeSpeed = speedKmh.isFinite ? speedKmh.clamp(0.0, 320.0) : 0.0;
     var nextPhase = state.phase;
     var nextElapsed = state.elapsedSec;
+    var nextZeroThirty = state.zeroToThirtySec;
     var nextZeroSixty = state.zeroToSixtySec;
+    var nextEighth = state.eighthMileSec;
+    var nextQuarter = state.quarterMileSec;
+    var nextDistance = state.runDistanceMeters;
     var nextLast = state.lastCompletedSec;
     var nextBest = state.bestZeroToHundredSec;
 
+    double accumulateDistance(
+      double currentDistance,
+      DateTime started,
+      double? prevThirty,
+    ) {
+      if (_prevSampleAt == null) return currentDistance;
+      final dtSec = ts.difference(_prevSampleAt!).inMilliseconds / 1000.0;
+      if (dtSec <= 0 || dtSec > 4.0) return currentDistance;
+      final stepMeters = ((_prevSpeedKmh + safeSpeed) * 0.5 / 3.6) * dtSec;
+      final updated = currentDistance + stepMeters;
+      final prevElapsed =
+          _prevSampleAt!.difference(started).inMilliseconds / 1000.0;
+      final currElapsed = ts.difference(started).inMilliseconds / 1000.0;
+
+      if (nextEighth == null && updated >= eighthMileMeters && stepMeters > 0) {
+        final frac =
+            ((eighthMileMeters - currentDistance) / stepMeters).clamp(0.0, 1.0);
+        final crossing = prevElapsed + ((currElapsed - prevElapsed) * frac);
+        if (crossing >= 1.5 && crossing <= maxValidSprintSec) {
+          nextEighth = double.parse(crossing.toStringAsFixed(2));
+        }
+      }
+      if (nextQuarter == null &&
+          updated >= quarterMileMeters &&
+          stepMeters > 0) {
+        final frac = ((quarterMileMeters - currentDistance) / stepMeters)
+            .clamp(0.0, 1.0);
+        final crossing = prevElapsed + ((currElapsed - prevElapsed) * frac);
+        if (crossing >= 3.0 && crossing <= maxValidSprintSec) {
+          nextQuarter = double.parse(crossing.toStringAsFixed(2));
+        }
+      }
+      return updated;
+    }
+
     switch (state.phase) {
       case ZeroToHundredPhase.waitingForStop:
+        if (safeSpeed <= armStopThresholdKmh) {
+          nextPhase = ZeroToHundredPhase.armedReady;
+          nextElapsed = 0.0;
+          nextZeroThirty = null;
+          nextZeroSixty = null;
+          nextEighth = null;
+          nextQuarter = null;
+          nextDistance = 0.0;
+          _sprintStartedAt = null;
+          _stopUiTickTimer();
+        }
       case ZeroToHundredPhase.completed:
         if (safeSpeed <= armStopThresholdKmh) {
           nextPhase = ZeroToHundredPhase.armedReady;
           nextElapsed = 0.0;
+          nextZeroThirty = null;
           nextZeroSixty = null;
+          nextEighth = null;
+          nextQuarter = null;
+          nextDistance = 0.0;
           _sprintStartedAt = null;
           _stopUiTickTimer();
+        } else if (_sprintStartedAt != null) {
+          final elapsedAfter100 =
+              ts.difference(_sprintStartedAt!).inMilliseconds / 1000.0;
+          if (elapsedAfter100 <= maxValidSprintSec &&
+              (nextQuarter == null ||
+                  nextDistance < state.targetDistanceMeters)) {
+            nextDistance = accumulateDistance(
+              nextDistance,
+              _sprintStartedAt!,
+              nextZeroThirty,
+            );
+          }
         }
       case ZeroToHundredPhase.armedReady:
         if (safeSpeed > launchStartThresholdKmh) {
           nextPhase = ZeroToHundredPhase.running;
           _sprintStartedAt = ts;
           nextElapsed = 0.0;
+          nextZeroThirty = null;
           nextZeroSixty = null;
+          nextEighth = null;
+          nextQuarter = null;
+          nextDistance = 0.0;
+          if (safeSpeed >= 30.0) {
+            nextZeroThirty = 0.0;
+          }
           _startUiTickTimer();
         }
       case ZeroToHundredPhase.running:
@@ -913,7 +1017,11 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
         if (safeSpeed <= armStopThresholdKmh && elapsed >= 0.8) {
           nextPhase = ZeroToHundredPhase.armedReady;
           nextElapsed = 0.0;
+          nextZeroThirty = null;
           nextZeroSixty = null;
+          nextEighth = null;
+          nextQuarter = null;
+          nextDistance = 0.0;
           _sprintStartedAt = null;
           _stopUiTickTimer();
           break;
@@ -921,16 +1029,24 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
         if (elapsed > maxValidSprintSec) {
           nextPhase = ZeroToHundredPhase.waitingForStop;
           nextElapsed = 0.0;
+          nextZeroThirty = null;
+          nextEighth = null;
+          nextQuarter = null;
+          nextDistance = 0.0;
           _sprintStartedAt = null;
           _stopUiTickTimer();
           break;
         }
         nextElapsed = elapsed;
+        nextDistance =
+            accumulateDistance(nextDistance, started, nextZeroThirty);
+        if (nextZeroThirty == null && safeSpeed >= 30.0) {
+          nextZeroThirty = double.parse(elapsed.toStringAsFixed(2));
+        }
         if (nextZeroSixty == null && safeSpeed >= 60.0) {
           nextZeroSixty = double.parse(elapsed.toStringAsFixed(2));
         }
         if (safeSpeed >= 100.0) {
-          _sprintStartedAt = null;
           _stopUiTickTimer();
           if (elapsed >= minValidSprintSec && elapsed <= maxValidSprintSec) {
             final rounded = double.parse(elapsed.toStringAsFixed(2));
@@ -950,26 +1066,48 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
                   maxSpeedKmh: safeSpeed.round(),
                 );
           } else {
+            _sprintStartedAt = null;
             nextPhase = ZeroToHundredPhase.waitingForStop;
             nextElapsed = 0.0;
           }
         }
     }
 
+    _prevSpeedKmh = safeSpeed;
+    _prevSampleAt = ts;
+
     state = state.copyWith(
       phase: nextPhase,
       liveSpeedKmh: safeSpeed,
       elapsedSec: nextElapsed,
+      zeroToThirtySec: nextZeroThirty,
+      clearZeroToThirty: nextZeroThirty == null,
       zeroToSixtySec: nextZeroSixty,
       clearZeroToSixty: nextZeroSixty == null,
+      eighthMileSec: nextEighth,
+      clearEighthMile: nextEighth == null,
+      quarterMileSec: nextQuarter,
+      clearQuarterMile: nextQuarter == null,
+      runDistanceMeters: nextDistance,
       lastCompletedSec: nextLast,
       bestZeroToHundredSec: nextBest,
       usingObdSpeed: isObd,
     );
   }
 
+  void setTargetDistanceMeters(double meters) {
+    state = state.copyWith(targetDistanceMeters: meters.clamp(100.0, 1000.0));
+  }
+
+  void armManually() {
+    if (state.liveSpeedKmh <= armStopThresholdKmh) {
+      resetSprint();
+    }
+  }
+
   void resetSprint() {
     _sprintStartedAt = null;
+    _prevSampleAt = null;
     _stopUiTickTimer();
     final isStopped = state.liveSpeedKmh <= armStopThresholdKmh;
     state = state.copyWith(
@@ -977,7 +1115,11 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
           ? ZeroToHundredPhase.armedReady
           : ZeroToHundredPhase.waitingForStop,
       elapsedSec: 0.0,
+      clearZeroToThirty: true,
       clearZeroToSixty: true,
+      clearEighthMile: true,
+      clearQuarterMile: true,
+      runDistanceMeters: 0.0,
     );
   }
 }

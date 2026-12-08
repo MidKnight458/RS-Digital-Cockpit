@@ -3,11 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_provider.dart';
 import '../app_update/widgets/app_update_widgets.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
+import '../map_track/map_providers.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
+import '../rs_monitor/providers/rs_trip_session_provider.dart';
+import '../rs_monitor/screens/rs_monitor_workspace.dart';
+import '../rs_monitor/screens/rs_navigation_view.dart';
+import '../rs_monitor/widgets/rs_retro_widgets.dart';
+import '../sensors/g_force_sensor_service.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../settings/screens/settings_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
@@ -57,10 +64,15 @@ final cockpitPageControllerProvider =
 final obdPollingProfileSyncProvider = Provider<void>((ref) {
   final activeTab = ref.watch(cockpitTabProvider);
   final clusterPage = ref.watch(cockpitClusterPageProvider);
+  final uiStyle = ref.watch(cockpitUiStyleProvider);
   final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
 
   final ObdPollingProfile nextProfile;
-  if (activeTab == CockpitSectionTab.cockpitHud) {
+  if (uiStyle.isRetroRs &&
+      (activeTab == CockpitSectionTab.cockpitHud ||
+          activeTab == CockpitSectionTab.trackMapGps)) {
+    nextProfile = ObdPollingProfile.rsMonitorFast;
+  } else if (activeTab == CockpitSectionTab.cockpitHud) {
     nextProfile = clusterPage == CockpitClusterPage.rpmOnly
         ? ObdPollingProfile.rpmOnly
         : ObdPollingProfile.engineParameters;
@@ -94,6 +106,7 @@ class _CockpitDashboardScreenState
 
   void _handleSystemBack() {
     final activeTab = ref.read(cockpitTabProvider);
+    final uiStyle = ref.read(cockpitUiStyleProvider);
 
     // 1. Si está abierto un submenú móvil de Ajustes, volver a la lista de Ajustes
     if (activeTab == CockpitSectionTab.settingsHub &&
@@ -102,7 +115,15 @@ class _CockpitDashboardScreenState
       return;
     }
 
-    // 2. Si está en Cockpit viendo parámetros de motor, regresar al tacómetro
+    // 2. Si está en modo R.S. Monitor en una sub-pestaña secundaria, regresar a Instruments
+    if (uiStyle.isRetroRs &&
+        activeTab == CockpitSectionTab.cockpitHud &&
+        ref.read(rsRaceSubTabProvider) != RsRaceSubTab.instruments) {
+      ref.read(rsRaceSubTabProvider.notifier).select(RsRaceSubTab.instruments);
+      return;
+    }
+
+    // 3. Si está en Cockpit moderno viendo parámetros de motor, regresar al tacómetro
     if (activeTab == CockpitSectionTab.cockpitHud &&
         ref.read(cockpitClusterPageProvider) ==
             CockpitClusterPage.engineGauges) {
@@ -154,9 +175,11 @@ class _CockpitDashboardScreenState
   @override
   Widget build(BuildContext context) {
     final activeTab = ref.watch(cockpitTabProvider);
+    final uiStyle = ref.watch(cockpitUiStyleProvider);
     ref.watch(blackboxRealtimeProvider);
     ref.watch(obdPollingProfileSyncProvider);
     ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
+    ref.watch(tripSessionProvider.select((s) => s.startedAt));
 
     return PopScope(
       canPop: false,
@@ -164,56 +187,443 @@ class _CockpitDashboardScreenState
         if (didPop) return;
         _handleSystemBack();
       },
-      child: Scaffold(
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isLandscapeWide =
-                  constraints.maxWidth >= 800 && constraints.maxHeight >= 460;
+      child: uiStyle.isRetroRs
+          ? _RsRetroCockpitShell(
+              activeTab: activeTab,
+              onOpenAppsDrawer: () => showCabinAppsDrawerSheet(context),
+            )
+          : Scaffold(
+              body: SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isLandscapeWide = constraints.maxWidth >= 800 &&
+                        constraints.maxHeight >= 460;
 
-              return Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isLandscapeWide ? 14 : 10,
-                  vertical: 8,
-                ),
-                child: Column(
-                  children: [
-                    const AppUpdateAvailableBanner(),
+                    return Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isLandscapeWide ? 14 : 10,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        children: [
+                          const AppUpdateAvailableBanner(),
 
-                    // Contenido Principal Responsivo (sin barra superior)
-                    Expanded(
-                      child: switch (activeTab) {
-                        CockpitSectionTab.cockpitHud => isLandscapeWide
-                            ? const _LandscapeModularCockpitView()
-                            : const _CompactModularCockpitView(),
-                        CockpitSectionTab.multimediaHub =>
-                          const MultimediaHubScreen(),
-                        CockpitSectionTab.trackMapGps => const TrackMapScreen(
-                            isMiniLiveMap: false,
+                          // Contenido Principal Responsivo (sin barra superior)
+                          Expanded(
+                            child: switch (activeTab) {
+                              CockpitSectionTab.cockpitHud => isLandscapeWide
+                                  ? const _LandscapeModularCockpitView()
+                                  : const _CompactModularCockpitView(),
+                              CockpitSectionTab.multimediaHub =>
+                                const MultimediaHubScreen(),
+                              CockpitSectionTab.trackMapGps =>
+                                const TrackMapScreen(
+                                  isMiniLiveMap: false,
+                                ),
+                              CockpitSectionTab.digitalGarage =>
+                                const VehicleGarageScreen(),
+                              CockpitSectionTab.ecuDiagnostics =>
+                                const DtcDiagnosticSheet(),
+                              CockpitSectionTab.blackboxCloud =>
+                                const BlackboxHubScreen(),
+                              CockpitSectionTab.settingsHub =>
+                                const SettingsHubScreen(),
+                            },
                           ),
-                        CockpitSectionTab.digitalGarage =>
-                          const VehicleGarageScreen(),
-                        CockpitSectionTab.ecuDiagnostics =>
-                          const DtcDiagnosticSheet(),
-                        CockpitSectionTab.blackboxCloud =>
-                          const BlackboxHubScreen(),
-                        CockpitSectionTab.settingsHub =>
-                          const SettingsHubScreen(),
-                      },
-                    ),
-                    const SizedBox(height: 8),
+                          const SizedBox(height: 8),
 
-                    // Dock Inferior Unificado
-                    LauncherDockWidget(
-                      onOpenAppsDrawer: () => showCabinAppsDrawerSheet(context),
+                          // Dock Inferior Unificado
+                          LauncherDockWidget(
+                            onOpenAppsDrawer: () =>
+                                showCabinAppsDrawerSheet(context),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Shell completo estilo **R.S. Monitor** o **Renault LCD**, conservando los 7 botones inferiores.
+class _RsRetroCockpitShell extends ConsumerWidget {
+  final CockpitSectionTab activeTab;
+  final VoidCallback onOpenAppsDrawer;
+
+  const _RsRetroCockpitShell({
+    required this.activeTab,
+    required this.onOpenAppsDrawer,
+  });
+
+  String _headerTitle(CockpitSectionTab tab, AppL10n l10n, RsRetroPalette r) {
+    if (tab == CockpitSectionTab.cockpitHud) {
+      return r.style == CockpitUiStyle.renaultLcd
+          ? 'R.S. MONITOR'
+          : 'R.S. MONITOR';
+    }
+    return tab.localizedLabel(l10n);
+  }
+
+  Future<void> _confirmResetTrip(
+    BuildContext context,
+    WidgetRef ref,
+    AppL10n l10n,
+  ) async {
+    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          l10n.pick('¿REINICIAR VIAJE?', 'RESET TRIP?'),
+          style: AppTheme.rsMatrixStyle(fontSize: 18, color: retro.ink),
+        ),
+        content: Text(
+          l10n.pick(
+            'Reinicia el cronómetro, promedios y picos de viaje (Vehículo y Fuerzas G). Mantiene tu calibración y grabaciones.',
+            'Start a new average and peak session for Vehicle and G forces. Calibration and recordings stay intact.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.pick('CANCELAR', 'KEEP TRIP')),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.pick('REINICIAR', 'RESET TRIP')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      ref.read(tripSessionProvider.notifier).resetTrip();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
+    final tripDuration = ref.watch(
+      tripSessionProvider.select((s) => s.formattedDuration),
+    );
+    final obdAdapter = ref.watch(obdConnectionModeProvider);
+    final gState = ref.watch(gForceSensorProvider);
+    final hasGps = ref.watch(
+      trackMapTelemetryProvider.select((s) => s.hasRealGpsFix),
+    );
+
+    final obdStatusShort = obdAdapter.mode == ObdConnectionMode.trackSimulator
+        ? 'SIM'
+        : (obdAdapter.linkStatus == ObdLinkStatus.connectedEcuReady
+            ? 'ECU OK'
+            : (obdAdapter.isConnected ? 'ELM' : '--'));
+    final imuShort = gState.usingHardwareSensor ? 'IMU OK' : 'IMU --';
+    final gpsShort = hasGps ? 'GPS OK' : 'GPS --';
+
+    final BoxDecoration mainFrameDecoration;
+    if (retro.useBezel) {
+      mainFrameDecoration = BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFFEFA43A),
+            Color(0xFFEC982D),
+            Color(0xFFE79125),
+          ],
+        ),
+        border: Border.all(color: const Color(0xFF10110F), width: 3.5),
+      );
+    } else {
+      mainFrameDecoration = BoxDecoration(
+        color: retro.bg,
+        border: Border.all(color: retro.ink, width: 2.0),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: retro.chromeBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. Cabecera fija R.S. Monitor / Renault LCD
+              Container(
+                padding: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: retro.chromeLine, width: 2.0),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'RS DIGITAL COCKPIT / F4R 736',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              letterSpacing: 1.8,
+                              color: retro.useBezel
+                                  ? const Color(0xFFB8B9AB)
+                                  : retro.chromeInk,
+                            ),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _headerTitle(activeTab, l10n, retro),
+                              style: AppTheme.rsMatrixStyle(
+                                fontSize: 28,
+                                color: retro.chromeInk,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _RetroHeaderClock(
+                      color: retro.chromeInk,
+                      useSegments: retro.useBezel,
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          RsActionButton(
+                            label: l10n.pick('VIAJE', 'RESET TRIP'),
+                            sublabel: tripDuration,
+                            fontSize: 12.5,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            onPressed: () =>
+                                _confirmResetTrip(context, ref, l10n),
+                          ),
+                          const SizedBox(width: 6),
+                          RsActionButton(
+                            label: l10n.pick('TEMA', 'THEME'),
+                            fontSize: 13,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            onPressed: () =>
+                                showRsStylePickerDialog(context, ref),
+                          ),
+                          const SizedBox(width: 6),
+                          RsActionButton(
+                            label: 'APPS ↗',
+                            fontSize: 13,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            onPressed: onOpenAppsDrawer,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              );
-            },
+              ),
+
+              const SizedBox(height: 8),
+              const AppUpdateAvailableBanner(),
+
+              // 2. Panel principal enmarcado
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: mainFrameDecoration,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: retro.line, width: 1.0),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                obdAdapter.statusText.toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.rsMatrixStyle(
+                                  fontSize: 12,
+                                  color: retro.ink,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '$obdStatusShort · $imuShort · $gpsShort',
+                              style: AppTheme.rsMatrixStyle(
+                                fontSize: 12,
+                                color: retro.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: switch (activeTab) {
+                          CockpitSectionTab.cockpitHud =>
+                            const RsMonitorWorkspace(),
+                          CockpitSectionTab.trackMapGps =>
+                            const RsNavigationView(),
+                          CockpitSectionTab.digitalGarage =>
+                            const _RsGarageTabbedHost(),
+                          CockpitSectionTab.multimediaHub =>
+                            const MultimediaHubScreen(),
+                          CockpitSectionTab.ecuDiagnostics =>
+                            const DtcDiagnosticSheet(),
+                          CockpitSectionTab.blackboxCloud =>
+                            const BlackboxHubScreen(),
+                          CockpitSectionTab.settingsHub =>
+                            const SettingsHubScreen(),
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 4),
+              // 3. Footer técnico fino
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'OBD $obdStatusShort / $imuShort / $gpsShort',
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: 11,
+                      color: retro.chromeInk,
+                    ),
+                  ),
+                  Text(
+                    retro.style == CockpitUiStyle.rsMonitor
+                        ? 'R.S. MONITOR'
+                        : 'RENAULT LCD',
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: 11,
+                      color: retro.chromeInk,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+
+              // 4. Barra inferior con tus 7 botones originales en estilo R.S.
+              LauncherDockWidget(
+                onOpenAppsDrawer: onOpenAppsDrawer,
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RetroHeaderClock extends StatelessWidget {
+  final Color color;
+  final bool useSegments;
+
+  const _RetroHeaderClock({
+    required this.color,
+    required this.useSegments,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: Stream<int>.periodic(const Duration(seconds: 15), (i) => i),
+      builder: (_, __) {
+        final now = DateTime.now();
+        final text =
+            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+        return LayoutBuilder(
+          builder: (ctx, _) {
+            if (MediaQuery.sizeOf(ctx).width < 700) {
+              return const SizedBox.shrink();
+            }
+            return Text(
+              text,
+              style: useSegments
+                  ? AppTheme.rsSegmentStyle(fontSize: 26, color: color)
+                  : AppTheme.rsMatrixStyle(fontSize: 24, color: color),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Host del apartado GARAGE en modo R.S.: alterna entre cuadrícula 3x2 paginada
+/// estilo Vehicle Console y nuestro Garage completo (Combustible, Odómetro y Servicios).
+class _RsGarageTabbedHost extends StatefulWidget {
+  const _RsGarageTabbedHost();
+
+  @override
+  State<_RsGarageTabbedHost> createState() => _RsGarageTabbedHostState();
+}
+
+class _RsGarageTabbedHostState extends State<_RsGarageTabbedHost> {
+  int _mode = 0; // 0 = Instrumentos 3x2 paginados, 1 = Combustible & Servicios
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RsSubTabBar<int>(
+          items: <({int value, String label})>[
+            (
+              value: 0,
+              label: l10n.pick('INSTRUMENTOS VEHÍCULO', 'VEHICLE INSTRUMENTS'),
+            ),
+            (
+              value: 1,
+              label: l10n.pick(
+                'GARAGE, COMBUSTIBLE Y SERVICIOS',
+                'GARAGE, FUEL & SERVICE',
+              ),
+            ),
+          ],
+          selected: _mode,
+          onSelect: (m) => setState(() => _mode = m),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: _mode == 0
+              ? const RsVehicleInstrumentsPager()
+              : const VehicleGarageScreen(),
+        ),
+      ],
     );
   }
 }

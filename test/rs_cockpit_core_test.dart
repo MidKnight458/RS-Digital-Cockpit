@@ -5,11 +5,16 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/l10n/app_l10n.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/launcher/car_launcher_service.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/app_theme.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_readout_slots_provider.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_trip_session_provider.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/services/tactile_sound_service.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/sensors/g_force_sensor_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/providers/app_settings_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
@@ -17,6 +22,11 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/providers/t
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models/vehicle_garage_models.dart';
+
+class _TestGForceNotifier extends GForceSensorNotifier {
+  @override
+  GForceTelemetryState build() => const GForceTelemetryState();
+}
 
 void main() {
   group('1. Parser OBD-II KWP2000 (ECU Siemens Sirius 34 - F4R 736)', () {
@@ -804,6 +814,167 @@ void main() {
       const cfg = VehicleEngineConfig(fuelTankCapacityLiters: 48.0);
       final restoredCfg = VehicleEngineConfig.fromJson(cfg.toJson());
       expect(restoredCfg.fuelTankCapacityLiters, equals(48.0));
+    });
+  });
+
+  group(
+      '8. R.S. Monitor / Renault LCD, TripSession, Hold-3s Slots, Sonidos Táctiles y Drag Splits',
+      () {
+    test(
+        'CockpitUiStyleNotifier persiste y alterna Moderno / R.S. Monitor / Renault LCD',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(cockpitUiStyleProvider),
+          equals(CockpitUiStyle.modern));
+      await container.read(cockpitUiStyleProvider.notifier).cycleStyle();
+      expect(container.read(cockpitUiStyleProvider),
+          equals(CockpitUiStyle.rsMonitor));
+      expect(container.read(cockpitUiStyleProvider).isRetroRs, isTrue);
+
+      await container.read(cockpitUiStyleProvider.notifier).cycleStyle();
+      expect(container.read(cockpitUiStyleProvider),
+          equals(CockpitUiStyle.renaultLcd));
+
+      await container.read(cockpitUiStyleProvider.notifier).cycleStyle();
+      expect(container.read(cockpitUiStyleProvider),
+          equals(CockpitUiStyle.modern));
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('rs_cockpit_ui_style_v1'), equals('modern'));
+    });
+
+    test('TactileSoundNotifier guarda preset y acota volumen 0..100', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(tactileSoundProvider.notifier);
+      await notifier.setSound(TactileButtonSound.lcd);
+      await notifier.setVolumePercent(140);
+
+      final saved = container.read(tactileSoundProvider);
+      expect(saved.sound, equals(TactileButtonSound.lcd));
+      expect(saved.volumePercent, equals(100));
+
+      await notifier.setVolumePercent(-10);
+      expect(container.read(tactileSoundProvider).volumePercent, equals(0));
+    });
+
+    test(
+        'TripSessionNotifier acumula promedios ponderados por tiempo, picos G y resetTrip',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          obdTelemetryStreamProvider.overrideWith(
+            (_) => const Stream<ObdTelemetryFrame>.empty(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tripNotifier = container.read(tripSessionProvider.notifier);
+      final t0 = DateTime(2026, 12, 8, 19, 0, 0);
+      final frame1 = ObdTelemetryFrame.initial().copyWith(
+        speedKmh: 60,
+        rpm: 3000.0,
+        coolantTempC: 88.0,
+        batteryVolts: 14.1,
+      );
+      final frame2 = ObdTelemetryFrame.initial().copyWith(
+        speedKmh: 120,
+        rpm: 5000.0,
+        coolantTempC: 92.0,
+        batteryVolts: 13.7,
+      );
+
+      tripNotifier.ingestVehicleSample(frame1, now: t0);
+      tripNotifier.ingestVehicleSample(frame2,
+          now: t0.add(const Duration(seconds: 1)));
+
+      final spdStat =
+          container.read(tripSessionProvider).vehicleStats['speedKmh']!;
+      expect(spdStat.min, equals(60.0));
+      expect(spdStat.max, equals(120.0));
+      expect(spdStat.average, closeTo(100.0, 0.1));
+
+      tripNotifier.ingestGSample(
+        const GForceTelemetryState(
+            lateralG: 0.60, longitudinalG: 0.80, verticalG: 0.10),
+        now: t0,
+      );
+      expect(container.read(tripSessionProvider).peakHorizontalG,
+          closeTo(1.0, 0.01));
+
+      tripNotifier.resetTrip(now: t0.add(const Duration(seconds: 5)));
+      expect(container.read(tripSessionProvider).vehicleStats, isEmpty);
+      expect(container.read(tripSessionProvider).peakHorizontalG, equals(0.0));
+    });
+
+    test(
+        'RsReadoutSlotsNotifier persiste reemplazos de ranura y restaura Original',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final slots = container.read(rsReadoutSlotsProvider.notifier);
+      expect(slots.resolveSlot('race_inst_1', RsMetricId.rpm),
+          equals(RsMetricId.rpm));
+
+      await slots.setSlot('race_inst_1', RsMetricId.batteryVolts);
+      expect(
+        slots.resolveSlot('race_inst_1', RsMetricId.rpm),
+        equals(RsMetricId.batteryVolts),
+      );
+
+      await slots.resetSlot('race_inst_1');
+      expect(slots.resolveSlot('race_inst_1', RsMetricId.rpm),
+          equals(RsMetricId.rpm));
+    });
+
+    test(
+        'Cronómetro extendido registra 0-30, 0-60, 0-100 y ⅛ / ¼ milla por integración trapezoidal',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final sprint = container.read(zeroToHundredSprintProvider.notifier);
+      final t0 = DateTime(2026, 12, 8, 19, 10, 0);
+
+      sprint.ingestSpeedSample(0.0, now: t0, isObd: true);
+      expect(container.read(zeroToHundredSprintProvider).phase,
+          equals(ZeroToHundredPhase.armedReady));
+
+      // Lanzamiento constante ~36 m/s después de acelerar linealmente (~16s cubre > 402.34 m)
+      sprint.ingestSpeedSample(10.0,
+          now: t0.add(const Duration(seconds: 1)), isObd: true);
+      sprint.ingestSpeedSample(40.0,
+          now: t0.add(const Duration(seconds: 3)), isObd: true);
+      sprint.ingestSpeedSample(70.0,
+          now: t0.add(const Duration(seconds: 5)), isObd: true);
+      sprint.ingestSpeedSample(105.0,
+          now: t0.add(const Duration(seconds: 8)), isObd: true);
+      sprint.ingestSpeedSample(140.0,
+          now: t0.add(const Duration(seconds: 12)), isObd: true);
+      sprint.ingestSpeedSample(155.0,
+          now: t0.add(const Duration(seconds: 15)), isObd: true);
+      sprint.ingestSpeedSample(165.0,
+          now: t0.add(const Duration(seconds: 18)), isObd: true);
+
+      final state = container.read(zeroToHundredSprintProvider);
+      expect(state.phase, equals(ZeroToHundredPhase.completed));
+      expect(state.zeroToThirtySec, isNotNull);
+      expect(state.zeroToSixtySec, isNotNull);
+      expect(state.lastCompletedSec, closeTo(7.0, 0.05));
+      expect(state.eighthMileSec, isNotNull);
+      expect(state.quarterMileSec, isNotNull);
+      expect(state.quarterMileSec!, greaterThan(state.eighthMileSec!));
     });
   });
 }

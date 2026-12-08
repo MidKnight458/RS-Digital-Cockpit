@@ -6,10 +6,12 @@ import '../models/obd_telemetry_frame.dart';
 /// Perfil dinámico de sondeo K-Line (10.4 kbps) para evitar saturar el bus Bluetooth:
 /// - `rpmOnly`: 100% del ancho de banda a RPM (`010C1`) cuando el piloto ve el tacómetro.
 /// - `engineParameters`: 0% RPM; dedica el bus únicamente a los mini-gauges del motor F4R.
+/// - `rsMonitorFast`: alterna RPM rápido (`010C1`) con velocidad, TPS y refrigerante para R.S. Monitor.
 /// - `backgroundMinimal`: carga mínima en pestañas secundarias (solo velocidad `010D` lenta para odómetro).
 enum ObdPollingProfile {
   rpmOnly,
   engineParameters,
+  rsMonitorFast,
   backgroundMinimal,
 }
 
@@ -412,6 +414,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         ObdPollingProfile.engineParameters => includeExtendedPids
             ? 'PARÁMETROS F4R COMPLETOS (0% RPM)'
             : 'PARÁMETROS F4R BÁSICOS (0% RPM)',
+        ObdPollingProfile.rsMonitorFast =>
+          'R.S. MONITOR (RPM + VELOCIDAD + TPS + TEMP)',
         ObdPollingProfile.backgroundMinimal => 'MODO MÍNIMO EN SEGUNDO PLANO',
       };
       _appendLog('Perfil K-Line cambiado -> $modeLabel');
@@ -992,6 +996,110 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               'K-Line F4R (${kLineHz}Hz) -> ${coolant.toStringAsFixed(0)}°C | TPS:${tps.toStringAsFixed(0)}% | MAP:${mapKpa}kPa | ${volts.toStringAsFixed(1)}V',
             );
           }
+        } else if (activeProfile == ObdPollingProfile.rsMonitorFast) {
+          // Modo R.S. Monitor: ciclo par = RPM rápido, ciclo impar = velocidad/TPS/temperatura rotativos
+          const rsSecondary = <String>[
+            '010D',
+            '0111',
+            '010D',
+            '0105',
+            '010D',
+            '010F',
+            '0104',
+            'ATRV',
+          ];
+          final pollRpmThisTurn = cycleCount.isEven;
+          final nextCmd = pollRpmThisTurn
+              ? '010C'
+              : rsSecondary[paramSlotIndex % rsSecondary.length];
+          if (!pollRpmThisTurn) paramSlotIndex++;
+
+          final isAt = nextCmd.startsWith('AT');
+          final rawResp = await _sendCommandSerialized(
+            isAt ? nextCmd : _pidCmd(nextCmd),
+            timeoutMs: 900,
+          );
+          if (token != _sessionToken || !_pollingActive) break;
+
+          if (_isTimeoutOrEmpty(rawResp)) {
+            consecutiveTimeouts++;
+            if (consecutiveTimeouts >= 4) {
+              await _handleLinkLost(
+                token,
+                'Timeout consecutivo en R.S. Monitor OBD2. Reconectando...',
+              );
+              break;
+            }
+            continue;
+          }
+
+          consecutiveTimeouts = 0;
+          consecutiveIoErrors = 0;
+
+          if (!isAt && _isEcuUnavailableReply(rawResp)) {
+            _ecuReady = false;
+            _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+            continue;
+          }
+
+          responsesInWindow++;
+          final kLineHz = _updateKLineHz(
+            responsesInWindow: responsesInWindow,
+            windowStart: windowStart,
+            onReset: () {
+              responsesInWindow = 0;
+              windowStart = DateTime.now();
+            },
+          );
+
+          var rpmVal = _currentFrame.rpm;
+          var speed = _currentFrame.speedKmh;
+          var gear = _currentFrame.estimatedGear;
+          var tps = _currentFrame.throttleTps;
+          var coolant = _currentFrame.coolantTempC;
+          var load = _currentFrame.engineLoad;
+          var iat = _currentFrame.intakeAirTempC;
+          var volts = _currentFrame.batteryVolts;
+
+          switch (nextCmd) {
+            case '010C':
+              rpmVal = Sirius34KwpParser.parseRpm(rawResp) ?? rpmVal;
+              if (rpmVal < 300) rpmVal = 0.0;
+              gear = Sirius34KwpParser.estimateGearJc5129(rpmVal, speed);
+            case '010D':
+              final spd = Sirius34KwpParser.parseSpeedKmh(rawResp);
+              if (spd != null) {
+                speed = spd;
+                gear = Sirius34KwpParser.estimateGearJc5129(rpmVal, spd);
+              }
+            case '0111':
+              tps = Sirius34KwpParser.parseThrottleTps(rawResp) ?? tps;
+            case '0105':
+              coolant = Sirius34KwpParser.parseTemperatureC(rawResp, '4105') ??
+                  coolant;
+            case '0104':
+              load = Sirius34KwpParser.parseEngineLoad(rawResp) ?? load;
+            case '010F':
+              iat = Sirius34KwpParser.parseTemperatureC(rawResp, '410F') ?? iat;
+            case 'ATRV':
+              volts = Sirius34KwpParser.parseVoltage(rawResp) ?? volts;
+          }
+
+          _currentFrame = _currentFrame.copyWith(
+            rpm: rpmVal,
+            speedKmh: speed,
+            estimatedGear: gear,
+            throttleTps: tps,
+            engineLoad: load,
+            coolantTempC: coolant,
+            intakeAirTempC: iat,
+            batteryVolts: volts,
+            kLineHz: kLineHz,
+            isSimulator: false,
+            timestamp: DateTime.now(),
+          );
+          _emitCurrentFrame();
         } else {
           final rawSpd = await _sendCommandSerialized(
             _pidCmd('010D'),

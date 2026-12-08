@@ -10,6 +10,7 @@ import '../../cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
 import '../../cockpit_dashboard/widgets/cockpit_modular_cards.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
@@ -325,12 +326,133 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
     final notifier = ref.read(appSettingsProvider.notifier);
     final themeMode = ref.watch(themeModeProvider);
     final themeNotifier = ref.read(themeModeProvider.notifier);
+    final uiStyle = ref.watch(cockpitUiStyleProvider);
+    final uiStyleNotifier = ref.read(cockpitUiStyleProvider.notifier);
+    final tactile = ref.watch(tactileSoundProvider);
+    final tactileNotifier = ref.read(tactileSoundProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.style_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'ESTILO DE INTERFAZ (R.S. MONITOR / LCD)',
+                          'INTERFACE STYLE (R.S. MONITOR / LCD)',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.pick(
+                    'Alterna entre el panel moderno con tacómetro Sagem, la réplica naranja matriz R.S. Monitor o el tablero diurno Renault LCD conservando todas tus funciones y dock inferior.',
+                    'Switch between the modern Sagem dashboard, classic orange dot-matrix R.S. Monitor, or daylight backlit Renault LCD while keeping your bottom dock and all tools.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: CockpitUiStyle.values.map((style) {
+                    final selected = style == uiStyle;
+                    return InkWell(
+                      key: ValueKey<String>('ui_style_${style.name}'),
+                      onTap: () {
+                        tactileNotifier.playTap();
+                        uiStyleNotifier.setStyle(style);
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 230,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? primary.withValues(alpha: 0.16)
+                              : RenaultSportPalette.cardInsetBg(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: selected
+                                ? primary
+                                : RenaultSportPalette.cardInsetBorder(context),
+                            width: selected ? 2.0 : 1.0,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                ...style.swatchColors.map(
+                                  (c) => Container(
+                                    width: 14,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: c,
+                                      border: Border.all(
+                                        color: Colors.black26,
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    style.localizedLabel(l10n),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                if (selected)
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: primary,
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              style.localizedDetail(l10n),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: RenaultSportPalette.subtleText(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -575,6 +697,116 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         value: mode,
                       );
                     }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.touch_app_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'SONIDOS TÁCTILES DE BOTONES',
+                          'TACTILE BUTTON SOUNDS',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.pick(
+                    'Feedback acústico LCD sintetizado localmente al presionar botones y pestañas.',
+                    'Locally synthesized LCD acoustic feedback when tapping buttons and dock tabs.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: TactileButtonSound.values.map((snd) {
+                    final selected = tactile.sound == snd;
+                    return ChoiceChip(
+                      key: ValueKey<String>('tactile_sound_${snd.id}'),
+                      showCheckmark: false,
+                      selected: selected,
+                      selectedColor: primary.withValues(alpha: 0.22),
+                      side: BorderSide(
+                        color: selected
+                            ? primary
+                            : RenaultSportPalette.cardInsetBorder(context),
+                      ),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selected) ...[
+                            Icon(Icons.check_rounded, size: 15, color: primary),
+                            const SizedBox(width: 5),
+                          ],
+                          Text(snd.localizedLabel(l10n)),
+                        ],
+                      ),
+                      onSelected: (_) => tactileNotifier.setSound(snd),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      l10n.pick('Volumen táctil', 'Button volume'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${tactile.volumePercent}%',
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 13,
+                        color: primary,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: tactile.volumePercent.toDouble(),
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  onChanged: (v) => tactileNotifier.setVolumePercent(v.round()),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: tactile.sound == TactileButtonSound.off ||
+                            tactile.volumePercent <= 0
+                        ? null
+                        : () => tactileNotifier.preview(
+                              tactile.sound,
+                              tactile.volumePercent,
+                            ),
+                    icon: const Icon(Icons.volume_up_rounded, size: 17),
+                    label: Text(
+                      l10n.pick('PROBAR SONIDO', 'PREVIEW SOUND'),
+                    ),
                   ),
                 ),
               ],

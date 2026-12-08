@@ -1050,6 +1050,25 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     });
   }
 
+  /// Registra manualmente una vuelta completada desde el botón MARK LAP y reinicia el parcial.
+  void recordManualLapMarker() {
+    if (!state.isLapSessionActive || _currentLapStartedAt == null) return;
+    final now = DateTime.now();
+    final elapsedSec =
+        now.difference(_currentLapStartedAt!).inMilliseconds / 1000.0;
+    if (elapsedSec < 0.2) return;
+    final entry = TrackLapEntry(
+      lapNumber: state.completedLaps.length + 1,
+      durationSec: elapsedSec,
+      completedAt: now,
+    );
+    _currentLapStartedAt = now;
+    state = state.copyWith(
+      completedLaps: <TrackLapEntry>[...state.completedLaps, entry],
+      currentLapElapsedSec: 0.0,
+    );
+  }
+
   /// Detiene el cronómetro actual (sube las vueltas registradas si hubo al menos una)
   Future<void> stopLapSession() async {
     _lapStopwatchTimer?.cancel();

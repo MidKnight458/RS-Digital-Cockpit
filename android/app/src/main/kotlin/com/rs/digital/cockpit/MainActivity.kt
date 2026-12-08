@@ -52,6 +52,10 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -89,6 +93,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val disconnectExecutor = Executors.newSingleThreadExecutor()
     private val geocodeExecutor = Executors.newSingleThreadExecutor()
     private val toneExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var lastButtonSoundAtMs: Long = 0L
     private val appListExecutor = Executors.newSingleThreadExecutor()
     private val ioLock = Any()
 
@@ -358,6 +364,18 @@ class MainActivity : FlutterFragmentActivity() {
                         val gapMs = call.argument<Int>("gapMs") ?: 60
                         toneExecutor.execute {
                             playSynthesizedTone(freqHz, durationMs, volume, repeatCount, gapMs)
+                        }
+                        result.success(true)
+                    }
+                    "playButtonSound" -> {
+                        val soundId = call.argument<String>("soundId") ?: "soft"
+                        val volume = call.argument<Double>("volume") ?: 0.3
+                        val nowMs = SystemClock.elapsedRealtime()
+                        if (soundId != "off" && volume > 0.0 && nowMs - lastButtonSoundAtMs >= 35L) {
+                            lastButtonSoundAtMs = nowMs
+                            toneExecutor.execute {
+                                playSynthesizedButtonSound(soundId, volume)
+                            }
                         }
                         result.success(true)
                     }
@@ -1536,6 +1554,65 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
+        val totalMs = (safeDurationMs * safeRepeats) + (safeGapMs * (safeRepeats - 1)) + 30L
+        playPcmSonification(pcm, sampleRate, totalMs)
+    }
+
+    private fun playSynthesizedButtonSound(soundId: String, volume: Double) {
+        val sampleRate = 22050
+        val safeVol = volume.coerceIn(0.0, 1.0)
+        if (safeVol <= 0.0 || soundId == "off") return
+
+        val durationSec = when (soundId) {
+            "soft" -> 0.065
+            "lcd" -> 0.100
+            "chime" -> 0.190
+            else -> return
+        }
+        val totalSamples = (sampleRate * durationSec).roundToInt().coerceAtLeast(1)
+        val raw = DoubleArray(totalSamples)
+        var seed = 731L
+        var peak = 0.0
+
+        for (i in 0 until totalSamples) {
+            val t = i.toDouble() / sampleRate.toDouble()
+            var value = 0.0
+            when (soundId) {
+                "soft" -> {
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val noise = (seed.toDouble() / 4294967296.0) * 2.0 - 1.0
+                    value = (0.9 * sin(2.0 * PI * 1350.0 * t) + 0.1 * noise) * exp(-t * 24.0)
+                }
+                "lcd" -> {
+                    value = sin(2.0 * PI * 1600.0 * t) + 0.12 * sin(2.0 * PI * 4800.0 * t)
+                }
+                "chime" -> {
+                    val local = if (t < 0.080) t else t - 0.110
+                    if (local >= 0.0 && local < 0.080) {
+                        val freq = if (t < 0.080) 1050.0 else 1400.0
+                        val noteEnv = min(1.0, min(local / 0.004, (0.080 - local) / 0.008))
+                        value = sin(2.0 * PI * freq * local) * noteEnv
+                    }
+                }
+            }
+            val env = min(1.0, min(t / 0.002, (durationSec - t) / 0.004)).coerceAtLeast(0.0)
+            val sample = value * env
+            raw[i] = sample
+            peak = max(peak, abs(sample))
+        }
+
+        val scale = if (peak > 0.0) (0.92 * safeVol) / peak else 0.0
+        val pcm = ShortArray(totalSamples) { idx ->
+            (raw[idx] * scale * Short.MAX_VALUE)
+                .roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+        val totalMs = (durationSec * 1000.0).roundToInt() + 25L
+        playPcmSonification(pcm, sampleRate, totalMs)
+    }
+
+    private fun playPcmSonification(pcm: ShortArray, sampleRate: Int, totalMs: Long) {
         var track: AudioTrack? = null
         try {
             track = AudioTrack.Builder()
@@ -1558,7 +1635,6 @@ class MainActivity : FlutterFragmentActivity() {
 
             track.write(pcm, 0, pcm.size)
             track.play()
-            val totalMs = (safeDurationMs * safeRepeats) + (safeGapMs * (safeRepeats - 1)) + 30L
             Thread.sleep(totalMs)
         } catch (_: Exception) {
         } finally {

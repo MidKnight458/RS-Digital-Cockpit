@@ -89,6 +89,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    final uiStyle = ref.watch(cockpitUiStyleProvider);
     final splashBoot = ref.watch(splashBootProvider);
     final onboarding = ref.watch(onboardingProvider);
     final pilotProfile = ref.watch(pilotAuthProvider);
@@ -97,6 +98,24 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     if (onboarding.isCompleted) {
       // Mantiene activo el flujo GPS/odómetro aunque el conductor no abra TRACK ni Mini-Mapa
       ref.watch(trackMapTelemetryProvider.select((s) => s.hasRealGpsFix));
+    }
+
+    final ThemeMode effectiveThemeMode;
+    final ThemeData effectiveLightTheme;
+    final ThemeData effectiveDarkTheme;
+    switch (uiStyle) {
+      case CockpitUiStyle.modern:
+        effectiveThemeMode = themeMode;
+        effectiveLightTheme = AppTheme.daylightCupTheme;
+        effectiveDarkTheme = AppTheme.nightStageTheme;
+      case CockpitUiStyle.rsMonitor:
+        effectiveThemeMode = ThemeMode.dark;
+        effectiveLightTheme = AppTheme.rsMonitorTheme;
+        effectiveDarkTheme = AppTheme.rsMonitorTheme;
+      case CockpitUiStyle.renaultLcd:
+        effectiveThemeMode = ThemeMode.light;
+        effectiveLightTheme = AppTheme.renaultLcdTheme;
+        effectiveDarkTheme = AppTheme.renaultLcdTheme;
     }
 
     return MaterialApp(
@@ -111,9 +130,9 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
       ],
       localeResolutionCallback: (deviceLocale, _) =>
           AppL10n.resolveLocale(deviceLocale),
-      themeMode: themeMode,
-      theme: AppTheme.daylightCupTheme,
-      darkTheme: AppTheme.nightStageTheme,
+      themeMode: effectiveThemeMode,
+      theme: effectiveLightTheme,
+      darkTheme: effectiveDarkTheme,
       builder: (context, child) {
         return HudNotificationWrapper(
           child: child ?? const SizedBox.shrink(),

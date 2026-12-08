@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../onboarding/onboarding_provider.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../settings/models/app_settings_models.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../splash/rs_splash_screen.dart';
@@ -180,17 +181,23 @@ class LauncherDockWidget extends ConsumerWidget {
     this.onOpenAppsDrawer,
   });
 
-  double _measureFullTabsWidth(BuildContext context, AppL10n l10n) {
+  double _measureFullTabsWidth(
+    BuildContext context,
+    AppL10n l10n,
+    RsRetroPalette? retro,
+  ) {
     final textScaler = MediaQuery.textScalerOf(context);
     var totalWidth = 0.0;
     for (final tab in CockpitSectionTab.values) {
       final painter = TextPainter(
         text: TextSpan(
           text: tab.localizedLabel(l10n),
-          style: AppTheme.renaultSportHeaderStyle(
-            fontSize: 12.0,
-            color: Colors.white,
-          ),
+          style: retro != null
+              ? AppTheme.rsMatrixStyle(fontSize: 13.0, color: retro.chromeInk)
+              : AppTheme.renaultSportHeaderStyle(
+                  fontSize: 12.0,
+                  color: Colors.white,
+                ),
         ),
         textDirection: TextDirection.ltr,
         textScaler: textScaler,
@@ -207,47 +214,78 @@ class LauncherDockWidget extends ConsumerWidget {
     final l10n = context.l10n;
     final activeTab = ref.watch(cockpitTabProvider);
     final tabNotifier = ref.read(cockpitTabProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fullTabsWidth = _measureFullTabsWidth(context, l10n);
+    final fullTabsWidth = _measureFullTabsWidth(context, l10n, retro);
 
     return LayoutBuilder(
       builder: (context, outerConstraints) {
-        final showRightCluster = outerConstraints.maxWidth >= 860;
+        final showRightCluster =
+            outerConstraints.maxWidth >= 860 && retro == null;
+
+        final dockRadius =
+            retro != null ? BorderRadius.zero : BorderRadius.circular(16);
+        final itemRadius =
+            retro != null ? BorderRadius.zero : BorderRadius.circular(10);
+        final dockBg = retro != null
+            ? retro.chromeBg
+            : (isDark ? const Color(0xFF141820) : Colors.white);
+        final dockBorder = retro != null
+            ? retro.chromeLine
+            : (isDark
+                ? RenaultSportPalette.speedlineCardBorder
+                : RenaultSportPalette.daylightBorder);
+        final retroActiveBg = retro != null
+            ? (retro.useBezel ? const Color(0xFFE9A143) : retro.inverseBg)
+            : primary;
+        final retroActiveFg = retro != null
+            ? (retro.useBezel ? const Color(0xFF291B09) : retro.inverseFg)
+            : (isDark ? Colors.black : Colors.white);
+        final retroInactiveBg = retro != null && retro.useBezel
+            ? const Color(0xFF2B2C29)
+            : Colors.transparent;
+        final retroInactiveFg = retro != null
+            ? retro.chromeInk
+            : Theme.of(context).colorScheme.onSurface;
+        final retroBorderColor = retro != null
+            ? (retro.useBezel ? retro.chromeLine : retro.ink)
+            : primary;
 
         return Container(
           width: double.infinity,
           padding: EdgeInsets.symmetric(
             horizontal: outerConstraints.maxWidth < 600 ? 6 : 10,
-            vertical: 7,
+            vertical: retro != null ? 5 : 7,
           ),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF141820) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            color: dockBg,
+            borderRadius: dockRadius,
             border: Border.all(
-              color: isDark
-                  ? RenaultSportPalette.speedlineCardBorder
-                  : RenaultSportPalette.daylightBorder,
-              width: 1.2,
+              color: dockBorder,
+              width: retro != null ? 1.5 : 1.2,
             ),
           ),
           child: Row(
             children: [
-              // 1. Botón Car Launcher / Apps Favoritas
-              if (onOpenAppsDrawer != null) ...[
+              // 1. Botón Car Launcher / Apps Favoritas (oculto en dock si retro ya lo tiene en cabecera)
+              if (onOpenAppsDrawer != null && retro == null) ...[
                 Tooltip(
                   message: l10n.pick(
                     'Apps favoritas / Car Launcher',
                     'Favorite apps / Car Launcher',
                   ),
                   child: InkWell(
-                    onTap: onOpenAppsDrawer,
-                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      ref.read(tactileSoundProvider.notifier).playTap();
+                      onOpenAppsDrawer!();
+                    },
+                    borderRadius: itemRadius,
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: itemRadius,
                         border: Border.all(
                           color: primary.withValues(alpha: 0.45),
                         ),
@@ -263,7 +301,7 @@ class LauncherDockWidget extends ConsumerWidget {
                 const SizedBox(width: 6),
               ],
 
-              // 2. Pestañas centradas (texto+icono si cabe, solo icono si es angosto)
+              // 2. Tus 7 pestañas originales (texto+icono si cabe, solo icono si es angosto)
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, centerConstraints) {
@@ -274,9 +312,8 @@ class LauncherDockWidget extends ConsumerWidget {
                       return Row(
                         children: CockpitSectionTab.values.map((tab) {
                           final selected = tab == activeTab;
-                          final fgColor = selected
-                              ? (isDark ? Colors.black : Colors.white)
-                              : Theme.of(context).colorScheme.onSurface;
+                          final fgColor =
+                              selected ? retroActiveFg : retroInactiveFg;
                           return Expanded(
                             child: Padding(
                               padding:
@@ -284,23 +321,33 @@ class LauncherDockWidget extends ConsumerWidget {
                               child: Tooltip(
                                 message: tab.localizedLabel(l10n),
                                 child: InkWell(
-                                  onTap: () => tabNotifier.selectTab(tab),
-                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () {
+                                    ref
+                                        .read(tactileSoundProvider.notifier)
+                                        .playTap();
+                                    tabNotifier.selectTab(tab);
+                                  },
+                                  borderRadius: itemRadius,
                                   child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 160),
+                                    duration: const Duration(milliseconds: 140),
                                     padding:
                                         const EdgeInsets.symmetric(vertical: 8),
                                     decoration: BoxDecoration(
                                       color: selected
-                                          ? primary
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(10),
+                                          ? retroActiveBg
+                                          : retroInactiveBg,
+                                      borderRadius: itemRadius,
                                       border: Border.all(
-                                        color: selected
-                                            ? primary
-                                            : (isDark
-                                                ? Colors.white12
-                                                : Colors.black12),
+                                        width: retro != null ? 1.8 : 1.0,
+                                        color: retro != null
+                                            ? (selected
+                                                ? retroActiveBg
+                                                : retroBorderColor)
+                                            : (selected
+                                                ? primary
+                                                : (isDark
+                                                    ? Colors.white12
+                                                    : Colors.black12)),
                                       ),
                                     ),
                                     child: Center(
@@ -337,30 +384,40 @@ class LauncherDockWidget extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: CockpitSectionTab.values.map((tab) {
                           final selected = tab == activeTab;
-                          final fgColor = selected
-                              ? (isDark ? Colors.black : Colors.white)
-                              : Theme.of(context).colorScheme.onSurface;
+                          final fgColor =
+                              selected ? retroActiveFg : retroInactiveFg;
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: InkWell(
-                              onTap: () => tabNotifier.selectTab(tab),
-                              borderRadius: BorderRadius.circular(10),
+                              onTap: () {
+                                ref
+                                    .read(tactileSoundProvider.notifier)
+                                    .playTap();
+                                tabNotifier.selectTab(tab);
+                              },
+                              borderRadius: itemRadius,
                               child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
+                                duration: const Duration(milliseconds: 140),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color:
-                                      selected ? primary : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: selected
+                                      ? retroActiveBg
+                                      : retroInactiveBg,
+                                  borderRadius: itemRadius,
                                   border: Border.all(
-                                    color: selected
-                                        ? primary
-                                        : (isDark
-                                            ? Colors.white12
-                                            : Colors.black12),
+                                    width: retro != null ? 1.8 : 1.0,
+                                    color: retro != null
+                                        ? (selected
+                                            ? retroActiveBg
+                                            : retroBorderColor)
+                                        : (selected
+                                            ? primary
+                                            : (isDark
+                                                ? Colors.white12
+                                                : Colors.black12)),
                                   ),
                                 ),
                                 child: Row(
@@ -374,10 +431,15 @@ class LauncherDockWidget extends ConsumerWidget {
                                     const SizedBox(width: 5),
                                     Text(
                                       tab.localizedLabel(l10n),
-                                      style: AppTheme.renaultSportHeaderStyle(
-                                        fontSize: 12.0,
-                                        color: fgColor,
-                                      ),
+                                      style: retro != null
+                                          ? AppTheme.rsMatrixStyle(
+                                              fontSize: 13.0,
+                                              color: fgColor,
+                                            )
+                                          : AppTheme.renaultSportHeaderStyle(
+                                              fontSize: 12.0,
+                                              color: fgColor,
+                                            ),
                                     ),
                                     if (tab ==
                                         CockpitSectionTab.ecuDiagnostics) ...[
@@ -396,7 +458,7 @@ class LauncherDockWidget extends ConsumerWidget {
                 ),
               ),
 
-              // 3. Bloque derecho en pantallas anchas: Silenciar alertas + Reloj
+              // 3. Bloque derecho en pantallas anchas (solo modo moderno)
               if (showRightCluster) ...[
                 const SizedBox(width: 6),
                 const _DockAudioMuteButton(),

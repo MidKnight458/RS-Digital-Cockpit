@@ -1,5 +1,170 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../l10n/app_l10n.dart';
+
+/// Estilos globales de interfaz disponibles en **RS Digital Cockpit**.
+enum CockpitUiStyle {
+  modern,
+  rsMonitor,
+  renaultLcd;
+
+  bool get isRetroRs => this != CockpitUiStyle.modern;
+
+  List<Color> get swatchColors => switch (this) {
+        CockpitUiStyle.modern => const <Color>[
+            RenaultSportPalette.nightCarbonBg,
+            RenaultSportPalette.sagemAmberOrange,
+            RenaultSportPalette.siriusLiquidYellow,
+          ],
+        CockpitUiStyle.rsMonitor => const <Color>[
+            Color(0xFF090604),
+            Color(0xFFFF651A),
+            Color(0xFFA53E12),
+          ],
+        CockpitUiStyle.renaultLcd => const <Color>[
+            Color(0xFFEC982D),
+            Color(0xFF291B09),
+            Color(0xFF222321),
+          ],
+      };
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        CockpitUiStyle.modern => l10n.pick('RS Moderno', 'RS Modern'),
+        CockpitUiStyle.rsMonitor => 'R.S. Monitor',
+        CockpitUiStyle.renaultLcd => 'Renault LCD',
+      };
+
+  String localizedDetail(AppL10n l10n) => switch (this) {
+        CockpitUiStyle.modern => l10n.pick(
+            'Tarjetas modernas claro/oscuro con tacómetro Sagem y mapa en vivo.',
+            'Modern dark/light cards with Sagem tachometer and live track map.',
+          ),
+        CockpitUiStyle.rsMonitor => l10n.pick(
+            'Matriz naranja sobre negro (#090604) estilo R.S. Monitor clásico.',
+            'Orange dot-matrix on black (#090604) in classic R.S. Monitor style.',
+          ),
+        CockpitUiStyle.renaultLcd => l10n.pick(
+            'Pantalla ámbar retroiluminada con 7 segmentos dentro de bisel oscuro.',
+            'Orange backlit LCD with 7-segment digits inside a charcoal bezel.',
+          ),
+      };
+
+  static CockpitUiStyle fromName(String? raw) {
+    return CockpitUiStyle.values.firstWhere(
+      (s) => s.name == raw,
+      orElse: () => CockpitUiStyle.modern,
+    );
+  }
+}
+
+/// Extensión de tema para los modos retro monocromáticos (**R.S. Monitor** y **Renault LCD**).
+@immutable
+class RsRetroPalette extends ThemeExtension<RsRetroPalette> {
+  final CockpitUiStyle style;
+  final Color bg;
+  final Color ink;
+  final Color accent;
+  final Color line;
+  final Color panel;
+  final Color muted;
+  final Color chromeBg;
+  final Color chromeInk;
+  final Color chromeLine;
+  final Color inverseBg;
+  final Color inverseFg;
+  final bool useBezel;
+
+  const RsRetroPalette({
+    required this.style,
+    required this.bg,
+    required this.ink,
+    required this.accent,
+    required this.line,
+    required this.panel,
+    required this.muted,
+    required this.chromeBg,
+    required this.chromeInk,
+    required this.chromeLine,
+    required this.inverseBg,
+    required this.inverseFg,
+    required this.useBezel,
+  });
+
+  static const RsRetroPalette rsMonitor = RsRetroPalette(
+    style: CockpitUiStyle.rsMonitor,
+    bg: Color(0xFF090604),
+    ink: Color(0xFFFF651A),
+    accent: Color(0xFFFF651A),
+    line: Color(0xFFA53E12),
+    panel: Color(0xFF090604),
+    muted: Color(0xFFE75C18),
+    chromeBg: Color(0xFF090604),
+    chromeInk: Color(0xFFFF651A),
+    chromeLine: Color(0xFFA53E12),
+    inverseBg: Color(0xFFFF651A),
+    inverseFg: Color(0xFF090604),
+    useBezel: false,
+  );
+
+  static const RsRetroPalette renaultLcd = RsRetroPalette(
+    style: CockpitUiStyle.renaultLcd,
+    bg: Color(0xFFEC982D),
+    ink: Color(0xFF291B09),
+    accent: Color(0xFF382508),
+    line: Color(0xFFA6671E),
+    panel: Color(0xFFE9982F),
+    muted: Color(0xFF503415),
+    chromeBg: Color(0xFF222321),
+    chromeInk: Color(0xFFE9A143),
+    chromeLine: Color(0xFF464641),
+    inverseBg: Color(0xFF291B09),
+    inverseFg: Color(0xFFEC982D),
+    useBezel: true,
+  );
+
+  static RsRetroPalette? maybeOf(BuildContext context) =>
+      Theme.of(context).extension<RsRetroPalette>();
+
+  @override
+  RsRetroPalette copyWith({
+    CockpitUiStyle? style,
+    Color? bg,
+    Color? ink,
+    Color? accent,
+    Color? line,
+    Color? panel,
+    Color? muted,
+    Color? chromeBg,
+    Color? chromeInk,
+    Color? chromeLine,
+    Color? inverseBg,
+    Color? inverseFg,
+    bool? useBezel,
+  }) {
+    return RsRetroPalette(
+      style: style ?? this.style,
+      bg: bg ?? this.bg,
+      ink: ink ?? this.ink,
+      accent: accent ?? this.accent,
+      line: line ?? this.line,
+      panel: panel ?? this.panel,
+      muted: muted ?? this.muted,
+      chromeBg: chromeBg ?? this.chromeBg,
+      chromeInk: chromeInk ?? this.chromeInk,
+      chromeLine: chromeLine ?? this.chromeLine,
+      inverseBg: inverseBg ?? this.inverseBg,
+      inverseFg: inverseFg ?? this.inverseFg,
+      useBezel: useBezel ?? this.useBezel,
+    );
+  }
+
+  @override
+  RsRetroPalette lerp(
+      covariant ThemeExtension<RsRetroPalette>? other, double t) {
+    if (other is! RsRetroPalette) return this;
+    return t < 0.5 ? this : other;
+  }
+}
 
 /// Paleta cromática y tipográfica oficial:
 /// "RENAULT SPORT 2004 PHASE 2 REFORGED"
@@ -36,44 +201,74 @@ class RenaultSportPalette {
       Theme.of(context).brightness == Brightness.dark;
 
   /// Verde de cambio y estado OK: neón en oscuro, esmeralda profundo en claro.
-  static Color shiftGreen(BuildContext context) =>
-      _isDark(context) ? oemShiftGreen : const Color(0xFF047857);
+  static Color shiftGreen(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.ink;
+    return _isDark(context) ? oemShiftGreen : const Color(0xFF047857);
+  }
 
   /// Amarillo/Ámbar de acento: Sirius Liquid Yellow en oscuro, ámbar cálido oscuro en claro.
-  static Color accentGold(BuildContext context) =>
-      _isDark(context) ? siriusLiquidYellow : const Color(0xFFB45309);
+  static Color accentGold(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.accent;
+    return _isDark(context) ? siriusLiquidYellow : const Color(0xFFB45309);
+  }
 
   /// Cian de métrica secundaria: CyanAccent en oscuro, azul petróleo oscuro en claro.
-  static Color accentCyan(BuildContext context) =>
-      _isDark(context) ? const Color(0xFF22D3EE) : const Color(0xFF0369A1);
+  static Color accentCyan(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.ink;
+    return _isDark(context) ? const Color(0xFF22D3EE) : const Color(0xFF0369A1);
+  }
 
   /// Azul de acento/iconos: azul cielo brillante en oscuro (no se pierde), Mondial Blue en claro.
-  static Color accentBlue(BuildContext context) =>
-      _isDark(context) ? const Color(0xFF38BDF8) : mondialBlue;
+  static Color accentBlue(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.accent;
+    return _isDark(context) ? const Color(0xFF38BDF8) : mondialBlue;
+  }
 
   /// Fondo interior secundario dentro de tarjetas.
-  static Color cardInsetBg(BuildContext context) =>
-      _isDark(context) ? Colors.black26 : const Color(0xFFF1F5F9);
+  static Color cardInsetBg(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.panel;
+    return _isDark(context) ? Colors.black26 : const Color(0xFFF1F5F9);
+  }
 
   /// Borde interior sutil para sub-paneles.
-  static Color cardInsetBorder(BuildContext context) =>
-      _isDark(context) ? Colors.white12 : const Color(0xFFCBD5E1);
+  static Color cardInsetBorder(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.line;
+    return _isDark(context) ? Colors.white12 : const Color(0xFFCBD5E1);
+  }
 
   /// Texto secundario legible en cualquier fondo de tarjeta.
-  static Color subtleText(BuildContext context) =>
-      _isDark(context) ? Colors.white60 : const Color(0xFF475569);
+  static Color subtleText(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.muted;
+    return _isDark(context) ? Colors.white60 : const Color(0xFF475569);
+  }
 
   /// Fondo de controles flotantes sobre Google Maps (chips, botones de mapa).
-  static Color mapOverlayBg(BuildContext context) =>
-      _isDark(context) ? const Color(0xEB141820) : const Color(0xF5FFFFFF);
+  static Color mapOverlayBg(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.bg.withValues(alpha: 0.94);
+    return _isDark(context) ? const Color(0xEB141820) : const Color(0xF5FFFFFF);
+  }
 
   /// Color de texto/iconos en controles flotantes sobre Google Maps.
-  static Color mapOverlayFg(BuildContext context) =>
-      _isDark(context) ? Colors.white : const Color(0xFF0F172A);
+  static Color mapOverlayFg(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.ink;
+    return _isDark(context) ? Colors.white : const Color(0xFF0F172A);
+  }
 
   /// Borde de controles flotantes sobre Google Maps.
-  static Color mapOverlayBorder(BuildContext context) =>
-      _isDark(context) ? Colors.white24 : const Color(0xFFCBD5E1);
+  static Color mapOverlayBorder(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) return retro.ink;
+    return _isDark(context) ? Colors.white24 : const Color(0xFFCBD5E1);
+  }
 }
 
 /// Skins de instrumentos disponibles (100% libres)
@@ -123,6 +318,48 @@ class AppTheme {
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
+      fontFeatures: const <FontFeature>[
+        FontFeature.tabularFigures(),
+      ],
+    );
+  }
+
+  /// Tipografía matriz 5x7 offline del modo R.S. Monitor / Renault LCD.
+  static TextStyle rsMatrixStyle({
+    required double fontSize,
+    required Color color,
+    double letterSpacing = 0.6,
+    FontWeight fontWeight = FontWeight.w400,
+    double? height,
+  }) {
+    return TextStyle(
+      fontFamily: 'VehicleLcdMatrix',
+      fontFamilyFallback: const <String>['monospace'],
+      fontSize: fontSize,
+      color: color,
+      letterSpacing: letterSpacing,
+      fontWeight: fontWeight,
+      height: height,
+      fontFeatures: const <FontFeature>[
+        FontFeature.tabularFigures(),
+      ],
+    );
+  }
+
+  /// Tipografía de 7 segmentos offline para lecturas grandes de Renault LCD.
+  static TextStyle rsSegmentStyle({
+    required double fontSize,
+    required Color color,
+    double letterSpacing = 1.4,
+    double? height,
+  }) {
+    return TextStyle(
+      fontFamily: 'VehicleLcdSegments',
+      fontFamilyFallback: const <String>['VehicleLcdMatrix', 'monospace'],
+      fontSize: fontSize,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
       fontFeatures: const <FontFeature>[
         FontFeature.tabularFigures(),
       ],
@@ -340,6 +577,173 @@ class AppTheme {
             color: RenaultSportPalette.mondialBlue,
             width: 2,
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Tema clásico **R.S. Monitor** (matriz naranja sobre carbón negro, 0 px, inversión sólida).
+  static ThemeData get rsMonitorTheme =>
+      _buildRetroTheme(RsRetroPalette.rsMonitor, Brightness.dark);
+
+  /// Tema diurno **Renault LCD** (retroiluminación ámbar cálida, 7 segmentos oscuros, bisel carbón).
+  static ThemeData get renaultLcdTheme =>
+      _buildRetroTheme(RsRetroPalette.renaultLcd, Brightness.light);
+
+  static ThemeData _buildRetroTheme(
+    RsRetroPalette p,
+    Brightness brightness,
+  ) {
+    final isRsMonitor = p.style == CockpitUiStyle.rsMonitor;
+    final baseTheme =
+        brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light();
+    final borderColor = isRsMonitor ? p.ink : p.line;
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      scaffoldBackgroundColor: p.chromeBg,
+      extensions: <ThemeExtension<dynamic>>[p],
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: p.ink,
+        onPrimary: p.bg,
+        secondary: p.accent,
+        onSecondary: p.bg,
+        tertiary: p.ink,
+        onTertiary: p.bg,
+        error: p.ink,
+        onError: p.bg,
+        surface: p.panel,
+        onSurface: p.ink,
+      ),
+      cardTheme: CardThemeData(
+        color: p.panel,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: borderColor, width: isRsMonitor ? 1.5 : 1.2),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.bg,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: p.ink, width: 2.0),
+        ),
+      ),
+      dividerColor: p.line,
+      dividerTheme: DividerThemeData(color: p.line, thickness: 1.0),
+      textTheme: baseTheme.textTheme.copyWith(
+        displayLarge: isRsMonitor
+            ? rsMatrixStyle(fontSize: 52, color: p.ink)
+            : rsSegmentStyle(fontSize: 52, color: p.ink),
+        headlineMedium: rsMatrixStyle(fontSize: 24, color: p.ink),
+        titleLarge: rsMatrixStyle(fontSize: 19, color: p.ink),
+        titleMedium: rsMatrixStyle(fontSize: 16, color: p.ink),
+        bodyLarge: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 14.5,
+          color: p.ink,
+          fontWeight: FontWeight.w600,
+        ),
+        bodyMedium: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 13,
+          color: p.muted,
+          fontWeight: FontWeight.w500,
+        ),
+        labelLarge: rsMatrixStyle(fontSize: 15, color: p.ink),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: p.panel,
+          foregroundColor: p.ink,
+          elevation: 0,
+          textStyle: rsMatrixStyle(fontSize: 15, color: p.ink),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.zero,
+            side: BorderSide(color: p.ink, width: 2.0),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.ink,
+          backgroundColor: p.panel,
+          textStyle: rsMatrixStyle(fontSize: 14, color: p.ink),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          side: BorderSide(color: borderColor, width: 1.5),
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.ink,
+          textStyle: rsMatrixStyle(fontSize: 14, color: p.ink),
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: p.panel,
+        selectedColor: p.ink,
+        labelStyle: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 12,
+          color: p.ink,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 12,
+          color: p.bg,
+          fontWeight: FontWeight.w700,
+        ),
+        side: BorderSide(color: borderColor, width: 1.2),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith<Color>(
+          (states) => states.contains(WidgetState.selected) ? p.bg : p.ink,
+        ),
+        trackColor: WidgetStateProperty.resolveWith<Color>(
+          (states) => states.contains(WidgetState.selected) ? p.ink : p.panel,
+        ),
+        trackOutlineColor: WidgetStatePropertyAll<Color>(p.ink),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: p.ink,
+        inactiveTrackColor: p.line,
+        thumbColor: p.accent,
+        overlayColor: p.ink.withValues(alpha: 0.16),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: p.inverseBg,
+        contentTextStyle: rsMatrixStyle(fontSize: 14, color: p.inverseFg),
+        actionTextColor: p.inverseFg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: p.bg, width: 2.0),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: p.bg,
+        labelStyle: TextStyle(fontFamily: 'monospace', color: p.muted),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.zero,
+          borderSide: BorderSide(color: borderColor, width: 1.4),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.zero,
+          borderSide: BorderSide(color: borderColor, width: 1.4),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.zero,
+          borderSide: BorderSide(color: p.ink, width: 2.0),
         ),
       ),
     );

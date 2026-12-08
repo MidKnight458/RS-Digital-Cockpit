@@ -106,3 +106,43 @@ final clusterSkinProvider =
     NotifierProvider<ClusterSkinNotifier, ClusterSkinEdition>(
   ClusterSkinNotifier.new,
 );
+
+/// Notifier para el Estilo Global de Interfaz (Moderno, R.S. Monitor, Renault LCD).
+class CockpitUiStyleNotifier extends Notifier<CockpitUiStyle> {
+  static const String _prefStyleKey = 'rs_cockpit_ui_style_v1';
+
+  @override
+  CockpitUiStyle build() {
+    _loadSavedStyle();
+    return CockpitUiStyle.modern;
+  }
+
+  Future<void> _loadSavedStyle() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefStyleKey);
+      if (raw != null) {
+        state = CockpitUiStyle.fromName(raw);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setStyle(CockpitUiStyle style) async {
+    state = style;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefStyleKey, style.name);
+    } catch (_) {}
+  }
+
+  Future<void> cycleStyle() async {
+    const values = CockpitUiStyle.values;
+    final next = values[(values.indexOf(state) + 1) % values.length];
+    await setStyle(next);
+  }
+}
+
+final cockpitUiStyleProvider =
+    NotifierProvider<CockpitUiStyleNotifier, CockpitUiStyle>(
+  CockpitUiStyleNotifier.new,
+);
