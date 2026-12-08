@@ -1,0 +1,227 @@
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/app_settings_models.dart';
+
+/// Categorías del menú unificado **AJUSTES**.
+enum SettingsCategory {
+  displayPerformance(
+    'Pantalla y Rendimiento',
+    'Modo pantalla automotriz, FPS, mapa ligero, tema y reposo',
+    'DISPLAY',
+  ),
+  cockpitCards(
+    'Tarjetas del Cockpit',
+    'Quitar, reemplazar o intercambiar paneles junto al tacómetro',
+    'CARDS',
+  ),
+  vehicleEngine(
+    'Vehículo y Motor F4R',
+    'Carátulas, umbrales térmicos/VVT/Shift-Light y alertas de cabina',
+    'ENGINE',
+  ),
+  obdConnection(
+    'OBD-II y Conexión',
+    'Auto-conexión ELM327, Blackbox automática y simulador de pista',
+    'OBD2',
+  ),
+  audioLauncher(
+    'Audio y Car Launcher',
+    'Volumen en pantallas chinas, diagnóstico hardware y launcher Android',
+    'AUDIO',
+  ),
+  accountUpdates(
+    'Cuenta, Nube y App',
+    'Respaldo Firebase opcional, notificaciones y actualizaciones GitHub',
+    'CLOUD',
+  );
+
+  final String title;
+  final String subtitle;
+  final String shortTag;
+
+  const SettingsCategory(this.title, this.subtitle, this.shortTag);
+}
+
+class SelectedSettingsCategoryNotifier extends Notifier<SettingsCategory> {
+  @override
+  SettingsCategory build() => SettingsCategory.displayPerformance;
+
+  void select(SettingsCategory category) => state = category;
+}
+
+final selectedSettingsCategoryProvider =
+    NotifierProvider<SelectedSettingsCategoryNotifier, SettingsCategory>(
+  SelectedSettingsCategoryNotifier.new,
+);
+
+class SettingsMobileDetailOpenNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setOpen(bool open) => state = open;
+}
+
+final settingsMobileDetailOpenProvider =
+    NotifierProvider<SettingsMobileDetailOpenNotifier, bool>(
+  SettingsMobileDetailOpenNotifier.new,
+);
+
+/// Controlador global de ajustes, detección hardware Android y tarjetas modulares.
+class AppSettingsNotifier extends Notifier<AppSettingsState> {
+  static const String _prefSettingsKey = 'rs_app_settings_v1';
+  static const MethodChannel _launcherChannel =
+      MethodChannel('com.renaultsport.clio172/launcher');
+
+  @override
+  AppSettingsState build() {
+    _initializeSettingsAndHardware();
+    return const AppSettingsState();
+  }
+
+  Future<void> _initializeSettingsAndHardware() async {
+    var current = await _loadPersistedSettings();
+    final hw = await _queryHardwareProfile();
+
+    if (hw.loaded) {
+      final recommended = hw.recommendedDefaults();
+      current = current.copyWith(
+        hardwareProfile: hw,
+        performanceMode: current.hasCustomPerformanceSetting
+            ? current.performanceMode
+            : recommended.performanceMode,
+        cockpitLayout: current.hasCustomCockpitLayout
+            ? current.cockpitLayout
+            : recommended.layout,
+      );
+    }
+
+    state = current;
+  }
+
+  Future<AppSettingsState> _loadPersistedSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefSettingsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          return AppSettingsState.fromJson(decoded);
+        }
+      }
+    } catch (_) {}
+    return const AppSettingsState();
+  }
+
+  Future<DeviceHardwareProfile> _queryHardwareProfile() async {
+    try {
+      final raw = await _launcherChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'getDeviceHardwareProfile',
+      );
+      if (raw != null) {
+        return DeviceHardwareProfile.fromChannelMap(raw);
+      }
+    } catch (_) {}
+    return const DeviceHardwareProfile();
+  }
+
+  Future<void> refreshHardwareProfile() async {
+    final hw = await _queryHardwareProfile();
+    if (hw.loaded) {
+      state = state.copyWith(hardwareProfile: hw);
+    }
+  }
+
+  Future<void> _persist(AppSettingsState next) async {
+    state = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefSettingsKey, jsonEncode(next.toJson()));
+    } catch (_) {}
+  }
+
+  Future<void> setPerformanceMode(bool enabled) async {
+    await _persist(
+      state.copyWith(
+        performanceMode: enabled,
+        hasCustomPerformanceSetting: true,
+      ),
+    );
+  }
+
+  Future<void> setTachometer30FpsCap(bool enabled) async {
+    await _persist(
+      state.copyWith(
+        tachometer30FpsCap: enabled,
+        hasCustomPerformanceSetting: true,
+      ),
+    );
+  }
+
+  Future<void> setMiniMap2dLite(bool enabled) async {
+    await _persist(
+      state.copyWith(
+        miniMap2dLite: enabled,
+        hasCustomPerformanceSetting: true,
+      ),
+    );
+  }
+
+  Future<void> setVolumeControlMode(VolumeControlMode mode) async {
+    await _persist(state.copyWith(volumeControlMode: mode));
+  }
+
+  Future<void> setKeepScreenOnMode(KeepScreenOnMode mode) async {
+    await _persist(state.copyWith(keepScreenOnMode: mode));
+  }
+
+  Future<void> setTopSideCard(CockpitCardType card) async {
+    await _persist(
+      state.copyWith(
+        cockpitLayout: state.cockpitLayout.copyWith(topSideCard: card),
+        hasCustomCockpitLayout: true,
+      ),
+    );
+  }
+
+  Future<void> setBottomSideCard(CockpitCardType card) async {
+    await _persist(
+      state.copyWith(
+        cockpitLayout: state.cockpitLayout.copyWith(bottomSideCard: card),
+        hasCustomCockpitLayout: true,
+      ),
+    );
+  }
+
+  Future<void> swapSideCards() async {
+    await _persist(
+      state.copyWith(
+        cockpitLayout: state.cockpitLayout.swapped(),
+        hasCustomCockpitLayout: true,
+      ),
+    );
+  }
+
+  Future<void> applyCockpitPreset(CockpitLayoutConfig preset) async {
+    await _persist(
+      state.copyWith(
+        cockpitLayout: preset,
+        hasCustomCockpitLayout: true,
+      ),
+    );
+  }
+
+  Future<void> openSystemVolumePanel() async {
+    try {
+      await _launcherChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'openSystemVolumePanel',
+      );
+    } catch (_) {}
+  }
+}
+
+final appSettingsProvider =
+    NotifierProvider<AppSettingsNotifier, AppSettingsState>(
+  AppSettingsNotifier.new,
+);

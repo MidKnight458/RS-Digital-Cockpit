@@ -3,16 +3,35 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../sensors/g_force_sensor_service.dart';
+import '../../settings/providers/app_settings_provider.dart';
+import '../providers/telemetry_providers.dart';
 
 /// Medidor vectorial de Fuerzas G (`CustomPainter`).
 class GForceBallWidget extends ConsumerWidget {
-  const GForceBallWidget({super.key});
+  final VoidCallback? onRequestChangeCard;
+
+  const GForceBallWidget({
+    super.key,
+    this.onRequestChangeCard,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryAccent = Theme.of(context).colorScheme.primary;
     final gState = ref.watch(gForceSensorProvider);
+    final reduceGpuEffects = ref.watch(
+      appSettingsProvider.select((s) => s.effectiveDisableHeavyEffects),
+    );
+    final hwProfile = ref.watch(
+      appSettingsProvider.select((s) => s.hardwareProfile),
+    );
+    final isSim = ref.watch(
+      obdConnectionModeProvider
+          .select((s) => s.mode == ObdConnectionMode.trackSimulator),
+    );
+    final missingImu =
+        hwProfile.loaded && !hwProfile.hasAccelerometer && !isSim;
 
     return Card(
       child: Padding(
@@ -91,15 +110,79 @@ class GForceBallWidget extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 6),
+            if (missingImu)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: RenaultSportPalette.coldEngineAmber
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: RenaultSportPalette.coldEngineAmber
+                        .withValues(alpha: 0.65),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.sensors_off_rounded,
+                      size: 14,
+                      color: RenaultSportPalette.coldEngineAmber,
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Sin sensor IMU en este equipo',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: RenaultSportPalette.coldEngineAmber,
+                        ),
+                      ),
+                    ),
+                    if (onRequestChangeCard != null) ...[
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: onRequestChangeCard,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: RenaultSportPalette.coldEngineAmber,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'CAMBIAR',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             Expanded(
               child: Center(
                 child: AspectRatio(
                   aspectRatio: 1,
-                  child: CustomPaint(
-                    painter: _GForceVectorPainter(
-                      gState: gState,
-                      isDark: isDark,
-                      accentColor: primaryAccent,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _GForceVectorPainter(
+                        gState: gState,
+                        isDark: isDark,
+                        accentColor: primaryAccent,
+                        reduceGpuEffects: reduceGpuEffects,
+                      ),
                     ),
                   ),
                 ),
@@ -176,11 +259,13 @@ class _GForceVectorPainter extends CustomPainter {
   final GForceTelemetryState gState;
   final bool isDark;
   final Color accentColor;
+  final bool reduceGpuEffects;
 
   const _GForceVectorPainter({
     required this.gState,
     required this.isDark,
     required this.accentColor,
+    required this.reduceGpuEffects,
   });
 
   static const double _maxScaleG = 1.5;
@@ -188,7 +273,8 @@ class _GForceVectorPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final maxRadius = math.max(10.0, (math.min(size.width, size.height) / 2) - 4);
+    final maxRadius =
+        math.max(10.0, (math.min(size.width, size.height) / 2) - 4);
 
     canvas.drawCircle(
       center,
@@ -234,7 +320,8 @@ class _GForceVectorPainter extends CustomPainter {
 
     final ballOffset = Offset(
       center.dx + (gState.lateralG / _maxScaleG).clamp(-1.0, 1.0) * maxRadius,
-      center.dy - (gState.longitudinalG / _maxScaleG).clamp(-1.0, 1.0) * maxRadius,
+      center.dy -
+          (gState.longitudinalG / _maxScaleG).clamp(-1.0, 1.0) * maxRadius,
     );
 
     canvas.drawLine(
@@ -245,13 +332,12 @@ class _GForceVectorPainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    canvas.drawCircle(
-      ballOffset,
-      10.0,
-      Paint()
-        ..color = accentColor.withValues(alpha: 0.32)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-    );
+    final haloPaint = Paint()
+      ..color = accentColor.withValues(alpha: reduceGpuEffects ? 0.22 : 0.32);
+    if (!reduceGpuEffects) {
+      haloPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    }
+    canvas.drawCircle(ballOffset, 10.0, haloPaint);
     canvas.drawCircle(ballOffset, 5.5, Paint()..color = accentColor);
     canvas.drawCircle(ballOffset, 2.2, Paint()..color = Colors.white);
   }
@@ -260,6 +346,7 @@ class _GForceVectorPainter extends CustomPainter {
   bool shouldRepaint(covariant _GForceVectorPainter oldDelegate) {
     return oldDelegate.gState != gState ||
         oldDelegate.isDark != isDark ||
-        oldDelegate.accentColor != accentColor;
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.reduceGpuEffects != reduceGpuEffects;
   }
 }

@@ -190,7 +190,8 @@ class AuthScreen extends ConsumerWidget {
                               onPressed: formState.isSubmitting
                                   ? null
                                   : authNotifier.signInWithGoogle,
-                              icon: const Icon(Icons.g_mobiledata_rounded, size: 24),
+                              icon: const Icon(Icons.g_mobiledata_rounded,
+                                  size: 24),
                               label: const Text('GOOGLE'),
                             ),
                           ),

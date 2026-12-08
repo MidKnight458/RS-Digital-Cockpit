@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../../auth_profile/screens/pilot_profile_screen.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
-import '../../telemetry/providers/telemetry_providers.dart';
-import '../../telemetry/services/cabin_audio_alert_service.dart';
+import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../models/vehicle_garage_models.dart';
 import '../providers/vehicle_garage_providers.dart';
 
-/// Apartado **GARAGE**:
-/// 1) Identidad del vehículo y selector libre de skins del tacómetro.
-/// 2) Configuración editable del motor F4R 736 (frío, VVT, Shift-Light y corte).
-/// 3) Bitácora de mantenimiento con sincronización al odómetro.
-/// 4) Registro de cargas de combustible y cálculo automático de rendimiento (km/L).
+/// Apartado **GARAGE (Mi Vehículo)**:
+/// 1) Identidad del vehículo y acceso rápido a los ajustes del motor F4R.
+/// 2) Odómetro automático (OBD2 + GPS) e intervalos de servicio programados.
+/// 3) Bitácora de mantenimiento y registro de combustible con rendimiento km/L.
 class VehicleGarageScreen extends ConsumerWidget {
   const VehicleGarageScreen({super.key});
 
@@ -77,19 +75,12 @@ class VehicleGarageScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final garageState = ref.watch(vehicleGarageProvider);
     final garageNotifier = ref.read(vehicleGarageProvider.notifier);
-    final activeSkin = ref.watch(clusterSkinProvider);
     final currentOdoKm = ref.watch(
       fcmTopicsProvider.select((s) => s.vehicleOdometerKm),
     );
     final config = garageState.engineConfig;
     final fuelSummary = garageState.fuelSummary;
-    final audioAlerts = ref.watch(cabinAudioAlertProvider);
-    final audioAlertsNotifier = ref.read(cabinAudioAlertProvider.notifier);
-    final obdAdapter = ref.watch(obdConnectionModeProvider);
-    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
-    final launcherService = ref.read(carLauncherServiceProvider);
     final primary = Theme.of(context).colorScheme.primary;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(14),
@@ -99,45 +90,64 @@ class VehicleGarageScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Cabecera del vehículo + Selector libre de skins
+              // 1. Cabecera del vehículo
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 10,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.garage_rounded, color: primary, size: 28),
-                              const SizedBox(width: 10),
-                              Flexible(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      config.vehicleName.toUpperCase(),
-                                      style: AppTheme.renaultSportHeaderStyle(
-                                        fontSize: 16,
-                                        color: primary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${config.plateOrVin} • ${currentOdoKm.toStringAsFixed(1)} km',
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ],
+                          Icon(Icons.garage_rounded, color: primary, size: 28),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  config.vehicleName.toUpperCase(),
+                                  style: AppTheme.renaultSportHeaderStyle(
+                                    fontSize: 16,
+                                    color: primary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                Text(
+                                  '${config.plateOrVin} • ${currentOdoKm.toStringAsFixed(1)} km',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
                           ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
                           OutlinedButton.icon(
+                            onPressed: () {
+                              ref
+                                  .read(
+                                      selectedSettingsCategoryProvider.notifier)
+                                  .select(SettingsCategory.vehicleEngine);
+                              ref
+                                  .read(
+                                    settingsMobileDetailOpenProvider.notifier,
+                                  )
+                                  .setOpen(true);
+                              ref
+                                  .read(cockpitTabProvider.notifier)
+                                  .selectTab(CockpitSectionTab.settingsHub);
+                            },
+                            icon: const Icon(Icons.tune_rounded, size: 16),
+                            label: const Text('AJUSTES MOTOR'),
+                          ),
+                          ElevatedButton.icon(
                             onPressed: () => _openEditVehicleIdentityDialog(
                               context,
                               garageNotifier,
@@ -148,57 +158,6 @@ class VehicleGarageScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      const Divider(height: 22),
-                      Text(
-                        'CARÁTULAS DEL TACÓMETRO (TODAS DESBLOQUEADAS)',
-                        style: AppTheme.renaultSportHeaderStyle(
-                          fontSize: 13,
-                          color: primary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: ClusterSkinEdition.values.map((skin) {
-                          final selected = activeSkin == skin;
-                          return ChoiceChip(
-                            selected: selected,
-                            selectedColor: skin.primaryDialColor.withValues(
-                              alpha: 0.22,
-                            ),
-                            side: BorderSide(
-                              color: selected
-                                  ? skin.primaryDialColor
-                                  : (isDark ? Colors.white24 : Colors.black26),
-                            ),
-                            avatar: Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: skin.primaryDialColor,
-                                border: Border.all(
-                                  color: skin.needleColor,
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                            label: Text(
-                              selected ? '${skin.label} (ACTIVO)' : skin.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                            onSelected: (_) => ref
-                                .read(clusterSkinProvider.notifier)
-                                .selectSkin(skin),
-                          );
-                        }).toList(),
-                      ),
                     ],
                   ),
                 ),
@@ -206,307 +165,12 @@ class VehicleGarageScreen extends ConsumerWidget {
 
               const SizedBox(height: 12),
 
-              // 2. Umbrales editables del motor F4R 736 y Shift-Light
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            'PARÁMETROS DE MOTOR Y SHIFT-LIGHT',
-                            style: AppTheme.renaultSportHeaderStyle(
-                              fontSize: 15,
-                              color: primary,
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: garageNotifier.resetEngineConfigToOem,
-                            icon: const Icon(Icons.restore_rounded, size: 16),
-                            label: const Text('RESTAURAR OEM F4R'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Los ajustes se reflejan de inmediato en las zonas del tacómetro, Shift-Light y alerta de motor frío.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 12),
-                      _ThresholdSliderRow(
-                        label: 'Motor caliente a partir de',
-                        valueLabel: '${config.coldTempThresholdC.round()} °C',
-                        value: config.coldTempThresholdC,
-                        min: 60,
-                        max: 85,
-                        divisions: 25,
-                        accentColor: RenaultSportPalette.coldEngineAmber,
-                        onChanged: (v) => garageNotifier.updateEngineConfig(
-                          config.copyWith(coldTempThresholdC: v.roundToDouble()),
-                        ),
-                      ),
-                      _ThresholdSliderRow(
-                        label: 'Límite RPM con motor frío',
-                        valueLabel: '${config.coldRpmLimit.round()} RPM',
-                        value: config.coldRpmLimit,
-                        min: 3500,
-                        max: 6000,
-                        divisions: 25,
-                        accentColor: RenaultSportPalette.coldEngineAmber,
-                        onChanged: (v) => garageNotifier.updateEngineConfig(
-                          config.copyWith(
-                            coldRpmLimit: (v / 100).round() * 100.0,
-                          ),
-                        ),
-                      ),
-                      _ThresholdSliderRow(
-                        label: 'Entrada de decalador VVT',
-                        valueLabel: '${config.vvtActivationRpm.round()} RPM',
-                        value: config.vvtActivationRpm,
-                        min: 4500,
-                        max: 6000,
-                        divisions: 30,
-                        accentColor: primary,
-                        onChanged: (v) => garageNotifier.updateEngineConfig(
-                          config.copyWith(
-                            vvtActivationRpm: (v / 50).round() * 50.0,
-                          ),
-                        ),
-                      ),
-                      _ThresholdSliderRow(
-                        label: 'Testigo verde Shift-Light',
-                        valueLabel: '${config.shiftLightRpm.round()} RPM',
-                        value: config.shiftLightRpm,
-                        min: 5500,
-                        max: (config.redlineRpm - 250).clamp(5500.0, 7400.0),
-                        divisions: (((config.redlineRpm - 250).clamp(5500.0, 7400.0) -
-                                    5500) /
-                                50)
-                            .round()
-                            .clamp(1, 50),
-                        accentColor: RenaultSportPalette.oemShiftGreen,
-                        onChanged: (v) => garageNotifier.updateEngineConfig(
-                          config.copyWith(
-                            shiftLightRpm: (v / 50).round() * 50.0,
-                          ),
-                        ),
-                      ),
-                      _ThresholdSliderRow(
-                        label: 'Zona roja / Corte de inyección',
-                        valueLabel: '${config.redlineRpm.round()} RPM',
-                        value: config.redlineRpm,
-                        min: 6200,
-                        max: 7800,
-                        divisions: 32,
-                        accentColor: RenaultSportPalette.revLimiterRed,
-                        onChanged: (v) => garageNotifier.updateEngineConfig(
-                          config.copyWith(
-                            redlineRpm: (v / 50).round() * 50.0,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              // 2. Odómetro Automático e Intervalos de Servicio Programados
+              const OdometerMaintenanceCard(),
 
               const SizedBox(height: 12),
 
-              // 3. Alertas Audibles en Cabina y Automatización del Car Launcher
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            'ALERTAS AUDIBLES Y AUTOMATIZACIÓN',
-                            style: AppTheme.renaultSportHeaderStyle(
-                              fontSize: 15,
-                              color: primary,
-                            ),
-                          ),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: audioAlertsNotifier.testShiftBeep,
-                                icon: const Icon(
-                                  Icons.graphic_eq_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('PROBAR SHIFT'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: audioAlertsNotifier.testVoiceAlert,
-                                icon: const Icon(
-                                  Icons.record_voice_over_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('PROBAR VOZ'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Alertas audibles en cabina'),
-                        subtitle: const Text(
-                          'Tonos sintetizados sin pausar tu música y avisos de voz en español.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: audioAlerts.enabled,
-                        onChanged: (v) => audioAlertsNotifier.updateSettings(
-                          audioAlerts.copyWith(enabled: v),
-                        ),
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Shift-Light sonoro progresivo'),
-                        subtitle: const Text(
-                          'Tono al entrar en zona de cambio, frío o corte de inyección.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: audioAlerts.shiftBeepEnabled,
-                        onChanged: audioAlerts.enabled
-                            ? (v) => audioAlertsNotifier.updateSettings(
-                                  audioAlerts.copyWith(shiftBeepEnabled: v),
-                                )
-                            : null,
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Aviso de voz por sobrecalentamiento'),
-                        value: audioAlerts.overheatVoiceEnabled,
-                        onChanged: audioAlerts.enabled
-                            ? (v) => audioAlertsNotifier.updateSettings(
-                                  audioAlerts.copyWith(overheatVoiceEnabled: v),
-                                )
-                            : null,
-                      ),
-                      if (audioAlerts.overheatVoiceEnabled)
-                        _ThresholdSliderRow(
-                          label: 'Umbral de alerta térmica',
-                          valueLabel:
-                              '${audioAlerts.overheatThresholdC.round()} °C',
-                          value: audioAlerts.overheatThresholdC,
-                          min: 95,
-                          max: 112,
-                          divisions: 17,
-                          accentColor: RenaultSportPalette.revLimiterRed,
-                          onChanged: (v) => audioAlertsNotifier.updateSettings(
-                            audioAlerts.copyWith(
-                              overheatThresholdC: v.roundToDouble(),
-                            ),
-                          ),
-                        ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Aviso de voz por voltaje bajo'),
-                        value: audioAlerts.lowVoltageVoiceEnabled,
-                        onChanged: audioAlerts.enabled
-                            ? (v) => audioAlertsNotifier.updateSettings(
-                                  audioAlerts.copyWith(
-                                    lowVoltageVoiceEnabled: v,
-                                  ),
-                                )
-                            : null,
-                      ),
-                      if (audioAlerts.lowVoltageVoiceEnabled)
-                        _ThresholdSliderRow(
-                          label: 'Umbral de voltaje bajo',
-                          valueLabel:
-                              '${audioAlerts.lowVoltageThresholdV.toStringAsFixed(1)} V',
-                          value: audioAlerts.lowVoltageThresholdV,
-                          min: 11.0,
-                          max: 12.6,
-                          divisions: 16,
-                          accentColor: RenaultSportPalette.coldEngineAmber,
-                          onChanged: (v) => audioAlertsNotifier.updateSettings(
-                            audioAlerts.copyWith(
-                              lowVoltageThresholdV:
-                                  double.parse(v.toStringAsFixed(1)),
-                            ),
-                          ),
-                        ),
-                      _ThresholdSliderRow(
-                        label: 'Volumen de tonos de cabina',
-                        valueLabel: '${(audioAlerts.beepVolume * 100).round()}%',
-                        value: audioAlerts.beepVolume,
-                        min: 0.2,
-                        max: 1.0,
-                        divisions: 16,
-                        accentColor: primary,
-                        onChanged: (v) => audioAlertsNotifier.updateSettings(
-                          audioAlerts.copyWith(beepVolume: v),
-                        ),
-                      ),
-                      const Divider(height: 20),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Auto-conectar ELM327 al abrir o reanudar',
-                        ),
-                        subtitle: const Text(
-                          'Enlaza automáticamente con tu adaptador Bluetooth al iniciar o volver a la app.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: obdAdapter.autoConnectEnabled,
-                        onChanged: obdNotifier.setAutoConnectEnabled,
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Auto-guardar sesión en Blackbox al apagar el motor',
-                        ),
-                        subtitle: const Text(
-                          'Respalda automáticamente tus picos cuando la ECU corta contacto.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: obdAdapter.autoSaveOnEngineOff,
-                        onChanged: obdNotifier.setAutoSaveOnEngineOff,
-                      ),
-                      if (obdAdapter.lastAutoSaveSummary != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          obdAdapter.lastAutoSaveSummary!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: RenaultSportPalette.oemShiftGreen,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed:
-                            launcherService.openAndroid17DefaultLauncherSelector,
-                        icon: const Icon(Icons.home_rounded, size: 18),
-                        label: const Text('ESTABLECER COMO CAR LAUNCHER ANDROID'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 3. Bitácora de Mantenimiento + Registro de Combustible (2 columnas en tablet)
+              // 3. Bitácora de Mantenimiento + Registro de Combustible (2 columnas en horizontal)
               LayoutBuilder(
                 builder: (context, constraints) {
                   final isWide = constraints.maxWidth >= 820;
@@ -750,65 +414,6 @@ class VehicleGarageScreen extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ThresholdSliderRow extends StatelessWidget {
-  final String label;
-  final String valueLabel;
-  final double value;
-  final double min;
-  final double max;
-  final int divisions;
-  final Color accentColor;
-  final ValueChanged<double> onChanged;
-
-  const _ThresholdSliderRow({
-    required this.label,
-    required this.valueLabel,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.divisions,
-    required this.accentColor,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final safeMax = max <= min ? min + 1 : max;
-    final clampedVal = value.clamp(min, safeMax);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                label,
-                style: const TextStyle(fontSize: 12.5),
-              ),
-            ),
-            Text(
-              valueLabel,
-              style: AppTheme.telemetryNumericStyle(
-                fontSize: 13,
-                color: accentColor,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: clampedVal,
-          min: min,
-          max: safeMax,
-          divisions: divisions,
-          activeColor: accentColor,
-          onChanged: onChanged,
-        ),
-      ],
     );
   }
 }

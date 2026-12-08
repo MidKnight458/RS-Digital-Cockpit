@@ -32,9 +32,12 @@ class RenaultSportPalette {
 
 /// Skins de instrumentos disponibles (100% libres)
 enum ClusterSkinEdition {
-  sagem2004Phase2('Sagem OEM 2004 Phase 2', Color(0xFFFF6B00), Color(0xFFFFD100)),
-  jeanRagnottiCup('172 Cup / Jean Ragnotti Edition', Color(0xFF0055FF), Color(0xFFFF1E42)),
-  clioV6Trophy('Clio V6 255 Phase 2 Titanium', Color(0xFFFFD100), Color(0xFF00E5FF));
+  sagem2004Phase2(
+      'Sagem OEM 2004 Phase 2', Color(0xFFFF6B00), Color(0xFFFFD100)),
+  jeanRagnottiCup(
+      '172 Cup / Jean Ragnotti Edition', Color(0xFF0055FF), Color(0xFFFF1E42)),
+  clioV6Trophy(
+      'Clio V6 255 Phase 2 Titanium', Color(0xFFFFD100), Color(0xFF00E5FF));
 
   final String label;
   final Color primaryDialColor;
@@ -96,7 +99,8 @@ class AppTheme {
 
   /// Tema Oscuro: "Night Stage / Sagem Amber & Anthracite"
   static ThemeData get nightStageTheme {
-    final baseTextTheme = GoogleFonts.rajdhaniTextTheme(ThemeData.dark().textTheme);
+    final baseTextTheme =
+        GoogleFonts.rajdhaniTextTheme(ThemeData.dark().textTheme);
 
     return ThemeData(
       useMaterial3: true,
@@ -175,11 +179,13 @@ class AppTheme {
         fillColor: const Color(0xFF14171D),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RenaultSportPalette.speedlineCardBorder),
+          borderSide:
+              const BorderSide(color: RenaultSportPalette.speedlineCardBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RenaultSportPalette.speedlineCardBorder),
+          borderSide:
+              const BorderSide(color: RenaultSportPalette.speedlineCardBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -194,7 +200,8 @@ class AppTheme {
 
   /// Tema Claro: "Daylight Cup / Iceberg Silver & Mondial Blue"
   static ThemeData get daylightCupTheme {
-    final baseTextTheme = GoogleFonts.rajdhaniTextTheme(ThemeData.light().textTheme);
+    final baseTextTheme =
+        GoogleFonts.rajdhaniTextTheme(ThemeData.light().textTheme);
 
     return ThemeData(
       useMaterial3: true,
@@ -273,11 +280,13 @@ class AppTheme {
         fillColor: RenaultSportPalette.pureCabinWhite,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RenaultSportPalette.daylightBorder),
+          borderSide:
+              const BorderSide(color: RenaultSportPalette.daylightBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RenaultSportPalette.daylightBorder),
+          borderSide:
+              const BorderSide(color: RenaultSportPalette.daylightBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -290,4 +299,3 @@ class AppTheme {
     );
   }
 }
-

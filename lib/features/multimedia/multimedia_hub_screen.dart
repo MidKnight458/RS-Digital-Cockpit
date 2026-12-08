@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../settings/models/app_settings_models.dart';
+import '../settings/providers/app_settings_provider.dart';
 
 enum MediaRepeatMode { off, all, one }
 
@@ -31,12 +34,14 @@ class MultimediaHubState {
   final bool isMuted;
   final bool isAttenuated;
   final double? preAttVolumePercent;
+  final bool isVolumeFixed;
+  final bool isHeadUnitVolume;
 
   const MultimediaHubState({
     this.hasMediaPermission = false,
     this.hasActiveSession = false,
     this.title = 'Reproductor en espera',
-    this.artist = 'Reproduce música en tu tablet',
+    this.artist = 'Reproduce música en tu dispositivo',
     this.album = '',
     this.durationMs = 0,
     this.positionMs = 0,
@@ -53,6 +58,8 @@ class MultimediaHubState {
     this.isMuted = false,
     this.isAttenuated = false,
     this.preAttVolumePercent,
+    this.isVolumeFixed = false,
+    this.isHeadUnitVolume = false,
   });
 
   double get progressRatio {
@@ -89,6 +96,8 @@ class MultimediaHubState {
     bool? isMuted,
     bool? isAttenuated,
     double? preAttVolumePercent,
+    bool? isVolumeFixed,
+    bool? isHeadUnitVolume,
   }) {
     return MultimediaHubState(
       hasMediaPermission: hasMediaPermission ?? this.hasMediaPermission,
@@ -112,6 +121,8 @@ class MultimediaHubState {
       isMuted: isMuted ?? this.isMuted,
       isAttenuated: isAttenuated ?? this.isAttenuated,
       preAttVolumePercent: preAttVolumePercent ?? this.preAttVolumePercent,
+      isVolumeFixed: isVolumeFixed ?? this.isVolumeFixed,
+      isHeadUnitVolume: isHeadUnitVolume ?? this.isHeadUnitVolume,
     );
   }
 }
@@ -121,18 +132,66 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       MethodChannel('com.renaultsport.clio172/launcher');
 
   Timer? _sessionPollTimer;
+  bool _isVisibleActive = false;
+  bool _performanceMode = false;
 
   @override
   MultimediaHubState build() {
+    _performanceMode = ref.read(appSettingsProvider).performanceMode;
+    _updatePollingForVisibility(_computeVisibilityActive());
+
+    ref.listen<CockpitSectionTab>(cockpitTabProvider, (_, __) {
+      _updatePollingForVisibility(_computeVisibilityActive());
+    });
+    ref.listen<AppSettingsState>(appSettingsProvider, (_, next) {
+      final perfChanged = _performanceMode != next.performanceMode;
+      _performanceMode = next.performanceMode;
+      final shouldPoll = _computeVisibilityActive();
+      if (perfChanged && shouldPoll && _isVisibleActive) {
+        _restartPollTimer();
+      } else {
+        _updatePollingForVisibility(shouldPoll);
+      }
+    });
+
     ref.onDispose(() {
       _sessionPollTimer?.cancel();
+      _sessionPollTimer = null;
     });
-    _pollSystemMediaSession();
+
+    return const MultimediaHubState();
+  }
+
+  bool _computeVisibilityActive() {
+    final activeTab = ref.read(cockpitTabProvider);
+    if (activeTab == CockpitSectionTab.multimediaHub) return true;
+    if (activeTab == CockpitSectionTab.cockpitHud) {
+      return ref
+          .read(appSettingsProvider)
+          .cockpitLayout
+          .containsCard(CockpitCardType.mediaControl);
+    }
+    return false;
+  }
+
+  void _updatePollingForVisibility(bool visible) {
+    if (visible == _isVisibleActive) return;
+    _isVisibleActive = visible;
+    if (visible) {
+      _pollSystemMediaSession();
+      _restartPollTimer();
+    } else {
+      _sessionPollTimer?.cancel();
+      _sessionPollTimer = null;
+    }
+  }
+
+  void _restartPollTimer() {
+    _sessionPollTimer?.cancel();
     _sessionPollTimer = Timer.periodic(
-      const Duration(milliseconds: 700),
+      Duration(milliseconds: _performanceMode ? 1000 : 700),
       (_) => _pollSystemMediaSession(),
     );
-    return const MultimediaHubState();
   }
 
   Future<void> _pollSystemMediaSession() async {
@@ -145,8 +204,7 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
   }
 
   void _applyMediaSessionMap(Map<dynamic, dynamic> raw) {
-    final hasPerm =
-        (raw['hasPermission'] as bool?) ?? state.hasMediaPermission;
+    final hasPerm = (raw['hasPermission'] as bool?) ?? state.hasMediaPermission;
     final hasActive =
         (raw['hasActiveSession'] as bool?) ?? state.hasActiveSession;
     final title = (raw['title'] as String?) ?? state.title;
@@ -155,10 +213,8 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     final durationMs = (raw['durationMs'] as num?)?.toInt() ?? 0;
     final positionMs = (raw['positionMs'] as num?)?.toInt() ?? 0;
     final isPlaying = (raw['isPlaying'] as bool?) ?? false;
-    final sourcePkg =
-        (raw['sourcePackage'] as String?) ?? state.sourcePackage;
-    final sourceName =
-        (raw['sourceAppName'] as String?) ?? state.sourceAppName;
+    final sourcePkg = (raw['sourcePackage'] as String?) ?? state.sourcePackage;
+    final sourceName = (raw['sourceAppName'] as String?) ?? state.sourceAppName;
     final artBytes = raw['albumArtBytes'] as Uint8List?;
     final artUri = raw['albumArtUri'] as String?;
 
@@ -166,15 +222,18 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     var maxStep = state.maxStep;
     var volumePercent = state.volumePercent;
     var isMuted = state.isMuted;
+    var isVolumeFixed = state.isVolumeFixed;
+    var isHeadUnitVolume = state.isHeadUnitVolume;
 
     final volMap = raw['volume'] as Map<dynamic, dynamic>?;
     if (volMap != null) {
       currentStep = (volMap['current'] as num?)?.toInt() ?? currentStep;
       maxStep = (volMap['max'] as num?)?.toInt() ?? maxStep;
-      volumePercent =
-          ((volMap['percent'] as num?)?.toDouble() ?? volumePercent)
-              .clamp(0.0, 1.0);
+      volumePercent = ((volMap['percent'] as num?)?.toDouble() ?? volumePercent)
+          .clamp(0.0, 1.0);
       isMuted = (volMap['isMuted'] as bool?) ?? isMuted;
+      isVolumeFixed = (volMap['isVolumeFixed'] as bool?) ?? isVolumeFixed;
+      isHeadUnitVolume = (volMap['isHeadUnit'] as bool?) ?? isHeadUnitVolume;
     }
 
     state = state.copyWith(
@@ -196,6 +255,8 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       maxStep: maxStep,
       volumePercent: volumePercent,
       isMuted: isMuted,
+      isVolumeFixed: isVolumeFixed,
+      isHeadUnitVolume: isHeadUnitVolume,
     );
   }
 
@@ -278,7 +339,33 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     } catch (_) {}
   }
 
-  /// Ajusta el volumen de la tablet silenciosamente (sin popup del sistema Android)
+  String get _currentVolumeModeValue =>
+      ref.read(appSettingsProvider).volumeControlMode.channelValue;
+
+  Future<void> openSystemVolumePanel() async {
+    HapticFeedback.lightImpact();
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'openSystemVolumePanel',
+      );
+      if (raw != null) {
+        final current = (raw['current'] as num?)?.toInt() ?? state.currentStep;
+        final max = (raw['max'] as num?)?.toInt() ?? state.maxStep;
+        final pct = (raw['percent'] as num?)?.toDouble() ?? state.volumePercent;
+        final isFixed = (raw['isVolumeFixed'] as bool?) ?? state.isVolumeFixed;
+        final isHu = (raw['isHeadUnit'] as bool?) ?? state.isHeadUnitVolume;
+        state = state.copyWith(
+          currentStep: current,
+          maxStep: max,
+          volumePercent: pct.clamp(0.0, 1.0),
+          isVolumeFixed: isFixed,
+          isHeadUnitVolume: isHu,
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Ajusta el volumen multimedia de forma adaptativa según el tipo de dispositivo.
   Future<void> setTabletVolume(double nextPercent) async {
     final clamped = nextPercent.clamp(0.0, 1.0);
     state = state.copyWith(
@@ -290,7 +377,10 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     try {
       await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'setVolume',
-        <String, dynamic>{'percent': clamped},
+        <String, dynamic>{
+          'percent': clamped,
+          'volumeMode': _currentVolumeModeValue,
+        },
       );
     } catch (_) {}
   }
@@ -304,16 +394,21 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
         <String, dynamic>{
           'delta': delta,
           'toggleMute': false,
+          'volumeMode': _currentVolumeModeValue,
         },
       );
       if (raw != null) {
         final current = (raw['current'] as num?)?.toInt() ?? state.currentStep;
         final max = (raw['max'] as num?)?.toInt() ?? state.maxStep;
         final pct = (raw['percent'] as num?)?.toDouble() ?? state.volumePercent;
+        final isFixed = (raw['isVolumeFixed'] as bool?) ?? state.isVolumeFixed;
+        final isHu = (raw['isHeadUnit'] as bool?) ?? state.isHeadUnitVolume;
         state = state.copyWith(
           currentStep: current,
           maxStep: max,
           volumePercent: pct.clamp(0.0, 1.0),
+          isVolumeFixed: isFixed,
+          isHeadUnitVolume: isHu,
         );
       }
     } catch (_) {}
@@ -330,14 +425,13 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       var originalVol = state.volumePercent;
 
       try {
-        final volMap =
-            await _channel.invokeMethod<Map<dynamic, dynamic>>('getVolumeState');
+        final volMap = await _channel
+            .invokeMethod<Map<dynamic, dynamic>>('getVolumeState');
         if (volMap != null) {
           currentStep = (volMap['current'] as num?)?.toInt() ?? currentStep;
           maxStep = (volMap['max'] as num?)?.toInt() ?? maxStep;
-          originalVol =
-              ((volMap['percent'] as num?)?.toDouble() ?? originalVol)
-                  .clamp(0.0, 1.0);
+          originalVol = ((volMap['percent'] as num?)?.toDouble() ?? originalVol)
+              .clamp(0.0, 1.0);
         }
       } catch (_) {}
 
@@ -348,9 +442,8 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
         targetStep = (currentStep * 0.25).round().clamp(0, currentStep - 1);
       }
 
-      final attenuatedVol = maxStep > 0
-          ? (targetStep / maxStep).clamp(0.0, originalVol)
-          : 0.0;
+      final attenuatedVol =
+          maxStep > 0 ? (targetStep / maxStep).clamp(0.0, originalVol) : 0.0;
 
       state = state.copyWith(
         preAttVolumePercent: originalVol,
@@ -363,7 +456,10 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       try {
         await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'setVolume',
-          <String, dynamic>{'percent': attenuatedVol},
+          <String, dynamic>{
+            'percent': attenuatedVol,
+            'volumeMode': _currentVolumeModeValue,
+          },
         );
       } catch (_) {}
     } else {
@@ -380,7 +476,10 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       try {
         await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'setVolume',
-          <String, dynamic>{'percent': restoredVol},
+          <String, dynamic>{
+            'percent': restoredVol,
+            'volumeMode': _currentVolumeModeValue,
+          },
         );
       } catch (_) {}
     }
@@ -403,6 +502,12 @@ class MultimediaHubScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mediaState = ref.watch(multimediaHubProvider);
     final mediaNotifier = ref.read(multimediaHubProvider.notifier);
+    final reduceGpuEffects = ref.watch(
+      appSettingsProvider.select((s) => s.effectiveDisableHeavyEffects),
+    );
+    final volumeMode = ref.watch(
+      appSettingsProvider.select((s) => s.volumeControlMode),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -418,12 +523,15 @@ class MultimediaHubScreen extends ConsumerWidget {
                   child: _FullArtworkCenteredPlayerCard(
                     state: mediaState,
                     notifier: mediaNotifier,
+                    reduceGpuEffects: reduceGpuEffects,
                   ),
                 ),
                 const SizedBox(height: 10),
                 _VolumeBarWithLeftAtt(
                   state: mediaState,
                   notifier: mediaNotifier,
+                  reduceGpuEffects: reduceGpuEffects,
+                  volumeMode: volumeMode,
                 ),
               ],
             ),
@@ -437,12 +545,15 @@ class MultimediaHubScreen extends ConsumerWidget {
               child: _FullArtworkCenteredPlayerCard(
                 state: mediaState,
                 notifier: mediaNotifier,
+                reduceGpuEffects: reduceGpuEffects,
               ),
             ),
             const SizedBox(height: 10),
             _VolumeBarWithLeftAtt(
               state: mediaState,
               notifier: mediaNotifier,
+              reduceGpuEffects: reduceGpuEffects,
+              volumeMode: volumeMode,
             ),
           ],
         );
@@ -454,10 +565,12 @@ class MultimediaHubScreen extends ConsumerWidget {
 class _FullArtworkCenteredPlayerCard extends StatelessWidget {
   final MultimediaHubState state;
   final MultimediaHubNotifier notifier;
+  final bool reduceGpuEffects;
 
   const _FullArtworkCenteredPlayerCard({
     required this.state,
     required this.notifier,
+    required this.reduceGpuEffects,
   });
 
   static String _formatMs(int ms) {
@@ -471,8 +584,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final inkColor =
-        isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+    final inkColor = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
     final mutedInkColor =
         isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
 
@@ -500,29 +612,8 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
           else
             _FallbackBackdrop(primary: primary, isDark: isDark),
 
-          // 2. Filtro translúcido adaptable al tema activo (Oscuro ahumado vs Claro luminoso)
-          BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: isDark
-                      ? <Color>[
-                          const Color(0xFF0F1115).withValues(alpha: 0.62),
-                          const Color(0xFF141820).withValues(alpha: 0.74),
-                          const Color(0xFF0B0E14).withValues(alpha: 0.84),
-                        ]
-                      : <Color>[
-                          Colors.white.withValues(alpha: 0.62),
-                          const Color(0xFFF1F5F9).withValues(alpha: 0.74),
-                          const Color(0xFFE2E8F0).withValues(alpha: 0.80),
-                        ],
-                ),
-              ),
-            ),
-          ),
+          // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento)
+          _buildScrimLayer(isDark),
 
           // 3. Interfaz Centrada de Metadatos, Progreso y Controles
           LayoutBuilder(
@@ -735,6 +826,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                 size: 88,
                                 iconSize: 48,
                                 isPrimaryFocal: true,
+                                reduceGpuEffects: reduceGpuEffects,
                                 accentColor: primary,
                                 inkColor: inkColor,
                                 isDark: isDark,
@@ -789,6 +881,43 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildScrimLayer(bool isDark) {
+    final container = Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isDark
+              ? <Color>[
+                  const Color(0xFF0F1115)
+                      .withValues(alpha: reduceGpuEffects ? 0.78 : 0.62),
+                  const Color(0xFF141820)
+                      .withValues(alpha: reduceGpuEffects ? 0.86 : 0.74),
+                  const Color(0xFF0B0E14)
+                      .withValues(alpha: reduceGpuEffects ? 0.92 : 0.84),
+                ]
+              : <Color>[
+                  Colors.white
+                      .withValues(alpha: reduceGpuEffects ? 0.78 : 0.62),
+                  const Color(0xFFF1F5F9)
+                      .withValues(alpha: reduceGpuEffects ? 0.86 : 0.74),
+                  const Color(0xFFE2E8F0)
+                      .withValues(alpha: reduceGpuEffects ? 0.92 : 0.80),
+                ],
+        ),
+      ),
+    );
+
+    if (reduceGpuEffects) {
+      return container;
+    }
+
+    return BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: container,
+    );
+  }
 }
 
 class _FallbackBackdrop extends StatelessWidget {
@@ -841,6 +970,7 @@ class _CenteredMediaButton extends StatelessWidget {
   final bool isDark;
   final bool isPrimaryFocal;
   final bool active;
+  final bool reduceGpuEffects;
   final VoidCallback onTap;
 
   const _CenteredMediaButton({
@@ -854,6 +984,7 @@ class _CenteredMediaButton extends StatelessWidget {
     required this.onTap,
     this.isPrimaryFocal = false,
     this.active = false,
+    this.reduceGpuEffects = false,
   });
 
   @override
@@ -889,7 +1020,7 @@ class _CenteredMediaButton extends StatelessWidget {
                   : inkColor.withValues(alpha: 0.18),
               width: 1.4,
             ),
-            boxShadow: isPrimaryFocal
+            boxShadow: (isPrimaryFocal && !reduceGpuEffects)
                 ? <BoxShadow>[
                     BoxShadow(
                       color:
@@ -907,14 +1038,18 @@ class _CenteredMediaButton extends StatelessWidget {
   }
 }
 
-/// Barra inferior de Volumen con **ATT** en el lado izquierdo y Slider silencioso (sin popup Android)
+/// Barra inferior de Volumen con **ATT** en el lado izquierdo y control adaptativo según dispositivo.
 class _VolumeBarWithLeftAtt extends StatelessWidget {
   final MultimediaHubState state;
   final MultimediaHubNotifier notifier;
+  final bool reduceGpuEffects;
+  final VolumeControlMode volumeMode;
 
   const _VolumeBarWithLeftAtt({
     required this.state,
     required this.notifier,
+    required this.reduceGpuEffects,
+    required this.volumeMode,
   });
 
   @override
@@ -956,7 +1091,7 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                         color: RenaultSportPalette.siriusLiquidYellow,
                         width: 1.8,
                       ),
-                      boxShadow: state.isAttenuated
+                      boxShadow: (state.isAttenuated && !reduceGpuEffects)
                           ? <BoxShadow>[
                               BoxShadow(
                                 color: RenaultSportPalette.siriusLiquidYellow
@@ -1039,6 +1174,27 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                   onPressed: () => notifier.adjustVolumeStep(1),
                   icon: const Icon(Icons.add_circle_outline_rounded),
                 ),
+
+                if (state.isHeadUnitVolume ||
+                    state.isVolumeFixed ||
+                    volumeMode != VolumeControlMode.standard) ...[
+                  const SizedBox(width: 2),
+                  IconButton(
+                    tooltip: 'Panel de volumen del sistema / MCU',
+                    visualDensity: isCompact
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    padding: EdgeInsets.all(isCompact ? 4 : 8),
+                    constraints: isCompact
+                        ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                        : null,
+                    onPressed: notifier.openSystemVolumePanel,
+                    icon: Icon(
+                      Icons.speaker_rounded,
+                      color: primary,
+                    ),
+                  ),
+                ],
 
                 // 5. En vertical / pantallas compactas ocultamos % e icono para dar amplitud al slider
                 if (!isCompact) ...[

@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../settings/models/app_settings_models.dart';
+import '../settings/providers/app_settings_provider.dart';
 import '../telemetry/providers/telemetry_providers.dart';
 
 /// Vector de Fuerzas G (Lateral X, Longitudinal Y, Magnitud Resultante y Picos)
@@ -69,17 +72,56 @@ class GForceSensorNotifier extends Notifier<GForceTelemetryState> {
   double _filteredLonG = 0.0;
   double _lastYawDegSec = 0.0;
   bool _hasHardwareEvents = false;
+  bool _isVisibleActive = false;
+  bool _performanceMode = false;
+  DateTime _lastPublishAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _lastPublishedLatG = 0.0;
+  double _lastPublishedLonG = 0.0;
 
   @override
   GForceTelemetryState build() {
     _loadSavedCalibration();
-    _initHardwareImuStreams();
-    ref.onDispose(() {
-      _accelSub?.cancel();
-      _gyroSub?.cancel();
-      _simFallbackTimer?.cancel();
+    _performanceMode = ref.read(appSettingsProvider).performanceMode;
+    _updateActiveState(_computeVisibilityActive());
+
+    ref.listen<CockpitSectionTab>(cockpitTabProvider, (_, __) {
+      _updateActiveState(_computeVisibilityActive());
     });
+    ref.listen<AppSettingsState>(appSettingsProvider, (_, next) {
+      _performanceMode = next.performanceMode;
+      _updateActiveState(_computeVisibilityActive());
+    });
+
+    ref.onDispose(_stopStreams);
     return const GForceTelemetryState();
+  }
+
+  bool _computeVisibilityActive() {
+    final activeTab = ref.read(cockpitTabProvider);
+    final hasGForce = ref
+        .read(appSettingsProvider)
+        .cockpitLayout
+        .containsCard(CockpitCardType.gForce);
+    return activeTab == CockpitSectionTab.cockpitHud && hasGForce;
+  }
+
+  void _updateActiveState(bool nextActive) {
+    if (nextActive == _isVisibleActive) return;
+    _isVisibleActive = nextActive;
+    if (nextActive) {
+      _initHardwareImuStreams();
+    } else {
+      _stopStreams();
+    }
+  }
+
+  void _stopStreams() {
+    _accelSub?.cancel();
+    _accelSub = null;
+    _gyroSub?.cancel();
+    _gyroSub = null;
+    _simFallbackTimer?.cancel();
+    _simFallbackTimer = null;
   }
 
   Future<void> _loadSavedCalibration() async {
@@ -96,17 +138,21 @@ class GForceSensorNotifier extends Notifier<GForceTelemetryState> {
   }
 
   void _initHardwareImuStreams() {
+    _stopStreams();
     try {
       _accelSub = accelerometerEventStream(
-        samplingPeriod: SensorInterval.gameInterval,
+        samplingPeriod: SensorInterval.uiInterval,
       ).listen(
         (AccelerometerEvent event) {
+          if (!_isVisibleActive) return;
           _hasHardwareEvents = true;
           _lastRawLatG = event.x / _gravityMs2;
           _lastRawLonG = event.z / _gravityMs2;
 
-          final calibratedLat = (_lastRawLatG - _zeroOffsetLatG).clamp(-1.8, 1.8);
-          final calibratedLon = (_lastRawLonG - _zeroOffsetLonG).clamp(-1.8, 1.8);
+          final calibratedLat =
+              (_lastRawLatG - _zeroOffsetLatG).clamp(-1.8, 1.8);
+          final calibratedLon =
+              (_lastRawLonG - _zeroOffsetLonG).clamp(-1.8, 1.8);
 
           _filteredLatG =
               _filteredLatG + _lowPassAlpha * (calibratedLat - _filteredLatG);
@@ -126,17 +172,19 @@ class GForceSensorNotifier extends Notifier<GForceTelemetryState> {
       );
 
       _gyroSub = gyroscopeEventStream(
-        samplingPeriod: SensorInterval.gameInterval,
+        samplingPeriod: SensorInterval.uiInterval,
       ).listen(
         (GyroscopeEvent event) {
+          if (!_isVisibleActive) return;
           _lastYawDegSec = event.z * (180.0 / math.pi);
         },
         onError: (_) {},
       );
     } catch (_) {}
 
-    // Solo sintetiza fuerzas G cuando el usuario activa el Modo Simulador (o en emulador sin acelerómetro)
-    _simFallbackTimer = Timer.periodic(const Duration(milliseconds: 60), (_) {
+    // Solo sintetiza fuerzas G cuando el usuario activa el Modo Simulador (y la tarjeta está visible)
+    _simFallbackTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
+      if (!_isVisibleActive) return;
       final adapterState = ref.read(obdConnectionModeProvider);
       if (adapterState.mode != ObdConnectionMode.trackSimulator &&
           _hasHardwareEvents) {
@@ -189,11 +237,29 @@ class GForceSensorNotifier extends Notifier<GForceTelemetryState> {
     required double lonG,
     required bool hardwareActive,
   }) {
+    final now = DateTime.now();
+    final minIntervalMs = _performanceMode ? 66 : 50;
+    if (now.difference(_lastPublishAt).inMilliseconds < minIntervalMs) {
+      return;
+    }
+
+    final deltaLat = (latG - _lastPublishedLatG).abs();
+    final deltaLon = (lonG - _lastPublishedLonG).abs();
+    if (deltaLat < 0.015 &&
+        deltaLon < 0.015 &&
+        state.usingHardwareSensor == hardwareActive) {
+      return;
+    }
+
+    _lastPublishAt = now;
+    _lastPublishedLatG = latG;
+    _lastPublishedLonG = lonG;
+
     final mag = math.sqrt((latG * latG) + (lonG * lonG));
     final nextPeak = mag > state.peakG ? mag : state.peakG;
     final updatedTrail = <({double x, double y})>[
       (x: latG, y: lonG),
-      ...state.trailPoints.take(18),
+      ...state.trailPoints.take(_performanceMode ? 10 : 18),
     ];
 
     state = state.copyWith(

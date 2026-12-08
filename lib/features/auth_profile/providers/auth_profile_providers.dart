@@ -82,14 +82,16 @@ class AuthUiFormNotifier extends Notifier<AuthUiFormState> {
   }
 }
 
-final authUiFormProvider = NotifierProvider<AuthUiFormNotifier, AuthUiFormState>(
+final authUiFormProvider =
+    NotifierProvider<AuthUiFormNotifier, AuthUiFormState>(
   AuthUiFormNotifier.new,
 );
 
 /// Controlador de Autenticación Real con Firebase Auth + Storage (`rs-digital-cockpit`).
 class PilotAuthNotifier extends Notifier<PilotProfile?> {
   static const String _cachedAvatarKey = 'rs_cockpit_cached_avatar_url';
-  static const String _cachedLocalPathKey = 'rs_cockpit_cached_avatar_local_path';
+  static const String _cachedLocalPathKey =
+      'rs_cockpit_cached_avatar_local_path';
   static const String _webClientId =
       '796311716232-951hm0hctbuqj3lgjhoek1crkrcrstkr.apps.googleusercontent.com';
 
@@ -265,7 +267,8 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
       await FirebaseAuth.instance.currentUser?.sendEmailVerification();
       ui.setFeedback('Correo de verificación enviado a ${state?.email}.');
     } catch (e) {
-      ui.setFeedback('Espera unos segundos antes de reenviar: $e', isError: true);
+      ui.setFeedback('Espera unos segundos antes de reenviar: $e',
+          isError: true);
     }
   }
 
@@ -337,7 +340,8 @@ class PilotAuthNotifier extends Notifier<PilotProfile?> {
             .child('pilots/${current.uid}/avatar.jpg');
         await storageRef.putFile(File(picked.path));
         finalDownloadUrl = await storageRef.getDownloadURL();
-        await FirebaseAuth.instance.currentUser?.updatePhotoURL(finalDownloadUrl);
+        await FirebaseAuth.instance.currentUser
+            ?.updatePhotoURL(finalDownloadUrl);
       } catch (_) {}
 
       final prefs = await SharedPreferences.getInstance();

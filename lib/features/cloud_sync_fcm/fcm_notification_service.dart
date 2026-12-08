@@ -14,9 +14,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 /// Estado reactivo de Notificaciones del Sistema + Seguimiento Automático de Kilometraje (Odómetro)
 class FcmTopicsState {
-  final bool maintenanceSubscribed; // clio_rs_maintenance (Alertas por kilometraje)
-  final bool trackDaysSubscribed;   // track_day_events
-  final bool otaThemesSubscribed;   // ota_gauge_themes
+  final bool
+      maintenanceSubscribed; // clio_rs_maintenance (Alertas por kilometraje)
+  final bool trackDaysSubscribed; // track_day_events
+  final bool otaThemesSubscribed; // ota_gauge_themes
 
   // Seguimiento automático de kilometraje del vehículo (OBD-II + GPS)
   final double vehicleOdometerKm;
@@ -176,7 +177,9 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
   /// Suma automáticamente los kilómetros recorridos (provenientes de GPS real o velocidad OBD2)
   /// y evalúa las alertas automáticas de mantenimiento.
   Future<void> addDrivenDistanceKm(double deltaKm) async {
-    if (deltaKm <= 0.0 || deltaKm > 5.0) return; // Descartar saltos GPS imposibles
+    if (deltaKm <= 0.0 || deltaKm > 5.0) {
+      return; // Descartar saltos GPS imposibles
+    }
     final nextOdo = state.vehicleOdometerKm + deltaKm;
     final nextSession = state.sessionDistanceKm + deltaKm;
 
@@ -266,7 +269,8 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
           final bucket = check.remaining <= 0 ? 'due' : 'soon';
           final alertKey = '${check.id}_$bucket';
           if (_notifiedAlertsThisSession.contains(alertKey)) continue;
-          final alreadySentKm = prefs.getDouble('$_prefNotifiedPrefix$alertKey');
+          final alreadySentKm =
+              prefs.getDouble('$_prefNotifiedPrefix$alertKey');
           // Evitar repetir la misma alerta hasta que recorra otros 250 km
           if (alreadySentKm != null &&
               (state.vehicleOdometerKm - alreadySentKm).abs() < 250.0) {

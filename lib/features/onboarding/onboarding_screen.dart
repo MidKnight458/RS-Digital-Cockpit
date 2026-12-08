@@ -7,7 +7,8 @@ import 'onboarding_provider.dart';
 class OnboardingScreen extends ConsumerWidget {
   const OnboardingScreen({super.key});
 
-  static const List<({String badge, String title, String subtitle, IconData icon})>
+  static const List<
+          ({String badge, String title, String subtitle, IconData icon})>
       _slides = [
     (
       badge: '01 // OBD-II KWP2000',
@@ -18,7 +19,7 @@ class OnboardingScreen extends ConsumerWidget {
     ),
     (
       badge: '02 // SHIFT-LIGHT OEM',
-      title: ' INSTRUMENTACIÓN 120 FPS',
+      title: 'INSTRUMENTACIÓN DE PRECISIÓN',
       subtitle:
           'Protección automática en frío (5,000 RPM < 75°C) y testigo verde de cambio óptimo a 6,750 RPM en temperatura operativa.',
       icon: Icons.speed_rounded,
@@ -129,7 +130,8 @@ class OnboardingScreen extends ConsumerWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: List<Widget>.generate(_slides.length, (idx) {
-                          final active = idx == onboardingState.currentPageIndex;
+                          final active =
+                              idx == onboardingState.currentPageIndex;
                           return GestureDetector(
                             onTap: () => notifier.setPageIndex(idx),
                             child: AnimatedContainer(

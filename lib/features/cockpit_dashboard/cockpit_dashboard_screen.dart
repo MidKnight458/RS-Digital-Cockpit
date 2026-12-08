@@ -1,26 +1,22 @@
-import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/launcher/car_launcher_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/theme_provider.dart';
 import '../app_update/widgets/app_update_widgets.dart';
-import '../auth_profile/providers/auth_profile_providers.dart';
-import '../auth_profile/screens/pilot_profile_screen.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
+import '../settings/providers/app_settings_provider.dart';
+import '../settings/screens/settings_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
 import '../telemetry/providers/telemetry_providers.dart';
-import '../telemetry/services/cabin_audio_alert_service.dart';
 import '../telemetry/services/elm327_service.dart';
 import '../telemetry/widgets/engine_mini_gauges_widget.dart';
-import '../telemetry/widgets/g_force_ball_widget.dart';
 import '../telemetry/widgets/renault_sport_tachometer_widget.dart';
 import '../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../vehicle_garage/screens/vehicle_garage_screen.dart';
+import 'widgets/cabin_apps_drawer_sheet.dart';
+import 'widgets/cockpit_modular_cards.dart';
 import 'widgets/dtc_diagnostic_sheet.dart';
 import 'widgets/launcher_dock_widget.dart';
 
@@ -47,7 +43,9 @@ final cockpitClusterPageProvider =
 final cockpitPageControllerProvider =
     Provider.autoDispose<PageController>((ref) {
   final initialPage =
-      ref.read(cockpitClusterPageProvider) == CockpitClusterPage.rpmOnly ? 0 : 1;
+      ref.read(cockpitClusterPageProvider) == CockpitClusterPage.rpmOnly
+          ? 0
+          : 1;
   final controller = PageController(initialPage: initialPage);
   ref.onDispose(controller.dispose);
   return controller;
@@ -77,44 +75,40 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
 });
 
 /// Pantalla Principal de **RS Digital Cockpit**.
-/// Diseño 100% responsivo para tablets y teléfonos, libre de desbordamientos.
+/// Sin barra superior: todo el control de navegación reside en la barra inferior y
+/// los medidores reciben telemetría de forma aislada para evitar rebuilds globales.
 class CockpitDashboardScreen extends ConsumerWidget {
   const CockpitDashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final telemetryAsync = ref.watch(obdTelemetryStreamProvider);
-    final frame = telemetryAsync.valueOrNull ??
-        ObdTelemetryFrame.initial(isSimulator: false);
     final activeTab = ref.watch(cockpitTabProvider);
     ref.watch(blackboxRealtimeProvider);
     ref.watch(obdPollingProfileSyncProvider);
+    ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
 
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isTabletLandscape =
-                constraints.maxWidth >= 840 && constraints.maxHeight >= 480;
+            final isLandscapeWide =
+                constraints.maxWidth >= 800 && constraints.maxHeight >= 460;
 
             return Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: isTabletLandscape ? 14 : 10,
+                horizontal: isLandscapeWide ? 14 : 10,
                 vertical: 8,
               ),
               child: Column(
                 children: [
-                  // 1. Barra Superior Compacta
-                  _CockpitTopHeaderBar(frame: frame),
-                  const SizedBox(height: 8),
                   const AppUpdateAvailableBanner(),
 
-                  // 2. Contenido Principal Responsivo
+                  // Contenido Principal Responsivo (sin barra superior)
                   Expanded(
                     child: switch (activeTab) {
-                      CockpitSectionTab.cockpitHud => isTabletLandscape
-                          ? _TabletTwoColumnCockpitView(frame: frame)
-                          : _CompactScrollableCockpitView(frame: frame),
+                      CockpitSectionTab.cockpitHud => isLandscapeWide
+                          ? const _LandscapeModularCockpitView()
+                          : const _CompactModularCockpitView(),
                       CockpitSectionTab.multimediaHub =>
                         const MultimediaHubScreen(),
                       CockpitSectionTab.blackboxCloud =>
@@ -124,16 +118,18 @@ class CockpitDashboardScreen extends ConsumerWidget {
                         ),
                       CockpitSectionTab.digitalGarage =>
                         const VehicleGarageScreen(),
-                      CockpitSectionTab.pilotProfile =>
-                        const PilotProfileScreen(),
                       CockpitSectionTab.ecuDiagnostics =>
                         const DtcDiagnosticSheet(),
+                      CockpitSectionTab.settingsHub =>
+                        const SettingsHubScreen(),
                     },
                   ),
                   const SizedBox(height: 8),
 
-                  // 3. Dock Inferior Centrado
-                  const LauncherDockWidget(),
+                  // Dock Inferior Unificado
+                  LauncherDockWidget(
+                    onOpenAppsDrawer: () => showCabinAppsDrawerSheet(context),
+                  ),
                 ],
               ),
             );
@@ -144,396 +140,128 @@ class CockpitDashboardScreen extends ConsumerWidget {
   }
 }
 
-class _CockpitTopHeaderBar extends ConsumerWidget {
-  final ObdTelemetryFrame frame;
+/// Vista horizontal: Cluster principal + 0, 1 o 2 tarjetas modulares configurables.
+class _LandscapeModularCockpitView extends ConsumerWidget {
+  const _LandscapeModularCockpitView();
 
-  const _CockpitTopHeaderBar({required this.frame});
+  void _switchClusterToGauges(WidgetRef ref) {
+    ref
+        .read(cockpitClusterPageProvider.notifier)
+        .selectPage(CockpitClusterPage.engineGauges);
+    final ctrl = ref.read(cockpitPageControllerProvider);
+    if (ctrl.hasClients) {
+      ctrl.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final adapterState = ref.watch(obdConnectionModeProvider);
-    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
-    final themeMode = ref.watch(themeModeProvider);
-    final profile = ref.watch(pilotAuthProvider);
-    final audioAlertsEnabled = ref.watch(
-      cabinAudioAlertProvider.select((s) => s.enabled),
+    final layout = ref.watch(
+      appSettingsProvider.select((s) => s.cockpitLayout),
     );
-    final engineConfig = ref.watch(
-      vehicleGarageProvider.select((s) => s.engineConfig),
-    );
-    final primary = Theme.of(context).colorScheme.primary;
-    final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
-    final isSimCold = frame.isEngineColdFor(engineConfig);
+    final sideCards = layout.activeSideCards;
 
-    final Color obdBadgeColor;
-    final String obdBadgeLabel;
-    final IconData obdBadgeIcon;
-
-    if (!adapterState.ecuEnabled) {
-      obdBadgeColor = Colors.grey;
-      obdBadgeLabel = 'ECU OFF';
-      obdBadgeIcon = Icons.bluetooth_disabled_rounded;
-    } else if (isSimulator) {
-      obdBadgeColor = RenaultSportPalette.oemShiftGreen;
-      obdBadgeLabel = 'SIMULADOR';
-      obdBadgeIcon = Icons.sports_motorsports_rounded;
-    } else {
-      switch (adapterState.linkStatus) {
-        case ObdLinkStatus.connectedEcuReady:
-          obdBadgeColor = RenaultSportPalette.oemShiftGreen;
-          obdBadgeLabel = adapterState.selectedDeviceName ?? 'OBD2 OK';
-          obdBadgeIcon = Icons.bluetooth_connected_rounded;
-        case ObdLinkStatus.adapterConnectedEcuWaiting:
-          obdBadgeColor = RenaultSportPalette.coldEngineAmber;
-          obdBadgeLabel = 'ESPERANDO ECU';
-          obdBadgeIcon = Icons.hourglass_top_rounded;
-        case ObdLinkStatus.connecting:
-        case ObdLinkStatus.reconnecting:
-          obdBadgeColor = RenaultSportPalette.siriusLiquidYellow;
-          obdBadgeLabel = adapterState.linkStatus == ObdLinkStatus.reconnecting
-              ? 'RECONECTANDO...'
-              : 'CONECTANDO...';
-          obdBadgeIcon = Icons.bluetooth_searching_rounded;
-        case ObdLinkStatus.disconnected:
-          obdBadgeColor = RenaultSportPalette.siriusLiquidYellow;
-          obdBadgeLabel = 'CONECTAR OBD2';
-          obdBadgeIcon = Icons.bluetooth_searching_rounded;
-      }
+    if (sideCards.isEmpty) {
+      return const _SwipeableTelemetryClusterCard();
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: primary.withValues(alpha: 0.4),
-          width: 1.1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: primary,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              'RS',
-              style: AppTheme.renaultSportHeaderStyle(
-                fontSize: 14,
-                color: Theme.of(context).colorScheme.onPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'RS DIGITAL COCKPIT',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTheme.renaultSportHeaderStyle(
-                fontSize: 15,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Botón de Estado OBD2 / ECU ON-OFF
-                InkWell(
-                  onTap: () => ref
-                      .read(cockpitTabProvider.notifier)
-                      .selectTab(CockpitSectionTab.ecuDiagnostics),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: obdBadgeColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: obdBadgeColor),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(obdBadgeIcon, size: 15, color: obdBadgeColor),
-                        const SizedBox(width: 6),
-                        Text(
-                          obdBadgeLabel,
-                          style: AppTheme.telemetryNumericStyle(
-                            fontSize: 11,
-                            color: obdBadgeColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                if (isSimulator && adapterState.ecuEnabled) ...[
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: obdNotifier.toggleSimulatorEngineWarmth,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (isSimCold
-                                ? RenaultSportPalette.coldEngineAmber
-                                : RenaultSportPalette.oemShiftGreen)
-                            .withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isSimCold
-                              ? RenaultSportPalette.coldEngineAmber
-                              : RenaultSportPalette.oemShiftGreen,
-                        ),
-                      ),
-                      child: Text(
-                        '${frame.coolantTempC.toStringAsFixed(0)}°C',
-                        style: AppTheme.telemetryNumericStyle(
-                          fontSize: 11,
-                          color: isSimCold
-                              ? RenaultSportPalette.coldEngineAmber
-                              : RenaultSportPalette.oemShiftGreen,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-
-                const SizedBox(width: 4),
-
-                // Cajón de Apps Favoritas / Car Launcher
-                IconButton(
-                  tooltip: 'Apps favoritas / Car Launcher',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor:
-                          Theme.of(context).scaffoldBackgroundColor,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(20),
-                        ),
-                      ),
-                      builder: (_) => const _CabinAppsDrawerSheet(),
-                    );
-                  },
-                  icon: Icon(Icons.apps_rounded, size: 20, color: primary),
-                ),
-
-                // Silenciar / Activar Alertas Audibles en Cabina
-                IconButton(
-                  tooltip: audioAlertsEnabled
-                      ? 'Silenciar alertas sonoras'
-                      : 'Activar alertas sonoras',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      ref.read(cabinAudioAlertProvider.notifier).toggleMute(),
-                  icon: Icon(
-                    audioAlertsEnabled
-                        ? Icons.volume_up_rounded
-                        : Icons.volume_off_rounded,
-                    size: 20,
-                    color: audioAlertsEnabled ? primary : Colors.grey,
-                  ),
-                ),
-
-                // Selector de Tema: Auto (Android) / Oscuro / Claro
-                PopupMenuButton<ThemeMode>(
-                  tooltip: 'Cambiar Tema (Auto / Oscuro / Claro)',
-                  initialValue: themeMode,
-                  onSelected: (mode) =>
-                      ref.read(themeModeProvider.notifier).setThemeMode(mode),
-                  itemBuilder: (context) => [
-                    PopupMenuItem<ThemeMode>(
-                      value: ThemeMode.system,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.brightness_auto_rounded,
-                            size: 18,
-                            color: primary,
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(child: Text('Auto (Android)')),
-                          if (themeMode == ThemeMode.system)
-                            Icon(Icons.check_rounded, size: 17, color: primary),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<ThemeMode>(
-                      value: ThemeMode.dark,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.nightlight_round,
-                            size: 18,
-                            color: primary,
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(child: Text('Oscuro (Night Stage)')),
-                          if (themeMode == ThemeMode.dark)
-                            Icon(Icons.check_rounded, size: 17, color: primary),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<ThemeMode>(
-                      value: ThemeMode.light,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.wb_sunny_rounded,
-                            size: 18,
-                            color: primary,
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(child: Text('Claro (Daylight Cup)')),
-                          if (themeMode == ThemeMode.light)
-                            Icon(Icons.check_rounded, size: 17, color: primary),
-                        ],
-                      ),
-                    ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      switch (themeMode) {
-                        ThemeMode.system => Icons.brightness_auto_rounded,
-                        ThemeMode.dark => Icons.nightlight_round,
-                        ThemeMode.light => Icons.wb_sunny_rounded,
-                      },
-                      size: 20,
-                      color: primary,
-                    ),
-                  ),
-                ),
-
-                // Acceso rápido al perfil / cuenta (logueado o modo local)
-                const SizedBox(width: 4),
-                InkWell(
-                  onTap: () => ref
-                      .read(cockpitTabProvider.notifier)
-                      .selectTab(CockpitSectionTab.pilotProfile),
-                  customBorder: const CircleBorder(),
-                  child: CircleAvatar(
-                    radius: 15,
-                    backgroundColor: profile != null
-                        ? primary
-                        : primary.withValues(alpha: 0.16),
-                    child: profile == null
-                        ? Icon(
-                            Icons.person_outline_rounded,
-                            size: 17,
-                            color: primary,
-                          )
-                        : ClipOval(
-                            child: profile.localAvatarPath != null &&
-                                    File(profile.localAvatarPath!).existsSync()
-                                ? Image.file(
-                                    File(profile.localAvatarPath!),
-                                    width: 28,
-                                    height: 28,
-                                    fit: BoxFit.cover,
-                                  )
-                                : CachedNetworkImage(
-                                    imageUrl: profile.avatarUrl,
-                                    width: 28,
-                                    height: 28,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) =>
-                                        const Icon(Icons.person, size: 16),
-                                  ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Vista apaisada en Tablet: Cluster ampliado deslizable (izquierda/centro) + G-Force & Minimapa (derecha)
-class _TabletTwoColumnCockpitView extends StatelessWidget {
-  final ObdTelemetryFrame frame;
-
-  const _TabletTwoColumnCockpitView({required this.frame});
-
-  @override
-  Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        const Expanded(
           flex: 8,
-          child: _SwipeableTelemetryClusterCard(frame: frame),
+          child: _SwipeableTelemetryClusterCard(),
         ),
         const SizedBox(width: 10),
-        const Expanded(
+        Expanded(
           flex: 3,
-          child: Column(
-            children: [
-              Expanded(
-                flex: 5,
-                child: GForceBallWidget(),
-              ),
-              SizedBox(height: 8),
-              Expanded(
-                flex: 5,
-                child: TrackMapScreen(isMiniLiveMap: true),
-              ),
-            ],
-          ),
+          child: sideCards.length == 1
+              ? CockpitModularCardSlot(
+                  cardType: sideCards.first,
+                  onOpenAllApps: () => showCabinAppsDrawerSheet(context),
+                  onSwitchToEngineGauges: () => _switchClusterToGauges(ref),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: CockpitModularCardSlot(
+                        cardType: sideCards[0],
+                        onOpenAllApps: () => showCabinAppsDrawerSheet(context),
+                        onSwitchToEngineGauges: () =>
+                            _switchClusterToGauges(ref),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      flex: 5,
+                      child: CockpitModularCardSlot(
+                        cardType: sideCards[1],
+                        onOpenAllApps: () => showCabinAppsDrawerSheet(context),
+                        onSwitchToEngineGauges: () =>
+                            _switchClusterToGauges(ref),
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ],
     );
   }
 }
 
-/// Vista vertical en Smartphone: Cluster deslizable + G-Force + Minimapa
-class _CompactScrollableCockpitView extends StatelessWidget {
-  final ObdTelemetryFrame frame;
+/// Vista vertical / compacta: Cluster deslizable + tarjetas modulares activas.
+class _CompactModularCockpitView extends ConsumerWidget {
+  const _CompactModularCockpitView();
 
-  const _CompactScrollableCockpitView({required this.frame});
+  void _switchClusterToGauges(WidgetRef ref) {
+    ref
+        .read(cockpitClusterPageProvider.notifier)
+        .selectPage(CockpitClusterPage.engineGauges);
+    final ctrl = ref.read(cockpitPageControllerProvider);
+    if (ctrl.hasClients) {
+      ctrl.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final clusterHeight =
-        (MediaQuery.sizeOf(context).width * 1.05).clamp(360.0, 440.0);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final layout = ref.watch(
+      appSettingsProvider.select((s) => s.cockpitLayout),
+    );
+    final sideCards = layout.activeSideCards;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final clusterHeight = sideCards.isEmpty
+        ? (screenH - 120.0).clamp(360.0, 560.0)
+        : (screenW * 1.02).clamp(350.0, 440.0);
 
     return SingleChildScrollView(
       child: Column(
         children: [
           SizedBox(
             height: clusterHeight,
-            child: _SwipeableTelemetryClusterCard(frame: frame),
+            child: const _SwipeableTelemetryClusterCard(),
           ),
-          const SizedBox(height: 10),
-          const SizedBox(
-            height: 250,
-            child: GForceBallWidget(),
-          ),
-          const SizedBox(height: 10),
-          const SizedBox(
-            height: 220,
-            child: TrackMapScreen(isMiniLiveMap: true),
-          ),
+          for (final card in sideCards) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 235,
+              child: CockpitModularCardSlot(
+                cardType: card,
+                onOpenAllApps: () => showCabinAppsDrawerSheet(context),
+                onSwitchToEngineGauges: () => _switchClusterToGauges(ref),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -544,9 +272,7 @@ class _CompactScrollableCockpitView extends StatelessWidget {
 /// - Página 0: Tacómetro 100% RPM (`010C1`), liberando carga Bluetooth.
 /// - Página 1: Mini-gauges radiales de parámetros del motor F4R (0% carga de RPM).
 class _SwipeableTelemetryClusterCard extends ConsumerWidget {
-  final ObdTelemetryFrame frame;
-
-  const _SwipeableTelemetryClusterCard({required this.frame});
+  const _SwipeableTelemetryClusterCard();
 
   void _goToPage(WidgetRef ref, CockpitClusterPage target) {
     ref.read(cockpitClusterPageProvider.notifier).selectPage(target);
@@ -573,7 +299,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         child: Column(
           children: [
-            // Barra superior de cambio rápido / indicador de deslizamiento
+            // Barra de modo deslizable + badges aislados + editor de tarjetas
             Row(
               children: [
                 Expanded(
@@ -605,36 +331,33 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (frame.kLineHz > 0
-                            ? RenaultSportPalette.oemShiftGreen
-                            : Colors.grey)
-                        .withValues(alpha: 0.14),
+                const SizedBox(width: 6),
+                const _SimulatorTempQuickChip(),
+                const _ClusterHzBadge(),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Personalizar tarjetas del Cockpit',
+                  child: InkWell(
+                    onTap: () => showCockpitLayoutCustomizerSheet(context),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: (frame.kLineHz > 0
-                              ? RenaultSportPalette.oemShiftGreen
-                              : Colors.grey)
-                          .withValues(alpha: 0.6),
-                    ),
-                  ),
-                  child: Text(
-                    '${frame.kLineHz} Hz',
-                    style: AppTheme.telemetryNumericStyle(
-                      fontSize: 10.5,
-                      color: frame.kLineHz > 0
-                          ? RenaultSportPalette.oemShiftGreen
-                          : Colors.grey,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: primary.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.dashboard_customize_rounded,
+                        size: 16,
+                        color: primary,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -647,7 +370,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
 
-            // Contenido deslizable horizontalmente
+            // Contenido deslizable con escucha aislada de telemetría
             Expanded(
               child: PageView(
                 controller: pageController,
@@ -658,16 +381,121 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
                             : CockpitClusterPage.engineGauges,
                       );
                 },
-                children: [
-                  RenaultSportTachometerWidget(
-                    frame: frame,
-                    rpmOnlyMode: true,
-                  ),
-                  EngineMiniGaugesWidget(frame: frame),
+                children: const [
+                  _LiveTachometerHost(),
+                  _LiveEngineGaugesHost(),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveTachometerHost extends ConsumerWidget {
+  const _LiveTachometerHost();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final frame = ref.watch(obdTelemetryStreamProvider).valueOrNull ??
+        ObdTelemetryFrame.initial(isSimulator: false);
+    return RenaultSportTachometerWidget(
+      frame: frame,
+      rpmOnlyMode: true,
+    );
+  }
+}
+
+class _LiveEngineGaugesHost extends ConsumerWidget {
+  const _LiveEngineGaugesHost();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final frame = ref.watch(obdTelemetryStreamProvider).valueOrNull ??
+        ObdTelemetryFrame.initial(isSimulator: false);
+    return EngineMiniGaugesWidget(frame: frame);
+  }
+}
+
+class _ClusterHzBadge extends ConsumerWidget {
+  const _ClusterHzBadge();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kLineHz = ref.watch(
+      obdTelemetryStreamProvider.select((s) => s.valueOrNull?.kLineHz ?? 0),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: (kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey)
+            .withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: (kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey)
+              .withValues(alpha: 0.6),
+        ),
+      ),
+      child: Text(
+        '$kLineHz Hz',
+        style: AppTheme.telemetryNumericStyle(
+          fontSize: 10.5,
+          color: kLineHz > 0 ? RenaultSportPalette.oemShiftGreen : Colors.grey,
+        ),
+      ),
+    );
+  }
+}
+
+class _SimulatorTempQuickChip extends ConsumerWidget {
+  const _SimulatorTempQuickChip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isSim = ref.watch(
+      obdConnectionModeProvider.select(
+        (s) => s.ecuEnabled && s.mode == ObdConnectionMode.trackSimulator,
+      ),
+    );
+    if (!isSim) return const SizedBox.shrink();
+
+    final coolantTempC = ref.watch(
+      obdTelemetryStreamProvider.select((s) => s.valueOrNull?.coolantTempC),
+    );
+    if (coolantTempC == null) return const SizedBox.shrink();
+
+    final coldThreshold = ref.watch(
+      vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
+    );
+    final isCold = coolantTempC < coldThreshold;
+    final chipColor = isCold
+        ? RenaultSportPalette.coldEngineAmber
+        : RenaultSportPalette.oemShiftGreen;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: InkWell(
+        onTap: ref
+            .read(obdConnectionModeProvider.notifier)
+            .toggleSimulatorEngineWarmth,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          decoration: BoxDecoration(
+            color: chipColor.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: chipColor),
+          ),
+          child: Text(
+            '${coolantTempC.toStringAsFixed(0)}°C',
+            style: AppTheme.telemetryNumericStyle(
+              fontSize: 10.5,
+              color: chipColor,
+            ),
+          ),
         ),
       ),
     );
@@ -707,9 +535,8 @@ class _ClusterModePill extends StatelessWidget {
           color: selected ? primary : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: selected
-                ? primary
-                : (isDark ? Colors.white24 : Colors.black12),
+            color:
+                selected ? primary : (isDark ? Colors.white24 : Colors.black12),
           ),
         ),
         child: Row(
@@ -749,287 +576,6 @@ class _PageDot extends StatelessWidget {
       decoration: BoxDecoration(
         color: active ? primary : Colors.white24,
         borderRadius: BorderRadius.circular(4),
-      ),
-    );
-  }
-}
-
-class _CabinAppsDrawerSheet extends ConsumerStatefulWidget {
-  const _CabinAppsDrawerSheet();
-
-  @override
-  ConsumerState<_CabinAppsDrawerSheet> createState() =>
-      _CabinAppsDrawerSheetState();
-}
-
-class _CabinAppsDrawerSheetState extends ConsumerState<_CabinAppsDrawerSheet> {
-  final TextEditingController _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(
-      () => ref.read(cabinLauncherProvider.notifier).loadInstalledApps(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  Widget _buildAppIcon(InstalledCabinApp app, Color fallbackColor) {
-    if (app.iconBytes != null && app.iconBytes!.isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.memory(
-          app.iconBytes!,
-          width: 38,
-          height: 38,
-          fit: BoxFit.cover,
-        ),
-      );
-    }
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: (app.fallbackColor ?? fallbackColor).withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Icon(
-        app.fallbackIcon ?? Icons.apps_rounded,
-        color: app.fallbackColor ?? fallbackColor,
-        size: 22,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final launcherState = ref.watch(cabinLauncherProvider);
-    final launcherNotifier = ref.read(cabinLauncherProvider.notifier);
-    final launcherService = ref.read(carLauncherServiceProvider);
-    final primary = Theme.of(context).colorScheme.primary;
-    final favorites = launcherState.favoriteApps;
-    final filteredInstalled = launcherState.installedApps.where((app) {
-      if (_query.isEmpty) return true;
-      return app.label.toLowerCase().contains(_query) ||
-          app.packageName.toLowerCase().contains(_query);
-    }).toList();
-
-    return SafeArea(
-      child: DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.78,
-        minChildSize: 0.5,
-        maxChildSize: 0.92,
-        builder: (context, scrollController) {
-          final isWide = MediaQuery.sizeOf(context).width >= 600;
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'CAR LAUNCHER • APPS FAVORITAS',
-                      style: AppTheme.renaultSportHeaderStyle(
-                        fontSize: 16,
-                        color: primary,
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed:
-                          launcherService.openAndroid17DefaultLauncherSelector,
-                      icon: const Icon(Icons.home_rounded, size: 16),
-                      label: const Text('CONFIGURAR LAUNCHER'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (favorites.isNotEmpty) ...[
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: favorites.map((app) {
-                      return Container(
-                        width: isWide ? 168 : 148,
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardTheme.color,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: primary.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            launcherService.launchPackage(
-                              app.packageName,
-                              fallbackWebUrl: app.fallbackWebUrl,
-                            );
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: [
-                                _buildAppIcon(app, primary),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    app.label,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                if (isWide)
-                                  IconButton(
-                                    tooltip: 'Abrir en pantalla dividida',
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 26,
-                                      minHeight: 26,
-                                    ),
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                      launcherService.launchPackage(
-                                        app.packageName,
-                                        fallbackWebUrl: app.fallbackWebUrl,
-                                        splitScreen: true,
-                                      );
-                                    },
-                                    icon: Icon(
-                                      Icons.splitscreen_rounded,
-                                      size: 16,
-                                      color: primary,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const Divider(height: 22),
-                ],
-                TextField(
-                  controller: _searchController,
-                  onChanged: (v) =>
-                      setState(() => _query = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    hintText: 'Buscar aplicación instalada en Android...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                            icon: const Icon(Icons.clear_rounded),
-                          )
-                        : IconButton(
-                            tooltip: 'Actualizar lista',
-                            onPressed: () => launcherNotifier.loadInstalledApps(
-                              forceRefresh: true,
-                            ),
-                            icon: const Icon(Icons.refresh_rounded),
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: launcherState.isLoadingApps
-                      ? const Center(child: CircularProgressIndicator())
-                      : filteredInstalled.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'No se encontraron aplicaciones instaladas.',
-                                style: TextStyle(fontSize: 13),
-                              ),
-                            )
-                          : ListView.builder(
-                              controller: scrollController,
-                              itemCount: filteredInstalled.length,
-                              itemBuilder: (context, index) {
-                                final app = filteredInstalled[index];
-                                final isFav = launcherState.favoritePackages
-                                    .contains(app.packageName);
-                                return ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: _buildAppIcon(app, primary),
-                                  title: Text(
-                                    app.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    app.packageName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  trailing: IconButton(
-                                    tooltip: isFav
-                                        ? 'Quitar de favoritas'
-                                        : 'Agregar a favoritas',
-                                    onPressed: () => launcherNotifier
-                                        .toggleFavorite(app.packageName),
-                                    icon: Icon(
-                                      isFav
-                                          ? Icons.star_rounded
-                                          : Icons.star_border_rounded,
-                                      color: isFav
-                                          ? RenaultSportPalette
-                                              .siriusLiquidYellow
-                                          : null,
-                                    ),
-                                  ),
-                                  onTap: () {
-                                    Navigator.of(context).pop();
-                                    launcherService
-                                        .launchPackage(app.packageName);
-                                  },
-                                );
-                              },
-                            ),
-                ),
-              ],
-            ),
-          );
-        },
       ),
     );
   }

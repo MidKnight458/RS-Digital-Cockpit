@@ -435,11 +435,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _appendLog('Abriendo socket RFCOMM SPP -> $targetMac...');
 
     try {
-      await _rfcommChannel
-          .invokeMethod<bool>('connect', <String, dynamic>{
-            'address': targetMac,
-          })
-          .timeout(const Duration(seconds: 18));
+      await _rfcommChannel.invokeMethod<bool>('connect', <String, dynamic>{
+        'address': targetMac,
+      }).timeout(const Duration(seconds: 18));
 
       if (token != _sessionToken) return;
 
@@ -492,7 +490,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
       var ecuResponding = false;
 
-      await _sendCommandSerialized('ATSP5', timeoutMs: 800, expectedToken: token);
+      await _sendCommandSerialized('ATSP5',
+          timeoutMs: 800, expectedToken: token);
       if (token != _sessionToken) return;
       _appendLog('Iniciando K-Line Fast Init (ATSP5)...');
       final fastInitResp = await _sendCommandSerialized(
@@ -510,7 +509,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
       if (!ecuResponding && token == _sessionToken) {
         _appendLog('Probando KWP2000 5-Baud Init (ATSP4)...');
-        await _sendCommandSerialized('ATSP4', timeoutMs: 800, expectedToken: token);
+        await _sendCommandSerialized('ATSP4',
+            timeoutMs: 800, expectedToken: token);
         if (token != _sessionToken) return;
         final slowInitResp = await _sendCommandSerialized(
           '010C',
@@ -528,7 +528,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
       if (!ecuResponding && token == _sessionToken) {
         _appendLog('Activando búsqueda automática de protocolo (ATSP0)...');
-        await _sendCommandSerialized('ATSP0', timeoutMs: 800, expectedToken: token);
+        await _sendCommandSerialized('ATSP0',
+            timeoutMs: 800, expectedToken: token);
         if (token != _sessionToken) return;
         final autoInitResp = await _sendCommandSerialized(
           '010C',
@@ -567,10 +568,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       }
 
       _currentFrame = _currentFrame.copyWith(
-        activeProtocol:
-            activeProto.isNotEmpty && activeProto != 'TIMEOUT'
-                ? activeProto
-                : 'ISO 14230-4 KWP2000',
+        activeProtocol: activeProto.isNotEmpty && activeProto != 'TIMEOUT'
+            ? activeProto
+            : 'ISO 14230-4 KWP2000',
         timestamp: DateTime.now(),
       );
       _emitCurrentFrame();
@@ -591,7 +591,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
   Future<void> _configureTurboKLineAndSeedCoolant({int? token}) async {
     if (_turboConfigured) return;
-    await _sendCommandSerialized('ATST19', timeoutMs: 500, expectedToken: token);
+    await _sendCommandSerialized('ATST19',
+        timeoutMs: 500, expectedToken: token);
     if (token != null && token != _sessionToken) return;
     await _sendCommandSerialized('ATAT2', timeoutMs: 500, expectedToken: token);
     if (token != null && token != _sessionToken) return;
@@ -606,7 +607,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     if (testRpmVal != null && !singleFrameTest.contains('?')) {
       _supportsSingleFrameSuffix = true;
       _currentFrame = _currentFrame.copyWith(rpm: testRpmVal);
-      _appendLog('Modo Turbo K-Line activo (010C1 Single-Frame + ATST19 + ATAT2)');
+      _appendLog(
+          'Modo Turbo K-Line activo (010C1 Single-Frame + ATST19 + ATAT2)');
     } else {
       _supportsSingleFrameSuffix = false;
       _appendLog('Modo K-Line rápido activo (ATST19 + ATAT2)');
@@ -744,7 +746,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           if (_isEcuUnavailableReply(rawRpm)) {
             _ecuReady = false;
             _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
-            _appendLog('ECU sin respuesta (llave apagada / $rawRpm). En espera...');
+            _appendLog(
+                'ECU sin respuesta (llave apagada / $rawRpm). En espera...');
             _currentFrame = _currentFrame.copyWith(
               rpm: 0.0,
               speedKmh: 0,
@@ -877,9 +880,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             case '0111':
               tps = Sirius34KwpParser.parseThrottleTps(rawResp) ?? tps;
             case '0105':
-              coolant =
-                  Sirius34KwpParser.parseTemperatureC(rawResp, '4105') ??
-                      coolant;
+              coolant = Sirius34KwpParser.parseTemperatureC(rawResp, '4105') ??
+                  coolant;
             case '010B':
               mapKpa = Sirius34KwpParser.parseMapKpa(rawResp) ?? mapKpa;
             case '0104':
@@ -1018,15 +1020,13 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         return;
       }
       try {
-        final resp = await _rfcommChannel
-            .invokeMethod<String>(
-              'sendCommand',
-              <String, dynamic>{
-                'command': cmd,
-                'timeoutMs': timeoutMs,
-              },
-            )
-            .timeout(Duration(milliseconds: timeoutMs + 800));
+        final resp = await _rfcommChannel.invokeMethod<String>(
+          'sendCommand',
+          <String, dynamic>{
+            'command': cmd,
+            'timeoutMs': timeoutMs,
+          },
+        ).timeout(Duration(milliseconds: timeoutMs + 800));
         completer.complete(resp ?? 'TIMEOUT');
       } catch (e) {
         completer.completeError(e);
@@ -1083,7 +1083,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 }
 
 // =============================================================================
-// 2. SIMULADOR FÍSICO REALISTA DE PISTA: CLIO RS 172 TRACK SIMULATOR (MODO DEMO)
+// 2. SIMULADOR FÍSICO REALISTA DE PISTA: CLIO RS 172 TRACK SIMULATOR
 // =============================================================================
 
 class Clio172TrackSimulatorDataSource implements ObdDataSource {
@@ -1099,7 +1099,8 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
     Sirius34DtcFault(
       code: 'P0130',
       renaultDfCode: 'DF092 (Sonda Lambda Anterior)',
-      description: 'Circuito sensor O2 Banco 1 Sensor 1 (Colector 4-2-1 Clio 172)',
+      description:
+          'Circuito sensor O2 Banco 1 Sensor 1 (Colector 4-2-1 Clio 172)',
       subsystem: 'Control de Gases / Catalizador',
       detectedAt: DateTime.now().subtract(const Duration(hours: 2)),
     ),
@@ -1119,7 +1120,8 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
   double _lapTimeSec = 0.0;
   double _coolantTempC = 65.0;
   bool _forceWarmOverride = false;
-  ObdTelemetryFrame _currentFrame = ObdTelemetryFrame.initial(isSimulator: true);
+  ObdTelemetryFrame _currentFrame =
+      ObdTelemetryFrame.initial(isSimulator: true);
 
   static const Map<int, double> _jc5KmhPer1000Rpm = <int, double>{
     1: 8.3,
@@ -1145,9 +1147,8 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
   List<String> get currentLogs => List<String>.unmodifiable(_terminalLogs);
 
   @override
-  ObdLinkStatus get currentLinkStatus => _connected
-      ? ObdLinkStatus.connectedEcuReady
-      : ObdLinkStatus.disconnected;
+  ObdLinkStatus get currentLinkStatus =>
+      _connected ? ObdLinkStatus.connectedEcuReady : ObdLinkStatus.disconnected;
 
   @override
   bool get isConnected => _connected;
@@ -1313,10 +1314,12 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
     final speedKmh = ((rpm / 1000.0) * kmhFactor).round().clamp(0, 238);
     final mapKpa = (26.0 + (tps * 0.75)).round().clamp(24, 102);
     final engineLoad = (tps * 0.88 + (rpm / 8000.0) * 12.0).clamp(14.0, 99.6);
-    final timingAdvance =
-        (6.0 + (rpm / 7250.0) * 26.0 - (tps > 90 ? 3.5 : 0.0)).clamp(-4.0, 34.5);
-    final vvtActive =
-        coolantC >= 75.0 && rpm >= 5150.0 && rpm <= 7080.0 && engineLoad >= 50.0;
+    final timingAdvance = (6.0 + (rpm / 7250.0) * 26.0 - (tps > 90 ? 3.5 : 0.0))
+        .clamp(-4.0, 34.5);
+    final vvtActive = coolantC >= 75.0 &&
+        rpm >= 5150.0 &&
+        rpm <= 7080.0 &&
+        engineLoad >= 50.0;
     final intakeAirTempC = 27.0 + 4.5 * math.sin(t * 0.15);
     final batteryVolts = 14.05 + 0.15 * math.cos(t * 0.8);
 

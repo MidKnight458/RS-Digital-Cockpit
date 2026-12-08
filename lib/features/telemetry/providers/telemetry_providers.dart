@@ -256,7 +256,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     if (stats.totalSamples < 15 || stats.peakRpm < 500) return;
     _sessionAutoSavedForCurrentRun = true;
     try {
-      await ref.read(blackboxRealtimeProvider.notifier).syncCurrentSessionToCloud();
+      await ref
+          .read(blackboxRealtimeProvider.notifier)
+          .syncCurrentSessionToCloud();
       final summary =
           'Sesión guardada automáticamente (${stats.peakRpm.round()} RPM máx, ${stats.maxSpeedKmh} km/h)';
       state = state.copyWith(lastAutoSaveSummary: summary);
@@ -347,9 +349,8 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           deviceName: savedName ?? 'ELM327 OBD-II',
         );
       } else {
-        final firstObd = state.pairedDevices
-            .where((d) => d.looksLikeObdAdapter)
-            .firstOrNull;
+        final firstObd =
+            state.pairedDevices.where((d) => d.looksLikeObdAdapter).firstOrNull;
         if (firstObd != null) {
           await connectToBluetoothAdapter(
             macAddress: firstObd.macAddress,
@@ -437,13 +438,17 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           await _rfcommChannel.invokeMethod<List<dynamic>>('getPairedDevices');
       if (rawList == null) return;
 
-      final devices = rawList.map((item) {
-        final map = Map<String, dynamic>.from(item as Map<dynamic, dynamic>);
-        return PairedBluetoothObdDevice(
-          name: (map['name'] as String?) ?? 'Dispositivo Bluetooth',
-          macAddress: (map['address'] as String?) ?? '',
-        );
-      }).where((d) => d.macAddress.isNotEmpty).toList();
+      final devices = rawList
+          .map((item) {
+            final map =
+                Map<String, dynamic>.from(item as Map<dynamic, dynamic>);
+            return PairedBluetoothObdDevice(
+              name: (map['name'] as String?) ?? 'Dispositivo Bluetooth',
+              macAddress: (map['address'] as String?) ?? '',
+            );
+          })
+          .where((d) => d.macAddress.isNotEmpty)
+          .toList();
 
       devices.sort((a, b) {
         if (a.looksLikeObdAdapter && !b.looksLikeObdAdapter) return -1;

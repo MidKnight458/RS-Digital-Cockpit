@@ -69,7 +69,8 @@ class PasswordRecoveryScreen extends ConsumerWidget {
                         ),
                       ),
                     ElevatedButton.icon(
-                      onPressed: () => authNotifier.sendPasswordReset(formState.email),
+                      onPressed: () =>
+                          authNotifier.sendPasswordReset(formState.email),
                       icon: const Icon(Icons.send_rounded),
                       label: const Text('ENVIAR CORREO DE RECUPERACIÓN'),
                     ),
@@ -83,4 +84,3 @@ class PasswordRecoveryScreen extends ConsumerWidget {
     );
   }
 }
-

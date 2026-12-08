@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+
+/// Estrategia de control de volumen multimedia según el dispositivo.
+enum VolumeControlMode {
+  auto(
+    'auto',
+    'Automático (Recomendado)',
+    'Detecta si es teléfono/tablet o pantalla automotriz y elige la estrategia ideal.',
+  ),
+  standard(
+    'standard',
+    'Estándar Android (Silencioso)',
+    'Ajuste directo sobre AudioManager sin mostrar popup del sistema.',
+  ),
+  headunitHybrid(
+    'headunit_hybrid',
+    'Pantalla Automotriz (MCU / Híbrido)',
+    'Combina MediaController, AudioManager con UI, CarAudio y eventos físicos MCU/SWC.',
+  ),
+  systemOverlay(
+    'system_overlay',
+    'Panel del Sistema (Overlay nativo)',
+    'Invoca el deslizador nativo del sistema Android/MCU para cambiar el volumen maestro.',
+  );
+
+  final String channelValue;
+  final String label;
+  final String description;
+
+  const VolumeControlMode(
+    this.channelValue,
+    this.label,
+    this.description,
+  );
+
+  static VolumeControlMode fromChannelValue(String? raw) {
+    return VolumeControlMode.values.firstWhere(
+      (mode) => mode.channelValue == raw,
+      orElse: () => VolumeControlMode.auto,
+    );
+  }
+}
+
+/// Comportamiento de bloqueo de apagado automático de pantalla.
+enum KeepScreenOnMode {
+  cockpitMediaEcu(
+    'cockpit_media_ecu',
+    'En Cockpit, Multimedia y ECU',
+    'Mantiene la pantalla encendida al conducir o diagnosticar y permite reposo en ajustes.',
+  ),
+  always(
+    'always',
+    'Siempre encendida en la app',
+    'Ideal para pantallas fijas en consola o uso continuo como Car Launcher.',
+  ),
+  systemDefault(
+    'system_default',
+    'Seguir tiempo de espera de Android',
+    'Deja que Android apague la pantalla según el temporizador del sistema.',
+  );
+
+  final String id;
+  final String label;
+  final String description;
+
+  const KeepScreenOnMode(this.id, this.label, this.description);
+
+  static KeepScreenOnMode fromId(String? raw) {
+    return KeepScreenOnMode.values.firstWhere(
+      (m) => m.id == raw,
+      orElse: () => KeepScreenOnMode.cockpitMediaEcu,
+    );
+  }
+}
+
+/// Tarjetas modulares disponibles para la columna lateral (o inferior en vertical) del Cockpit.
+enum CockpitCardType {
+  gForce(
+    'g_force',
+    'Monitor Fuerzas G',
+    'Vector inercial lateral/longitudinal en tiempo real (requiere sensor IMU o simulador).',
+    Icons.track_changes_rounded,
+    requiresImu: true,
+  ),
+  miniMap(
+    'mini_map',
+    'Mini Mapa GPS',
+    'Vista de navegación en vivo centrada en el vehículo.',
+    Icons.map_rounded,
+  ),
+  mediaControl(
+    'media_control',
+    'Control Multimedia',
+    'Carátula, pista activa, transporte y volumen rápido directo en el Cockpit.',
+    Icons.music_note_rounded,
+  ),
+  obdLiveMetrics(
+    'obd_live_metrics',
+    'Telemetría Motor F4R',
+    'Refrigerante, batería, mariposa TPS, MAP, avance de encendido y velocidad.',
+    Icons.sensors_rounded,
+  ),
+  tripSession(
+    'trip_session',
+    'Viaje, Reloj y Picos',
+    'Hora actual, distancia del viaje, Peak RPM, velocidad máxima y mejor 0-100 km/h.',
+    Icons.timer_rounded,
+  ),
+  quickApps(
+    'quick_apps',
+    'Apps Rápidas de Cabina',
+    'Accesos táctiles directos a tus aplicaciones favoritas instaladas.',
+    Icons.apps_rounded,
+  ),
+  none(
+    'none',
+    'Ocultar panel',
+    'Libera este espacio para dar más protagonismo al tacómetro principal.',
+    Icons.visibility_off_rounded,
+  );
+
+  final String id;
+  final String label;
+  final String shortDescription;
+  final IconData icon;
+  final bool requiresImu;
+
+  const CockpitCardType(
+    this.id,
+    this.label,
+    this.shortDescription,
+    this.icon, {
+    this.requiresImu = false,
+  });
+
+  static CockpitCardType fromId(String? raw) {
+    return CockpitCardType.values.firstWhere(
+      (type) => type.id == raw,
+      orElse: () => CockpitCardType.none,
+    );
+  }
+}
+
+/// Configuración de las 2 ranuras de tarjetas del Cockpit.
+class CockpitLayoutConfig {
+  final CockpitCardType topSideCard;
+  final CockpitCardType bottomSideCard;
+
+  const CockpitLayoutConfig({
+    this.topSideCard = CockpitCardType.gForce,
+    this.bottomSideCard = CockpitCardType.miniMap,
+  });
+
+  static const CockpitLayoutConfig classicRs = CockpitLayoutConfig(
+    topSideCard: CockpitCardType.gForce,
+    bottomSideCard: CockpitCardType.miniMap,
+  );
+
+  static const CockpitLayoutConfig headUnitNoImu = CockpitLayoutConfig(
+    topSideCard: CockpitCardType.mediaControl,
+    bottomSideCard: CockpitCardType.tripSession,
+  );
+
+  static const CockpitLayoutConfig maxPerformanceFullCluster =
+      CockpitLayoutConfig(
+    topSideCard: CockpitCardType.none,
+    bottomSideCard: CockpitCardType.none,
+  );
+
+  static const CockpitLayoutConfig navigationMedia = CockpitLayoutConfig(
+    topSideCard: CockpitCardType.mediaControl,
+    bottomSideCard: CockpitCardType.miniMap,
+  );
+
+  static const CockpitLayoutConfig telemetryFocus = CockpitLayoutConfig(
+    topSideCard: CockpitCardType.obdLiveMetrics,
+    bottomSideCard: CockpitCardType.tripSession,
+  );
+
+  List<CockpitCardType> get activeSideCards => <CockpitCardType>[
+        if (topSideCard != CockpitCardType.none) topSideCard,
+        if (bottomSideCard != CockpitCardType.none) bottomSideCard,
+      ];
+
+  bool containsCard(CockpitCardType type) =>
+      topSideCard == type || bottomSideCard == type;
+
+  CockpitLayoutConfig swapped() => CockpitLayoutConfig(
+        topSideCard: bottomSideCard,
+        bottomSideCard: topSideCard,
+      );
+
+  CockpitLayoutConfig copyWith({
+    CockpitCardType? topSideCard,
+    CockpitCardType? bottomSideCard,
+  }) {
+    return CockpitLayoutConfig(
+      topSideCard: topSideCard ?? this.topSideCard,
+      bottomSideCard: bottomSideCard ?? this.bottomSideCard,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'topSideCard': topSideCard.id,
+        'bottomSideCard': bottomSideCard.id,
+      };
+
+  factory CockpitLayoutConfig.fromJson(Map<String, dynamic> json) {
+    return CockpitLayoutConfig(
+      topSideCard: CockpitCardType.fromId(json['topSideCard'] as String?),
+      bottomSideCard: CockpitCardType.fromId(json['bottomSideCard'] as String?),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CockpitLayoutConfig &&
+        other.topSideCard == topSideCard &&
+        other.bottomSideCard == bottomSideCard;
+  }
+
+  @override
+  int get hashCode => Object.hash(topSideCard, bottomSideCard);
+}
+
+/// Perfil de hardware detectado en Android para adaptar UI, rendimiento y volumen.
+class DeviceHardwareProfile {
+  final bool hasAccelerometer;
+  final bool hasGyroscope;
+  final bool isVolumeFixed;
+  final String detectedPlatform;
+  final bool isHeadUnit;
+  final String manufacturer;
+  final String brand;
+  final String model;
+  final String board;
+  final String hardware;
+  final String androidRelease;
+  final int sdkInt;
+  final int musicCurrent;
+  final int musicMax;
+  final bool loaded;
+
+  const DeviceHardwareProfile({
+    this.hasAccelerometer = true,
+    this.hasGyroscope = true,
+    this.isVolumeFixed = false,
+    this.detectedPlatform = 'standard_android',
+    this.isHeadUnit = false,
+    this.manufacturer = '',
+    this.brand = '',
+    this.model = '',
+    this.board = '',
+    this.hardware = '',
+    this.androidRelease = '',
+    this.sdkInt = 0,
+    this.musicCurrent = 10,
+    this.musicMax = 15,
+    this.loaded = false,
+  });
+
+  String get platformDisplayName => switch (detectedPlatform) {
+        'fyt' => 'Pantalla FYT / SYU (UIS/Unisoc)',
+        'topway' => 'Pantalla Topway (TS10 / TS18 / Allwinner)',
+        'xyauto' => 'Pantalla XYAuto / AutoChips (MTK)',
+        'microntek' => 'Pantalla Microntek (MTCD / MTCE)',
+        'generic_headunit' => 'Pantalla Android Automotriz',
+        _ => 'Android Estándar (Teléfono / Tablet)',
+      };
+
+  String get deviceSummary {
+    final parts = <String>[
+      if (manufacturer.trim().isNotEmpty) manufacturer.trim(),
+      if (model.trim().isNotEmpty) model.trim(),
+    ];
+    final name = parts.isEmpty ? 'Dispositivo Android' : parts.join(' ');
+    if (androidRelease.trim().isNotEmpty) {
+      return '$name • Android $androidRelease (API $sdkInt)';
+    }
+    return name;
+  }
+
+  /// Determina valores recomendados iniciales sin afectar a usuarios con ajustes guardados.
+  ({bool performanceMode, CockpitLayoutConfig layout}) recommendedDefaults() {
+    if (!hasAccelerometer && isHeadUnit) {
+      return (
+        performanceMode: true,
+        layout: CockpitLayoutConfig.headUnitNoImu,
+      );
+    }
+    if (!hasAccelerometer && !isHeadUnit) {
+      return (
+        performanceMode: false,
+        layout: const CockpitLayoutConfig(
+          topSideCard: CockpitCardType.obdLiveMetrics,
+          bottomSideCard: CockpitCardType.miniMap,
+        ),
+      );
+    }
+    if (isHeadUnit) {
+      return (
+        performanceMode: true,
+        layout: CockpitLayoutConfig.headUnitNoImu,
+      );
+    }
+    return (
+      performanceMode: false,
+      layout: CockpitLayoutConfig.classicRs,
+    );
+  }
+
+  factory DeviceHardwareProfile.fromChannelMap(Map<dynamic, dynamic> raw) {
+    return DeviceHardwareProfile(
+      hasAccelerometer: (raw['hasAccelerometer'] as bool?) ?? false,
+      hasGyroscope: (raw['hasGyroscope'] as bool?) ?? false,
+      isVolumeFixed: (raw['isVolumeFixed'] as bool?) ?? false,
+      detectedPlatform:
+          (raw['detectedPlatform'] as String?) ?? 'standard_android',
+      isHeadUnit: (raw['isHeadUnit'] as bool?) ?? false,
+      manufacturer: (raw['manufacturer'] as String?) ?? '',
+      brand: (raw['brand'] as String?) ?? '',
+      model: (raw['model'] as String?) ?? '',
+      board: (raw['board'] as String?) ?? '',
+      hardware: (raw['hardware'] as String?) ?? '',
+      androidRelease: (raw['androidRelease'] as String?) ?? '',
+      sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
+      musicCurrent: (raw['musicCurrent'] as num?)?.toInt() ?? 10,
+      musicMax: (raw['musicMax'] as num?)?.toInt() ?? 15,
+      loaded: true,
+    );
+  }
+}
+
+/// Estado global de ajustes de **RS Digital Cockpit**.
+class AppSettingsState {
+  final bool performanceMode;
+  final bool tachometer30FpsCap;
+  final bool miniMap2dLite;
+  final VolumeControlMode volumeControlMode;
+  final KeepScreenOnMode keepScreenOnMode;
+  final CockpitLayoutConfig cockpitLayout;
+  final bool hasCustomPerformanceSetting;
+  final bool hasCustomCockpitLayout;
+  final DeviceHardwareProfile hardwareProfile;
+
+  const AppSettingsState({
+    this.performanceMode = false,
+    this.tachometer30FpsCap = false,
+    this.miniMap2dLite = false,
+    this.volumeControlMode = VolumeControlMode.auto,
+    this.keepScreenOnMode = KeepScreenOnMode.cockpitMediaEcu,
+    this.cockpitLayout = CockpitLayoutConfig.classicRs,
+    this.hasCustomPerformanceSetting = false,
+    this.hasCustomCockpitLayout = false,
+    this.hardwareProfile = const DeviceHardwareProfile(),
+  });
+
+  bool get effectiveDisableHeavyEffects => performanceMode;
+
+  bool get effective30FpsCap => performanceMode || tachometer30FpsCap;
+
+  bool get effectiveMiniMap2dLite => performanceMode || miniMap2dLite;
+
+  AppSettingsState copyWith({
+    bool? performanceMode,
+    bool? tachometer30FpsCap,
+    bool? miniMap2dLite,
+    VolumeControlMode? volumeControlMode,
+    KeepScreenOnMode? keepScreenOnMode,
+    CockpitLayoutConfig? cockpitLayout,
+    bool? hasCustomPerformanceSetting,
+    bool? hasCustomCockpitLayout,
+    DeviceHardwareProfile? hardwareProfile,
+  }) {
+    return AppSettingsState(
+      performanceMode: performanceMode ?? this.performanceMode,
+      tachometer30FpsCap: tachometer30FpsCap ?? this.tachometer30FpsCap,
+      miniMap2dLite: miniMap2dLite ?? this.miniMap2dLite,
+      volumeControlMode: volumeControlMode ?? this.volumeControlMode,
+      keepScreenOnMode: keepScreenOnMode ?? this.keepScreenOnMode,
+      cockpitLayout: cockpitLayout ?? this.cockpitLayout,
+      hasCustomPerformanceSetting:
+          hasCustomPerformanceSetting ?? this.hasCustomPerformanceSetting,
+      hasCustomCockpitLayout:
+          hasCustomCockpitLayout ?? this.hasCustomCockpitLayout,
+      hardwareProfile: hardwareProfile ?? this.hardwareProfile,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'performanceMode': performanceMode,
+        'tachometer30FpsCap': tachometer30FpsCap,
+        'miniMap2dLite': miniMap2dLite,
+        'volumeControlMode': volumeControlMode.channelValue,
+        'keepScreenOnMode': keepScreenOnMode.id,
+        'cockpitLayout': cockpitLayout.toJson(),
+        'hasCustomPerformanceSetting': hasCustomPerformanceSetting,
+        'hasCustomCockpitLayout': hasCustomCockpitLayout,
+      };
+
+  factory AppSettingsState.fromJson(Map<String, dynamic> json) {
+    final layoutRaw = json['cockpitLayout'];
+    final layout = layoutRaw is Map<String, dynamic>
+        ? CockpitLayoutConfig.fromJson(layoutRaw)
+        : (layoutRaw is Map
+            ? CockpitLayoutConfig.fromJson(Map<String, dynamic>.from(layoutRaw))
+            : CockpitLayoutConfig.classicRs);
+
+    return AppSettingsState(
+      performanceMode: (json['performanceMode'] as bool?) ?? false,
+      tachometer30FpsCap: (json['tachometer30FpsCap'] as bool?) ?? false,
+      miniMap2dLite: (json['miniMap2dLite'] as bool?) ?? false,
+      volumeControlMode: VolumeControlMode.fromChannelValue(
+        json['volumeControlMode'] as String?,
+      ),
+      keepScreenOnMode: KeepScreenOnMode.fromId(
+        json['keepScreenOnMode'] as String?,
+      ),
+      cockpitLayout: layout,
+      hasCustomPerformanceSetting:
+          (json['hasCustomPerformanceSetting'] as bool?) ?? false,
+      hasCustomCockpitLayout:
+          (json['hasCustomCockpitLayout'] as bool?) ?? false,
+    );
+  }
+}

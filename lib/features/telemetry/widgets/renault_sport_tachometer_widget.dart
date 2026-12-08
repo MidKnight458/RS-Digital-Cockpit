@@ -4,12 +4,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../../vehicle_garage/models/vehicle_garage_models.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
 
-/// Tacómetro Radial Sagem 0-8000 RPM (`CustomPainter` + `ShaderMask` + `Ticker` 60-120 FPS)
-/// 100% responsivo (sin encimamientos ni desbordamientos en tablet ni teléfono).
+/// Tacómetro Radial Sagem 0-8000 RPM (`CustomPainter` en doble capa `RepaintBoundary`).
+/// Fondo, marcas y tipografía estática cacheados aparte de la aguja móvil.
 class RenaultSportTachometerWidget extends ConsumerStatefulWidget {
   final ObdTelemetryFrame frame;
   final bool rpmOnlyMode;
@@ -32,9 +33,13 @@ class _RenaultSportTachometerWidgetState
   late final ValueNotifier<({double rpm, bool flashPhase})> _dialNotifier;
   double _displayRpm = 0.0;
   double _targetRpm = 0.0;
+  double _lastPublishedRpm = -999.0;
   Duration? _lastTickElapsed;
+  Duration? _lastPublishElapsed;
   bool _inLimiter = false;
   bool _isSimulator = false;
+  bool _cap30Fps = false;
+  bool _lastFlashPhase = true;
 
   @override
   void initState() {
@@ -64,10 +69,12 @@ class _RenaultSportTachometerWidgetState
     final needsTicker = (_targetRpm - _displayRpm).abs() >= 0.5 || _inLimiter;
     if (needsTicker && !_ticker.isActive) {
       _lastTickElapsed = null;
+      _lastPublishElapsed = null;
       _ticker.start();
     } else if (!needsTicker && _ticker.isActive) {
       _ticker.stop();
       _lastTickElapsed = null;
+      _lastPublishElapsed = null;
     }
   }
 
@@ -78,23 +85,41 @@ class _RenaultSportTachometerWidgetState
             .clamp(0.001, 0.05);
     _lastTickElapsed = elapsed;
 
-    final tau = _isSimulator
-        ? 0.022
-        : (_targetRpm >= _displayRpm ? 0.048 : 0.068);
+    final tau =
+        _isSimulator ? 0.022 : (_targetRpm >= _displayRpm ? 0.048 : 0.068);
     final alpha = 1.0 - math.exp(-dtSec / tau);
     final diff = _targetRpm - _displayRpm;
-    if (diff.abs() < 0.5) {
+    final settled = diff.abs() < 0.5;
+    if (settled) {
       _displayRpm = _targetRpm;
     } else {
       _displayRpm += diff * alpha;
     }
 
     final flashPhase = (DateTime.now().millisecondsSinceEpoch ~/ 90).isEven;
-    _dialNotifier.value = (rpm: _displayRpm, flashPhase: flashPhase);
+    var shouldPublish = !_cap30Fps || (settled && !_inLimiter);
+    if (!shouldPublish) {
+      final elapsedMs = _lastPublishElapsed == null
+          ? 999
+          : (elapsed - _lastPublishElapsed!).inMilliseconds;
+      final rpmDelta = (_displayRpm - _lastPublishedRpm).abs();
+      if (elapsedMs >= 33 &&
+          (rpmDelta >= 3.0 || flashPhase != _lastFlashPhase || settled)) {
+        shouldPublish = true;
+      }
+    }
 
-    if ((_targetRpm - _displayRpm).abs() < 0.5 && !_inLimiter) {
+    if (shouldPublish) {
+      _lastPublishElapsed = elapsed;
+      _lastPublishedRpm = _displayRpm;
+      _lastFlashPhase = flashPhase;
+      _dialNotifier.value = (rpm: _displayRpm, flashPhase: flashPhase);
+    }
+
+    if (settled && !_inLimiter) {
       _ticker.stop();
       _lastTickElapsed = null;
+      _lastPublishElapsed = null;
     }
   }
 
@@ -111,7 +136,14 @@ class _RenaultSportTachometerWidgetState
     final engineConfig = ref.watch(
       vehicleGarageProvider.select((s) => s.engineConfig),
     );
+    final reduceGpuEffects = ref.watch(
+      appSettingsProvider.select((s) => s.effectiveDisableHeavyEffects),
+    );
+    _cap30Fps = ref.watch(
+      appSettingsProvider.select((s) => s.effective30FpsCap),
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isEngineCold = widget.frame.isEngineColdFor(engineConfig);
     final nextInLimiter = widget.frame.shiftLightStageFor(engineConfig) ==
         ShiftLightStage.fuelCutLimiterFlash;
     if (nextInLimiter != _inLimiter) {
@@ -127,42 +159,27 @@ class _RenaultSportTachometerWidgetState
       builder: (context, constraints) {
         final availableHeight = constraints.maxHeight;
         final showLedBar = availableHeight > 180;
-        final dialAreaHeight =
-            showLedBar ? math.max(120.0, availableHeight - 34.0) : availableHeight;
+        final dialAreaHeight = showLedBar
+            ? math.max(120.0, availableHeight - 34.0)
+            : availableHeight;
         final size = math.min(constraints.maxWidth, dialAreaHeight);
 
-        final staticBezel = RepaintBoundary(
-          child: ShaderMask(
-            shaderCallback: (Rect bounds) {
-              return LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: isDark
-                    ? <Color>[
-                        Colors.white,
-                        skin.primaryDialColor.withValues(alpha: 0.92),
-                        Colors.white,
-                      ]
-                    : <Color>[
-                        RenaultSportPalette.mondialBlue,
-                        Colors.black87,
-                        RenaultSportPalette.cupNeedleRed,
-                      ],
-                stops: const <double>[0.0, 0.55, 1.0],
-              ).createShader(bounds);
-            },
-            blendMode: BlendMode.srcATop,
-            child: CustomPaint(
-              size: Size(size, size),
-              painter: _SagemBezelShaderRingPainter(isDark: isDark),
+        final staticDialLayer = RepaintBoundary(
+          child: CustomPaint(
+            size: Size(size, size),
+            painter: _TachometerStaticDialPainter(
+              isEngineCold: isEngineCold,
+              engineConfig: engineConfig,
+              skin: skin,
+              isDark: isDark,
             ),
           ),
         );
 
         return ValueListenableBuilder<({double rpm, bool flashPhase})>(
           valueListenable: _dialNotifier,
-          child: staticBezel,
-          builder: (context, dial, bezelChild) {
+          child: staticDialLayer,
+          builder: (context, dial, staticChild) {
             final smoothedFrame = widget.frame.copyWith(rpm: dial.rpm);
             final stage = smoothedFrame.shiftLightStageFor(engineConfig);
             final isCold = smoothedFrame.isEngineColdFor(engineConfig);
@@ -183,6 +200,7 @@ class _RenaultSportTachometerWidgetState
                       stage: stage,
                       engineConfig: engineConfig,
                       flashPhase: dial.flashPhase,
+                      reduceGpuEffects: reduceGpuEffects,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -195,19 +213,18 @@ class _RenaultSportTachometerWidgetState
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          if (bezelChild != null) bezelChild,
-                          CustomPaint(
-                            size: Size(size, size),
-                            painter: _RenaultSportTachometerPainter(
-                              rpm: dial.rpm,
-                              coolantTempC: smoothedFrame.coolantTempC,
-                              isEngineCold: isCold,
-                              shiftStage: stage,
-                              vvtActive: vvtActive,
-                              engineConfig: engineConfig,
-                              skin: skin,
-                              isDark: isDark,
-                              flashPhase: dial.flashPhase,
+                          if (staticChild != null) staticChild,
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              size: Size(size, size),
+                              painter: _TachometerDynamicNeedlePainter(
+                                rpm: dial.rpm,
+                                shiftStage: stage,
+                                skin: skin,
+                                isDark: isDark,
+                                flashPhase: dial.flashPhase,
+                                reduceGpuEffects: reduceGpuEffects,
+                              ),
                             ),
                           ),
 
@@ -430,6 +447,7 @@ class _ProgressiveShiftLightBar extends StatelessWidget {
   final ShiftLightStage stage;
   final VehicleEngineConfig engineConfig;
   final bool flashPhase;
+  final bool reduceGpuEffects;
 
   const _ProgressiveShiftLightBar({
     required this.rpm,
@@ -437,6 +455,7 @@ class _ProgressiveShiftLightBar extends StatelessWidget {
     required this.stage,
     required this.engineConfig,
     required this.flashPhase,
+    required this.reduceGpuEffects,
   });
 
   @override
@@ -487,7 +506,7 @@ class _ProgressiveShiftLightBar extends StatelessWidget {
               decoration: BoxDecoration(
                 color: isLit ? ledColor : const Color(0xFF1E222A),
                 borderRadius: BorderRadius.circular(2.5),
-                boxShadow: isLit
+                boxShadow: (isLit && !reduceGpuEffects)
                     ? <BoxShadow>[
                         BoxShadow(
                           color: ledColor.withValues(alpha: 0.75),
@@ -504,75 +523,75 @@ class _ProgressiveShiftLightBar extends StatelessWidget {
   }
 }
 
-class _SagemBezelShaderRingPainter extends CustomPainter {
-  final bool isDark;
-  const _SagemBezelShaderRingPainter({required this.isDark});
+const double _tachoStartAngle = 135.0 * (math.pi / 180.0);
+const double _tachoSweepAngle = 270.0 * (math.pi / 180.0);
+const double _tachoMaxScaleRpm = 8000.0;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) / 2) - 3;
-    final scale = (radius / 150.0).clamp(0.55, 1.35);
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.6 * scale
-      ..color = Colors.white;
-    canvas.drawCircle(center, radius, ringPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SagemBezelShaderRingPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
+double _rpmToDialAngle(double value) {
+  final clamped = value.clamp(0.0, _tachoMaxScaleRpm);
+  return _tachoStartAngle + (_tachoSweepAngle * (clamped / _tachoMaxScaleRpm));
 }
 
-class _RenaultSportTachometerPainter extends CustomPainter {
-  final double rpm;
-  final double coolantTempC;
+/// Capa estática del tacómetro (bisel, fondo, zonas térmicas, 33 ticks y dígitos 0..8).
+/// Envuelta en `RepaintBoundary` para evitar llamadas a `TextPainter.layout()` en cada frame.
+class _TachometerStaticDialPainter extends CustomPainter {
   final bool isEngineCold;
-  final ShiftLightStage shiftStage;
-  final bool vvtActive;
   final VehicleEngineConfig engineConfig;
   final ClusterSkinEdition skin;
   final bool isDark;
-  final bool flashPhase;
 
-  const _RenaultSportTachometerPainter({
-    required this.rpm,
-    required this.coolantTempC,
+  const _TachometerStaticDialPainter({
     required this.isEngineCold,
-    required this.shiftStage,
-    required this.vvtActive,
     required this.engineConfig,
     required this.skin,
     required this.isDark,
-    required this.flashPhase,
   });
-
-  static const double _startAngle = 135.0 * (math.pi / 180.0);
-  static const double _sweepAngle = 270.0 * (math.pi / 180.0);
-  static const double _maxScaleRpm = 8000.0;
-
-  double _rpmToAngle(double value) {
-    final clamped = value.clamp(0.0, _maxScaleRpm);
-    return _startAngle + (_sweepAngle * (clamped / _maxScaleRpm));
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
+    final bezelRadius = (math.min(size.width, size.height) / 2) - 3;
+    final bezelScale = (bezelRadius / 150.0).clamp(0.55, 1.35);
+
+    // Bisel exterior con gradiente directo en Canvas (sin ShaderMask)
+    final bezelRect = Rect.fromCircle(center: center, radius: bezelRadius);
+    canvas.drawCircle(
+      center,
+      bezelRadius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.6 * bezelScale
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? <Color>[
+                  Colors.white,
+                  skin.primaryDialColor.withValues(alpha: 0.92),
+                  Colors.white,
+                ]
+              : <Color>[
+                  RenaultSportPalette.mondialBlue,
+                  Colors.black87,
+                  RenaultSportPalette.cupNeedleRed,
+                ],
+          stops: const <double>[0.0, 0.55, 1.0],
+        ).createShader(bezelRect),
+    );
+
     final radius = (math.min(size.width, size.height) / 2) - 8;
     final scale = (radius / 150.0).clamp(0.55, 1.35);
 
     final dialBgPaint = Paint()
       ..shader = RadialGradient(
         colors: isDark
-            ? <Color>[
-                const Color(0xFF1A1E26),
-                const Color(0xFF0D1015),
+            ? const <Color>[
+                Color(0xFF1A1E26),
+                Color(0xFF0D1015),
               ]
-            : <Color>[
-                const Color(0xFFFFFFFF),
-                const Color(0xFFDCE3EA),
+            : const <Color>[
+                Color(0xFFFFFFFF),
+                Color(0xFFDCE3EA),
               ],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
     canvas.drawCircle(center, radius, dialBgPaint);
@@ -584,13 +603,19 @@ class _RenaultSportTachometerPainter extends CustomPainter {
       ..strokeWidth = 11.0 * scale
       ..strokeCap = StrokeCap.butt
       ..color = isDark ? const Color(0xFF252A34) : const Color(0xFFCBD5E1);
-    canvas.drawArc(arcRect, _startAngle, _sweepAngle, false, baseTrackPaint);
+    canvas.drawArc(
+      arcRect,
+      _tachoStartAngle,
+      _tachoSweepAngle,
+      false,
+      baseTrackPaint,
+    );
 
     if (isEngineCold) {
-      final coldWarnStart = _rpmToAngle(engineConfig.coldRpmLimit);
+      final coldWarnStart = _rpmToDialAngle(engineConfig.coldRpmLimit);
       final coldRedThreshold =
           math.min(engineConfig.coldRpmLimit + 1000.0, 8000.0);
-      final coldWarnSweep = _rpmToAngle(coldRedThreshold) - coldWarnStart;
+      final coldWarnSweep = _rpmToDialAngle(coldRedThreshold) - coldWarnStart;
       canvas.drawArc(
         arcRect,
         coldWarnStart,
@@ -602,8 +627,8 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.coldEngineAmber,
       );
 
-      final coldRedStart = _rpmToAngle(coldRedThreshold);
-      final coldRedSweep = _rpmToAngle(8000.0) - coldRedStart;
+      final coldRedStart = _rpmToDialAngle(coldRedThreshold);
+      final coldRedSweep = _rpmToDialAngle(8000.0) - coldRedStart;
       canvas.drawArc(
         arcRect,
         coldRedStart,
@@ -615,12 +640,12 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.revLimiterRed,
       );
     } else {
-      final vvtStart = _rpmToAngle(engineConfig.vvtActivationRpm);
+      final vvtStart = _rpmToDialAngle(engineConfig.vvtActivationRpm);
       final vvtEnd = math.max(
         engineConfig.vvtActivationRpm,
         engineConfig.shiftLightRpm,
       );
-      final vvtSweep = _rpmToAngle(vvtEnd) - vvtStart;
+      final vvtSweep = _rpmToDialAngle(vvtEnd) - vvtStart;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius * 0.79),
         vvtStart,
@@ -632,9 +657,9 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = skin.primaryDialColor.withValues(alpha: 0.45),
       );
 
-      final greenShiftStart = _rpmToAngle(engineConfig.shiftLightRpm);
+      final greenShiftStart = _rpmToDialAngle(engineConfig.shiftLightRpm);
       final greenShiftSweep =
-          _rpmToAngle(engineConfig.redlineRpm) - greenShiftStart;
+          _rpmToDialAngle(engineConfig.redlineRpm) - greenShiftStart;
       canvas.drawArc(
         arcRect,
         greenShiftStart,
@@ -646,8 +671,8 @@ class _RenaultSportTachometerPainter extends CustomPainter {
           ..color = RenaultSportPalette.oemShiftGreen,
       );
 
-      final warmRedStart = _rpmToAngle(engineConfig.redlineRpm);
-      final warmRedSweep = _rpmToAngle(8000.0) - warmRedStart;
+      final warmRedStart = _rpmToDialAngle(engineConfig.redlineRpm);
+      final warmRedSweep = _rpmToDialAngle(8000.0) - warmRedStart;
       canvas.drawArc(
         arcRect,
         warmRedStart,
@@ -660,75 +685,56 @@ class _RenaultSportTachometerPainter extends CustomPainter {
       );
     }
 
-    final activeSweep = _rpmToAngle(rpm) - _startAngle;
-    final activeArcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6.5 * scale
-      ..strokeCap = StrokeCap.round
-      ..color = shiftStage == ShiftLightStage.fuelCutLimiterFlash
-          ? RenaultSportPalette.revLimiterRed
-          : shiftStage == ShiftLightStage.optimalGreenShift
-              ? RenaultSportPalette.oemShiftGreen
-              : skin.primaryDialColor;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius * 0.91),
-      _startAngle,
-      activeSweep,
-      false,
-      activeArcPaint,
+    final normalTickPaint = Paint()
+      ..color = isDark ? const Color(0xFFF3F4F6) : const Color(0xFF0F172A);
+    final redTickPaint = Paint()..color = RenaultSportPalette.revLimiterRed;
+
+    final normalNumberStyle = AppTheme.telemetryNumericStyle(
+      fontSize: radius * 0.105,
+      color: isDark ? skin.primaryDialColor : RenaultSportPalette.mondialBlue,
+      fontWeight: FontWeight.w800,
+    );
+    final redNumberStyle = AppTheme.telemetryNumericStyle(
+      fontSize: radius * 0.105,
+      color: RenaultSportPalette.revLimiterRed,
+      fontWeight: FontWeight.w800,
     );
 
     for (var i = 0; i <= 32; i++) {
       final tickRpm = i * 250.0;
-      final angle = _rpmToAngle(tickRpm);
+      final angle = _rpmToDialAngle(tickRpm);
       final isMajor = i % 4 == 0;
       final isHalf = i % 2 == 0 && !isMajor;
 
       final outerR = radius * 0.85;
-      final innerR =
-          outerR - (isMajor ? 12.0 * scale : (isHalf ? 7.5 * scale : 4.2 * scale));
+      final innerR = outerR -
+          (isMajor ? 12.0 * scale : (isHalf ? 7.5 * scale : 4.2 * scale));
 
-      final p1 = Offset(
-        center.dx + outerR * math.cos(angle),
-        center.dy + outerR * math.sin(angle),
-      );
-      final p2 = Offset(
-        center.dx + innerR * math.cos(angle),
-        center.dy + innerR * math.sin(angle),
-      );
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      final p1 = Offset(center.dx + outerR * cosA, center.dy + outerR * sinA);
+      final p2 = Offset(center.dx + innerR * cosA, center.dy + innerR * sinA);
 
       final isRedZoneTick =
           (isEngineCold && tickRpm >= engineConfig.coldRpmLimit) ||
               (!isEngineCold && tickRpm >= engineConfig.redlineRpm);
 
-      canvas.drawLine(
-        p1,
-        p2,
-        Paint()
-          ..strokeWidth = (isMajor ? 2.6 : 1.3) * scale
-          ..color = isRedZoneTick
-              ? RenaultSportPalette.revLimiterRed
-              : (isDark ? const Color(0xFFF3F4F6) : const Color(0xFF0F172A)),
-      );
+      final tickPaint = isRedZoneTick ? redTickPaint : normalTickPaint;
+      tickPaint.strokeWidth = (isMajor ? 2.6 : 1.3) * scale;
+      canvas.drawLine(p1, p2, tickPaint);
 
       if (isMajor) {
         final numberVal = (tickRpm ~/ 1000).toString();
         final textRadius = radius * 0.70;
         final textOffset = Offset(
-          center.dx + textRadius * math.cos(angle),
-          center.dy + textRadius * math.sin(angle),
+          center.dx + textRadius * cosA,
+          center.dy + textRadius * sinA,
         );
 
         final tp = TextPainter(
           text: TextSpan(
             text: numberVal,
-            style: AppTheme.telemetryNumericStyle(
-              fontSize: radius * 0.105,
-              color: isRedZoneTick
-                  ? RenaultSportPalette.revLimiterRed
-                  : (isDark ? skin.primaryDialColor : RenaultSportPalette.mondialBlue),
-              fontWeight: FontWeight.w800,
-            ),
+            style: isRedZoneTick ? redNumberStyle : normalNumberStyle,
           ),
           textDirection: TextDirection.ltr,
         )..layout();
@@ -739,6 +745,60 @@ class _RenaultSportTachometerPainter extends CustomPainter {
         );
       }
     }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TachometerStaticDialPainter oldDelegate) {
+    return oldDelegate.isEngineCold != isEngineCold ||
+        oldDelegate.engineConfig != engineConfig ||
+        oldDelegate.skin != skin ||
+        oldDelegate.isDark != isDark;
+  }
+}
+
+/// Capa dinámica ligera: solo arco activo, testigo Shift-Light, aguja y centro.
+class _TachometerDynamicNeedlePainter extends CustomPainter {
+  final double rpm;
+  final ShiftLightStage shiftStage;
+  final ClusterSkinEdition skin;
+  final bool isDark;
+  final bool flashPhase;
+  final bool reduceGpuEffects;
+
+  const _TachometerDynamicNeedlePainter({
+    required this.rpm,
+    required this.shiftStage,
+    required this.skin,
+    required this.isDark,
+    required this.flashPhase,
+    required this.reduceGpuEffects,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) / 2) - 8;
+    final scale = (radius / 150.0).clamp(0.55, 1.35);
+
+    final activeSweep = _rpmToDialAngle(rpm) - _tachoStartAngle;
+    if (activeSweep > 0.005) {
+      final activeArcPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.5 * scale
+        ..strokeCap = StrokeCap.round
+        ..color = shiftStage == ShiftLightStage.fuelCutLimiterFlash
+            ? RenaultSportPalette.revLimiterRed
+            : shiftStage == ShiftLightStage.optimalGreenShift
+                ? RenaultSportPalette.oemShiftGreen
+                : skin.primaryDialColor;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius * 0.91),
+        _tachoStartAngle,
+        activeSweep,
+        false,
+        activeArcPaint,
+      );
+    }
 
     _drawOemGearshiftLightIcon(
       canvas: canvas,
@@ -746,30 +806,32 @@ class _RenaultSportTachometerPainter extends CustomPainter {
       scale: scale,
       stage: shiftStage,
       flashPhase: flashPhase,
+      reduceGpuEffects: reduceGpuEffects,
     );
 
-    final needleAngle = _rpmToAngle(rpm);
+    final needleAngle = _rpmToDialAngle(rpm);
+    final cosA = math.cos(needleAngle);
+    final sinA = math.sin(needleAngle);
     final needleLength = radius * 0.78;
     final tailLength = radius * 0.16;
 
     final tip = Offset(
-      center.dx + needleLength * math.cos(needleAngle),
-      center.dy + needleLength * math.sin(needleAngle),
+      center.dx + needleLength * cosA,
+      center.dy + needleLength * sinA,
     );
     final tail = Offset(
-      center.dx - tailLength * math.cos(needleAngle),
-      center.dy - tailLength * math.sin(needleAngle),
+      center.dx - tailLength * cosA,
+      center.dy - tailLength * sinA,
     );
 
-    canvas.drawLine(
-      tail.translate(2, 4),
-      tip.translate(2, 4),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.55)
-        ..strokeWidth = 4.6 * scale
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
+    final shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: reduceGpuEffects ? 0.32 : 0.55)
+      ..strokeWidth = (reduceGpuEffects ? 5.2 : 4.6) * scale
+      ..strokeCap = StrokeCap.round;
+    if (!reduceGpuEffects) {
+      shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    }
+    canvas.drawLine(tail.translate(2, 4), tip.translate(2, 4), shadowPaint);
 
     canvas.drawLine(
       tail,
@@ -782,8 +844,17 @@ class _RenaultSportTachometerPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    canvas.drawCircle(center, radius * 0.08, Paint()..color = const Color(0xFF262B35));
-    canvas.drawCircle(center, radius * 0.038, Paint()..color = skin.primaryDialColor);
+    canvas.drawCircle(
+      center,
+      radius * 0.08,
+      Paint()
+        ..color = isDark ? const Color(0xFF262B35) : const Color(0xFF475569),
+    );
+    canvas.drawCircle(
+      center,
+      radius * 0.038,
+      Paint()..color = skin.primaryDialColor,
+    );
   }
 
   void _drawOemGearshiftLightIcon({
@@ -792,6 +863,7 @@ class _RenaultSportTachometerPainter extends CustomPainter {
     required double scale,
     required ShiftLightStage stage,
     required bool flashPhase,
+    required bool reduceGpuEffects,
   }) {
     Color iconColor;
     var glowing = false;
@@ -813,13 +885,12 @@ class _RenaultSportTachometerPainter extends CustomPainter {
     }
 
     if (glowing) {
-      canvas.drawCircle(
-        center,
-        16 * scale,
-        Paint()
-          ..color = iconColor.withValues(alpha: 0.28)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      );
+      final glowPaint = Paint()
+        ..color = iconColor.withValues(alpha: reduceGpuEffects ? 0.22 : 0.28);
+      if (!reduceGpuEffects) {
+        glowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+      }
+      canvas.drawCircle(center, 16 * scale, glowPaint);
     }
 
     final paint = Paint()
@@ -860,15 +931,12 @@ class _RenaultSportTachometerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RenaultSportTachometerPainter oldDelegate) {
+  bool shouldRepaint(covariant _TachometerDynamicNeedlePainter oldDelegate) {
     return oldDelegate.rpm != rpm ||
-        oldDelegate.coolantTempC != coolantTempC ||
-        oldDelegate.isEngineCold != isEngineCold ||
         oldDelegate.shiftStage != shiftStage ||
-        oldDelegate.vvtActive != vvtActive ||
-        oldDelegate.engineConfig != engineConfig ||
         oldDelegate.skin != skin ||
         oldDelegate.isDark != isDark ||
-        oldDelegate.flashPhase != flashPhase;
+        oldDelegate.flashPhase != flashPhase ||
+        oldDelegate.reduceGpuEffects != reduceGpuEffects;
   }
 }

@@ -330,8 +330,7 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
     String? idToken,
     Object? body,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final cleanBase = baseUrl.endsWith('/')
           ? baseUrl.substring(0, baseUrl.length - 1)
@@ -340,9 +339,8 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
           ? '?auth=${Uri.encodeQueryComponent(idToken)}'
           : '';
       final uri = Uri.parse('$cleanBase/$path.json$authQuery');
-      final req = await client
-          .openUrl(method, uri)
-          .timeout(const Duration(seconds: 5));
+      final req =
+          await client.openUrl(method, uri).timeout(const Duration(seconds: 5));
       req.headers.set('Accept', 'application/json');
       if (body != null) {
         req.headers.contentType = ContentType.json;
@@ -373,9 +371,8 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
     String uid, {
     String? idToken,
   }) async {
-    final urls = _resolvedDbUrl != null
-        ? <String>[_resolvedDbUrl!]
-        : _candidateDbUrls;
+    final urls =
+        _resolvedDbUrl != null ? <String>[_resolvedDbUrl!] : _candidateDbUrls;
 
     final responses = await Future.wait(
       urls.map(
@@ -465,7 +462,8 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
 
     // Subir sesiones creadas offline en este dispositivo que aún no estén en Firebase
     for (final localRec in localMap.values) {
-      if (!localRec.syncedToFirebase && !merged.containsKey(localRec.sessionId)) {
+      if (!localRec.syncedToFirebase &&
+          !merged.containsKey(localRec.sessionId)) {
         final putResp = await _restRequest(
           'PUT',
           resolvedUrl,
@@ -474,7 +472,8 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
           body: _recordToRemotePayload(localRec),
         );
         if (putResp != null && putResp.statusCode == 200) {
-          merged[localRec.sessionId] = localRec.copyWith(syncedToFirebase: true);
+          merged[localRec.sessionId] =
+              localRec.copyWith(syncedToFirebase: true);
         } else {
           merged[localRec.sessionId] = localRec;
         }
@@ -500,7 +499,8 @@ class BlackboxRealtimeNotifier extends Notifier<List<BlackboxCloudRecord>> {
         : <String, BlackboxCloudRecord>{};
 
     for (final localRec in state) {
-      if (!localRec.syncedToFirebase && !merged.containsKey(localRec.sessionId)) {
+      if (!localRec.syncedToFirebase &&
+          !merged.containsKey(localRec.sessionId)) {
         merged[localRec.sessionId] = localRec;
       }
     }

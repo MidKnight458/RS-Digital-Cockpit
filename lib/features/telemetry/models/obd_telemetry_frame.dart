@@ -4,8 +4,8 @@ import '../../vehicle_garage/models/vehicle_garage_models.dart';
 enum ShiftLightStage {
   off,
   coldProtectionWarning, // < 75°C y RPM >= 5,000 (Zona Amarilla de protección mecánica F4R)
-  optimalGreenShift,     // >= 75°C y RPM >= 6,750 (Testigo Verde OEM Palanca de Cambios)
-  fuelCutLimiterFlash,   // >= 75°C y RPM >= 7,250 (Corte de inyección Sirius 34 - Parpadeo Rojo/Azul)
+  optimalGreenShift, // >= 75°C y RPM >= 6,750 (Testigo Verde OEM Palanca de Cambios)
+  fuelCutLimiterFlash, // >= 75°C y RPM >= 7,250 (Corte de inyección Sirius 34 - Parpadeo Rojo/Azul)
 }
 
 /// Código de Falla (DTC) diagnosticado en la ECU Siemens Sirius 34 (Modo 03 / KWP2000)
@@ -36,24 +36,26 @@ class Sirius34DtcFault {
 /// Trama inmutable de telemetría en tiempo real del Renault Clio RS 172 (F4R 736)
 class ObdTelemetryFrame {
   /// Prioridad Alta (~100-150 ms)
-  final double rpm;          // PID 010C: ((A*256)+B)/4  [0 - 8000 RPM]
-  final int speedKmh;        // PID 010D: A              [0 - 255 km/h]
-  final double throttleTps;  // PID 0111: (A*100)/255    [0.0 - 100.0 %]
+  final double rpm; // PID 010C: ((A*256)+B)/4  [0 - 8000 RPM]
+  final int speedKmh; // PID 010D: A              [0 - 255 km/h]
+  final double throttleTps; // PID 0111: (A*100)/255    [0.0 - 100.0 %]
 
   /// Prioridad Media (~1000 ms)
-  final double engineLoad;   // PID 0104: (A*100)/255    [0.0 - 100.0 %]
-  final double timingAdvance;// PID 010E: (A/2)-64       [-64.0 a +63.5 deg]
-  final int intakeMapKpa;    // PID 010B: A              [10 - 105 kPa]
+  final double engineLoad; // PID 0104: (A*100)/255    [0.0 - 100.0 %]
+  final double timingAdvance; // PID 010E: (A/2)-64       [-64.0 a +63.5 deg]
+  final int intakeMapKpa; // PID 010B: A              [10 - 105 kPa]
 
   /// Prioridad Baja (~4000 ms)
   final double coolantTempC; // PID 0105: A-40           [-40 a 130 °C]
-  final double intakeAirTempC;// PID 010F: A-40          [-40 a 100 °C]
+  final double intakeAirTempC; // PID 010F: A-40          [-40 a 100 °C]
   final double batteryVolts; // PID 0142 / ATRV          [11.0 a 15.0 V]
 
   /// Estado mecánico calculado específico del motor F4R 736 y caja JC5 129
-  final int estimatedGear;   // 0=N, 1..5 (Relaciones caja JC5-129 del Clio 172)
-  final bool vvtDephaserActive; // Solenoide decalador árbol de levas (>5150 RPM, temp>=75°C, carga>50%)
-  final int kLineHz;         // Tasa de refresco real alcanzada en la Línea K (10.4 kbps)
+  final int estimatedGear; // 0=N, 1..5 (Relaciones caja JC5-129 del Clio 172)
+  final bool
+      vvtDephaserActive; // Solenoide decalador árbol de levas (>5150 RPM, temp>=75°C, carga>50%)
+  final int
+      kLineHz; // Tasa de refresco real alcanzada en la Línea K (10.4 kbps)
   final String activeProtocol; // ISO 14230-4 KWP (fast init, 10.4 kbaud)
   final bool isSimulator;
   final DateTime timestamp;
@@ -192,4 +194,3 @@ class ObdTelemetryFrame {
     );
   }
 }
-

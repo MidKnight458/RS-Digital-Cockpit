@@ -84,7 +84,8 @@ class ClusterSkinNotifier extends Notifier<ClusterSkinEdition> {
       final prefs = await SharedPreferences.getInstance();
       final savedName = prefs.getString(_skinPrefKey);
       if (savedName != null) {
-        final match = ClusterSkinEdition.values.where((s) => s.name == savedName);
+        final match =
+            ClusterSkinEdition.values.where((s) => s.name == savedName);
         if (match.isNotEmpty) {
           state = match.first;
         }
@@ -101,6 +102,7 @@ class ClusterSkinNotifier extends Notifier<ClusterSkinEdition> {
   }
 }
 
-final clusterSkinProvider = NotifierProvider<ClusterSkinNotifier, ClusterSkinEdition>(
+final clusterSkinProvider =
+    NotifierProvider<ClusterSkinNotifier, ClusterSkinEdition>(
   ClusterSkinNotifier.new,
 );

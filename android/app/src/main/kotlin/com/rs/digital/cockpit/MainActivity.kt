@@ -15,12 +15,15 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.location.Geocoder
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -137,7 +140,13 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         registerMediaBroadcastReceiver()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        volumeControlStream = AudioManager.STREAM_MUSIC
     }
 
     override fun onDestroy() {
@@ -221,15 +230,22 @@ class MainActivity : FlutterFragmentActivity() {
                     "getVolumeState" -> {
                         result.success(readAudioVolumeState())
                     }
+                    "getDeviceHardwareProfile" -> {
+                        result.success(readDeviceHardwareProfile())
+                    }
+                    "openSystemVolumePanel" -> {
+                        result.success(triggerSystemVolumePanel())
+                    }
                     "setVolume" -> {
                         val percent = call.argument<Double>("percent") ?: 0.5
-                        // flags = 0 para NO mostrar el popup nativo de volumen de Android al mover el slider
-                        result.success(setMediaVolumePercent(percent))
+                        val volumeMode = call.argument<String>("volumeMode") ?: "auto"
+                        result.success(setMediaVolumePercent(percent, volumeMode))
                     }
                     "adjustVolumeStep" -> {
                         val delta = call.argument<Int>("delta") ?: 0
                         val toggleMute = call.argument<Boolean>("toggleMute") ?: false
-                        result.success(adjustMediaVolumeStep(delta, toggleMute))
+                        val volumeMode = call.argument<String>("volumeMode") ?: "auto"
+                        result.success(adjustMediaVolumeStep(delta, toggleMute, volumeMode))
                     }
                     "sendMediaKey" -> {
                         val command = call.argument<String>("command") ?: "play_pause"
@@ -490,7 +506,7 @@ class MainActivity : FlutterFragmentActivity() {
                 ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                 ?: meta?.getString(MediaMetadata.METADATA_KEY_WRITER)
                 ?: broadcastArtist
-                ?: "Reproduce música en tu tablet"
+                ?: "Reproduce música en tu dispositivo"
             val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)
                 ?: broadcastAlbum
                 ?: ""
@@ -699,9 +715,123 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun isPackageInstalled(pkg: String): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                packageManager.getPackageInfo(pkg, 0)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun detectHeadUnitPlatform(audio: AudioManager): Pair<String, Boolean> {
+        val fytPackages = listOf("com.syu.ms", "com.syu.bt")
+        if (fytPackages.any { isPackageInstalled(it) }) {
+            return "fyt" to true
+        }
+        val topwayPackages = listOf("com.ts.MainUI", "com.ts.MainUI8", "com.tw.service", "com.tw.car")
+        if (topwayPackages.any { isPackageInstalled(it) }) {
+            return "topway" to true
+        }
+        val xyAutoPackages = listOf("com.xyauto.Settings", "com.xyauto.car", "com.forfan.carassist", "com.autochips.car")
+        if (xyAutoPackages.any { isPackageInstalled(it) }) {
+            return "xyauto" to true
+        }
+        val microntekPackages = listOf("com.microntek.service", "android.microntek.service")
+        if (microntekPackages.any { isPackageInstalled(it) }) {
+            return "microntek" to true
+        }
+
+        val isAutomotiveFeature = packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
+        val fingerprintText = listOf(
+            Build.MANUFACTURER,
+            Build.BRAND,
+            Build.MODEL,
+            Build.BOARD,
+            Build.HARDWARE,
+            Build.DEVICE,
+            Build.PRODUCT,
+            Build.DISPLAY
+        ).joinToString(" ").lowercase(Locale.ROOT)
+
+        val fytHints = listOf("uis7862", "uis8581", "ums512", "sp9853", "sc9853", "sc9863", "fyt", "qf001")
+        if (fytHints.any { fingerprintText.contains(it) }) {
+            return "fyt" to true
+        }
+        val topwayHints = listOf("ts10", "ts18", "ts7", "topway", "t3l", "allwinner")
+        if (topwayHints.any { fingerprintText.contains(it) }) {
+            return "topway" to true
+        }
+        val xyHints = listOf("8227l", "ac8227", "ac8257", "ac8259", "yt9216", "yt9213", "yt5760", "xyauto", "autochips")
+        if (xyHints.any { fingerprintText.contains(it) }) {
+            return "xyauto" to true
+        }
+        val mtcHints = listOf("mtcd", "mtce", "mtcb", "mtcp", "microntek", "hct", "rk3368", "px5", "px6")
+        if (mtcHints.any { fingerprintText.contains(it) }) {
+            return "microntek" to true
+        }
+
+        if (isAutomotiveFeature || audio.isVolumeFixed) {
+            return "generic_headunit" to true
+        }
+        return "standard_android" to false
+    }
+
+    private fun readDeviceHardwareProfile(): Map<String, Any> {
+        return try {
+            val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val hasAccelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+            val hasGyroscope = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
+            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+
+            mapOf(
+                "hasAccelerometer" to hasAccelerometer,
+                "hasGyroscope" to hasGyroscope,
+                "isVolumeFixed" to audio.isVolumeFixed,
+                "detectedPlatform" to platform,
+                "isHeadUnit" to isHeadUnit,
+                "manufacturer" to (Build.MANUFACTURER ?: ""),
+                "brand" to (Build.BRAND ?: ""),
+                "model" to (Build.MODEL ?: ""),
+                "board" to (Build.BOARD ?: ""),
+                "hardware" to (Build.HARDWARE ?: ""),
+                "androidRelease" to (Build.VERSION.RELEASE ?: ""),
+                "sdkInt" to Build.VERSION.SDK_INT,
+                "musicCurrent" to current,
+                "musicMax" to max
+            )
+        } catch (_: Exception) {
+            mapOf(
+                "hasAccelerometer" to false,
+                "hasGyroscope" to false,
+                "isVolumeFixed" to false,
+                "detectedPlatform" to "standard_android",
+                "isHeadUnit" to false,
+                "manufacturer" to "",
+                "brand" to "",
+                "model" to "",
+                "board" to "",
+                "hardware" to "",
+                "androidRelease" to "",
+                "sdkInt" to Build.VERSION.SDK_INT,
+                "musicCurrent" to 10,
+                "musicMax" to 15
+            )
+        }
+    }
+
     private fun readAudioVolumeState(): Map<String, Any> {
         return try {
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
             val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -715,7 +845,10 @@ class MainActivity : FlutterFragmentActivity() {
                 "max" to max,
                 "percent" to percent,
                 "isMuted" to isMuted,
-                "isMusicActive" to audio.isMusicActive
+                "isMusicActive" to audio.isMusicActive,
+                "isVolumeFixed" to audio.isVolumeFixed,
+                "detectedPlatform" to platform,
+                "isHeadUnit" to isHeadUnit
             )
         } catch (_: Exception) {
             mapOf(
@@ -723,48 +856,278 @@ class MainActivity : FlutterFragmentActivity() {
                 "max" to 15,
                 "percent" to 0.66,
                 "isMuted" to false,
-                "isMusicActive" to false
+                "isMusicActive" to false,
+                "isVolumeFixed" to false,
+                "detectedPlatform" to "standard_android",
+                "isHeadUnit" to false
             )
         }
     }
 
-    /**
-     * Ajusta el volumen multimedia SIN pasar FLAG_SHOW_UI (flags = 0),
-     * evitando que aparezca el popup flotante del volumen del sistema Android.
-     */
-    private fun setMediaVolumePercent(percent: Double): Map<String, Any> {
+    private fun resolveEffectiveVolumeMode(requestedMode: String, audio: AudioManager): String {
+        return when (requestedMode) {
+            "standard", "headunit_hybrid", "system_overlay" -> requestedMode
+            else -> {
+                val (_, isHeadUnit) = detectHeadUnitPlatform(audio)
+                if (isHeadUnit || audio.isVolumeFixed) "headunit_hybrid" else "standard"
+            }
+        }
+    }
+
+    private fun triggerSystemVolumePanel(): Map<String, Any> {
         return try {
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val targetStep = (percent.coerceIn(0.0, 1.0) * max).roundToInt().coerceIn(0, max)
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+            audio.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
             readAudioVolumeState()
         } catch (_: Exception) {
             readAudioVolumeState()
         }
     }
 
-    private fun adjustMediaVolumeStep(delta: Int, toggleMute: Boolean): Map<String, Any> {
+    private fun dispatchVolumeKeyFallback(keyCode: Int) {
+        try {
+            runOnUiThread {
+                try {
+                    val now = SystemClock.uptimeMillis()
+                    dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                    dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun tryAdjustCarAudioVolume(delta: Int, toggleMute: Boolean): Boolean {
+        return try {
+            val carClass = Class.forName("android.car.Car")
+            val createCar = carClass.getMethod("createCar", Context::class.java)
+            val carObj = createCar.invoke(null, applicationContext) ?: return false
+            try {
+                val getCarManager = carClass.getMethod("getCarManager", String::class.java)
+                val audioMgr = getCarManager.invoke(carObj, "audio") ?: return false
+                val camClass = audioMgr.javaClass
+                if (toggleMute) {
+                    val setMute = camClass.methods.firstOrNull {
+                        it.name == "setMasterMute" && it.parameterTypes.size == 2
+                    }
+                    if (setMute != null) {
+                        val isMutedMethod = camClass.methods.firstOrNull {
+                            it.name == "isMasterMuted" && it.parameterTypes.size == 1
+                        }
+                        val curMute = (isMutedMethod?.invoke(audioMgr, 0) as? Boolean) ?: false
+                        setMute.invoke(audioMgr, !curMute, 0)
+                        return true
+                    }
+                } else if (delta != 0) {
+                    val getGroupVolume = camClass.getMethod(
+                        "getGroupVolume",
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    )
+                    val getGroupMax = camClass.getMethod(
+                        "getGroupMaxVolume",
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    )
+                    val getGroupMin = camClass.getMethod(
+                        "getGroupMinVolume",
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    )
+                    val setGroupVolume = camClass.getMethod(
+                        "setGroupVolume",
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    )
+                    val cur = getGroupVolume.invoke(audioMgr, 0, 0) as Int
+                    val max = getGroupMax.invoke(audioMgr, 0, 0) as Int
+                    val min = getGroupMin.invoke(audioMgr, 0, 0) as Int
+                    val next = (cur + delta).coerceIn(min, max)
+                    setGroupVolume.invoke(audioMgr, 0, 0, next, AudioManager.FLAG_SHOW_UI)
+                    return true
+                }
+                false
+            } finally {
+                try {
+                    carClass.getMethod("disconnect").invoke(carObj)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun applyHeadUnitVolumeStep(
+        audio: AudioManager,
+        platform: String,
+        delta: Int,
+        toggleMute: Boolean
+    ) {
+        val dir = when {
+            toggleMute -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioManager.ADJUST_TOGGLE_MUTE else AudioManager.ADJUST_MUTE
+            delta > 0 -> AudioManager.ADJUST_RAISE
+            delta < 0 -> AudioManager.ADJUST_LOWER
+            else -> AudioManager.ADJUST_SAME
+        }
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+        // 1. Controlador de sesión multimedia si soporta ajuste remoto o variable
+        try {
+            val controller = getPrimaryMediaController()
+            if (controller != null && !toggleMute && delta != 0) {
+                val pbInfo = controller.playbackInfo
+                if (pbInfo == null || pbInfo.volumeControl != VolumeProvider.VOLUME_CONTROL_FIXED) {
+                    controller.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        // 2. Flujo STREAM_MUSIC mostrando UI de la pantalla / MCU
+        try {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+        } catch (_: Exception) {
+        }
+
+        val afterStream = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (afterStream == before || audio.isVolumeFixed || toggleMute) {
+            try {
+                audio.adjustSuggestedStreamVolume(
+                    dir,
+                    AudioManager.USE_DEFAULT_STREAM_TYPE,
+                    AudioManager.FLAG_SHOW_UI
+                )
+            } catch (_: Exception) {
+            }
+            try {
+                audio.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
+            } catch (_: Exception) {
+            }
+
+            if (platform == "microntek") {
+                try {
+                    val mtcKey = when {
+                        toggleMute -> 258
+                        delta > 0 -> 273
+                        else -> 281
+                    }
+                    sendBroadcast(
+                        Intent("com.microntek.irkeyDown").putExtra("keyCode", mtcKey)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+
+            tryAdjustCarAudioVolume(delta, toggleMute)
+
+            val afterHybrid = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (afterHybrid == before) {
+                val keyCode = when {
+                    toggleMute -> KeyEvent.KEYCODE_VOLUME_MUTE
+                    delta > 0 -> KeyEvent.KEYCODE_VOLUME_UP
+                    else -> KeyEvent.KEYCODE_VOLUME_DOWN
+                }
+                dispatchVolumeKeyFallback(keyCode)
+            }
+        }
+    }
+
+    /**
+     * Ajusta el volumen multimedia de forma adaptativa:
+     * - En teléfonos/tablets (`standard`): ajuste silencioso directo sobre STREAM_MUSIC (flags = 0).
+     * - En pantallas automotrices chinas (`headunit_hybrid` / `system_overlay`): usa estrategia
+     *   híbrida MCU + SystemUI + CarAudioManager / KeyEvent para controlar la etapa física de audio.
+     */
+    private fun setMediaVolumePercent(percent: Double, volumeMode: String = "auto"): Map<String, Any> {
         return try {
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (toggleMute && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                audio.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_TOGGLE_MUTE,
-                    0
-                )
-            } else if (delta > 0) {
-                audio.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_RAISE,
-                    0
-                )
-            } else if (delta < 0) {
-                audio.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_LOWER,
-                    0
-                )
+            val effective = resolveEffectiveVolumeMode(volumeMode, audio)
+            val (platform, _) = detectHeadUnitPlatform(audio)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val targetStep = (percent.coerceIn(0.0, 1.0) * max).roundToInt().coerceIn(0, max)
+
+            when (effective) {
+                "standard" -> {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+                }
+                "system_overlay" -> {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
+                    audio.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                }
+                else -> {
+                    val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    try {
+                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
+                    } catch (_: Exception) {
+                    }
+                    val afterDirect = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val delta = targetStep - before
+                    if (delta != 0 && (afterDirect == before || audio.isVolumeFixed)) {
+                        val stepCount = kotlin.math.abs(delta).coerceIn(1, 3)
+                        val stepDir = if (delta > 0) 1 else -1
+                        repeat(stepCount) {
+                            applyHeadUnitVolumeStep(audio, platform, stepDir, toggleMute = false)
+                        }
+                    } else if (delta == 0) {
+                        audio.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                    }
+                }
+            }
+            readAudioVolumeState()
+        } catch (_: Exception) {
+            readAudioVolumeState()
+        }
+    }
+
+    private fun adjustMediaVolumeStep(
+        delta: Int,
+        toggleMute: Boolean,
+        volumeMode: String = "auto"
+    ): Map<String, Any> {
+        return try {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val effective = resolveEffectiveVolumeMode(volumeMode, audio)
+            val (platform, _) = detectHeadUnitPlatform(audio)
+
+            when (effective) {
+                "standard" -> {
+                    if (toggleMute && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        audio.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_TOGGLE_MUTE,
+                            0
+                        )
+                    } else if (delta > 0) {
+                        audio.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_RAISE,
+                            0
+                        )
+                    } else if (delta < 0) {
+                        audio.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_LOWER,
+                            0
+                        )
+                    }
+                }
+                "system_overlay" -> {
+                    val dir = when {
+                        toggleMute -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioManager.ADJUST_TOGGLE_MUTE else AudioManager.ADJUST_MUTE
+                        delta > 0 -> AudioManager.ADJUST_RAISE
+                        delta < 0 -> AudioManager.ADJUST_LOWER
+                        else -> AudioManager.ADJUST_SAME
+                    }
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+                    audio.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
+                }
+                else -> {
+                    applyHeadUnitVolumeStep(audio, platform, delta, toggleMute)
+                }
             }
             readAudioVolumeState()
         } catch (_: Exception) {

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
 
@@ -19,6 +20,9 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final coldTemp = ref.watch(
       vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
+    );
+    final reduceGpuEffects = ref.watch(
+      appSettingsProvider.select((s) => s.effectiveDisableHeavyEffects),
     );
     final isCold = frame.coolantTempC < coldTemp;
     final primary = Theme.of(context).colorScheme.primary;
@@ -44,6 +48,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: isCold ? 'FRÍO <${coldTemp.round()}°C' : 'ÓPTIMA',
         accentColor: coolantColor,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
         title: 'ACELERADOR',
@@ -54,6 +59,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: 'MARIPOSA TPS',
         accentColor: primary,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
         title: 'BATERÍA',
@@ -64,6 +70,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: 'IAT ${frame.intakeAirTempC.toStringAsFixed(0)}°C',
         accentColor: batteryColor,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
         title: 'PRESIÓN MAP',
@@ -74,6 +81,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: 'COLECTOR F4R',
         accentColor: RenaultSportPalette.siriusLiquidYellow,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
         title: 'AVANCE',
@@ -84,6 +92,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: 'ENCENDIDO',
         accentColor: RenaultSportPalette.oemShiftGreen,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
       _MiniRadialGaugeCard(
         title: 'CARGA ECU',
@@ -94,6 +103,7 @@ class EngineMiniGaugesWidget extends ConsumerWidget {
         subtitle: 'SIRIUS 34',
         accentColor: primary,
         isDark: isDark,
+        reduceGpuEffects: reduceGpuEffects,
       ),
     ];
 
@@ -154,6 +164,7 @@ class _MiniRadialGaugeCard extends StatelessWidget {
   final String subtitle;
   final Color accentColor;
   final bool isDark;
+  final bool reduceGpuEffects;
 
   const _MiniRadialGaugeCard({
     required this.title,
@@ -164,7 +175,46 @@ class _MiniRadialGaugeCard extends StatelessWidget {
     required this.subtitle,
     required this.accentColor,
     required this.isDark,
+    required this.reduceGpuEffects,
   });
+
+  Widget _buildDialContent(double dialSize, double ratio) {
+    return SizedBox(
+      width: dialSize,
+      height: dialSize,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          RepaintBoundary(
+            child: CustomPaint(
+              size: Size(dialSize, dialSize),
+              painter: _MiniDialPainter(
+                ratio: ratio,
+                accentColor: accentColor,
+                isDark: isDark,
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: dialSize * 0.06,
+            width: dialSize * 0.72,
+            height: dialSize * 0.28,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                displayValue,
+                style: AppTheme.telemetryNumericStyle(
+                  fontSize: 15,
+                  color: accentColor,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -211,46 +261,15 @@ class _MiniRadialGaugeCard extends StatelessWidget {
                   gaugeConstraints.maxHeight,
                 );
                 return Center(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: normalized),
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, animRatio, _) {
-                      return SizedBox(
-                        width: dialSize,
-                        height: dialSize,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            CustomPaint(
-                              size: Size(dialSize, dialSize),
-                              painter: _MiniDialPainter(
-                                ratio: animRatio,
-                                accentColor: accentColor,
-                                isDark: isDark,
-                              ),
-                            ),
-                            Positioned(
-                              bottom: dialSize * 0.06,
-                              width: dialSize * 0.72,
-                              height: dialSize * 0.28,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  displayValue,
-                                  style: AppTheme.telemetryNumericStyle(
-                                    fontSize: 15,
-                                    color: accentColor,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                  child: reduceGpuEffects
+                      ? _buildDialContent(dialSize, normalized)
+                      : TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: normalized),
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, animRatio, _) =>
+                              _buildDialContent(dialSize, animRatio),
                         ),
-                      );
-                    },
-                  ),
                 );
               },
             ),
@@ -373,7 +392,8 @@ class _MiniDialPainter extends CustomPainter {
     canvas.drawCircle(
       center,
       3.8 * scale,
-      Paint()..color = isDark ? const Color(0xFF262B35) : const Color(0xFF475569),
+      Paint()
+        ..color = isDark ? const Color(0xFF262B35) : const Color(0xFF475569),
     );
     canvas.drawCircle(center, 1.8 * scale, Paint()..color = accentColor);
   }

@@ -113,7 +113,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  adapterState.ecuEnabled ? 'ECU ON' : 'ECU OFF',
+                                  adapterState.ecuEnabled
+                                      ? 'ECU ON'
+                                      : 'ECU OFF',
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 11,
                                     color: adapterState.ecuEnabled
@@ -190,9 +192,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                   hasSelectedDevice
                                       ? Icons.directions_car_filled_rounded
                                       : Icons.bluetooth_searching_rounded,
-                                  color: adapterState.isConnected && !isSimulator
-                                      ? RenaultSportPalette.oemShiftGreen
-                                      : primary,
+                                  color:
+                                      adapterState.isConnected && !isSimulator
+                                          ? RenaultSportPalette.oemShiftGreen
+                                          : primary,
                                   size: 22,
                                 ),
                                 const SizedBox(width: 12),
@@ -315,7 +318,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.grey.withValues(alpha: 0.16),
+                                      color:
+                                          Colors.grey.withValues(alpha: 0.16),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
@@ -520,78 +524,76 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                           ),
                           const SizedBox(height: 12),
                           dtcAsync.when(
-                              data: (dtcs) {
-                                if (dtcs.isEmpty) {
-                                  return const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 28),
-                                    child: Center(
-                                      child: Column(
-                                        children: [
-                                          Icon(
-                                            Icons.check_circle_outline_rounded,
-                                            size: 40,
-                                            color:
-                                                RenaultSportPalette.oemShiftGreen,
-                                          ),
-                                          SizedBox(height: 8),
-                                          Text(
-                                            'ECU sin códigos de falla registrados',
-                                          ),
-                                        ],
+                            data: (dtcs) {
+                              if (dtcs.isEmpty) {
+                                return const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 28),
+                                  child: Center(
+                                    child: Column(
+                                      children: [
+                                        Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 40,
+                                          color:
+                                              RenaultSportPalette.oemShiftGreen,
+                                        ),
+                                        SizedBox(height: 8),
+                                        Text(
+                                          'ECU sin códigos de falla registrados',
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
+                              return Column(
+                                children: dtcs.map((fault) {
+                                  return ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: RenaultSportPalette.revLimiterRed
+                                            .withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color:
+                                              RenaultSportPalette.revLimiterRed,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        fault.code,
+                                        style: AppTheme.telemetryNumericStyle(
+                                          fontSize: 12,
+                                          color:
+                                              RenaultSportPalette.revLimiterRed,
+                                        ),
                                       ),
                                     ),
+                                    title: Text(
+                                      '${fault.renaultDfCode} • ${fault.subsystem}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      fault.description,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
                                   );
-                                }
-                                return Column(
-                                  children: dtcs.map((fault) {
-                                    return ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: RenaultSportPalette.revLimiterRed
-                                              .withValues(alpha: 0.18),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: RenaultSportPalette
-                                                .revLimiterRed,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          fault.code,
-                                          style: AppTheme.telemetryNumericStyle(
-                                            fontSize: 12,
-                                            color: RenaultSportPalette
-                                                .revLimiterRed,
-                                          ),
-                                        ),
-                                      ),
-                                      title: Text(
-                                        '${fault.renaultDfCode} • ${fault.subsystem}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      subtitle: Text(
-                                        fault.description,
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                    );
-                                  }).toList(),
-                                );
-                              },
-                              loading: () => const Padding(
-                                padding: EdgeInsets.all(24),
-                                child:
-                                    Center(child: CircularProgressIndicator()),
-                              ),
-                              error: (e, _) => Text('Error K-Line: $e'),
+                                }).toList(),
+                              );
+                            },
+                            loading: () => const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: CircularProgressIndicator()),
                             ),
+                            error: (e, _) => Text('Error K-Line: $e'),
+                          ),
                         ],
                       ),
                     ),
@@ -773,7 +775,8 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                             ),
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
-                              onPressed: obdNotifier.openSystemBluetoothSettings,
+                              onPressed:
+                                  obdNotifier.openSystemBluetoothSettings,
                               icon: const Icon(Icons.settings_bluetooth_rounded,
                                   size: 18),
                               label: const Text('ABRIR AJUSTES BLUETOOTH'),

@@ -76,8 +76,7 @@ class VehicleEngineConfig {
 
   factory VehicleEngineConfig.fromJson(Map<String, dynamic> json) {
     return VehicleEngineConfig(
-      vehicleName:
-          json['vehicleName'] as String? ?? oemF4r736.vehicleName,
+      vehicleName: json['vehicleName'] as String? ?? oemF4r736.vehicleName,
       plateOrVin: json['plateOrVin'] as String? ?? oemF4r736.plateOrVin,
       coldTempThresholdC:
           (json['coldTempThresholdC'] as num?)?.toDouble() ?? 75.0,

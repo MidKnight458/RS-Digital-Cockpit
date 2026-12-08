@@ -37,8 +37,8 @@ class BlackboxHubScreen extends ConsumerWidget {
     final syncMeta = ref.watch(blackboxSyncMetaProvider);
     final notifier = ref.read(blackboxRealtimeProvider.notifier);
     final stats = ref.watch(telemetrySessionStatsProvider);
-    final dtcs =
-        ref.watch(sirius34DtcProvider).valueOrNull ?? const <Sirius34DtcFault>[];
+    final dtcs = ref.watch(sirius34DtcProvider).valueOrNull ??
+        const <Sirius34DtcFault>[];
     final mapState = ref.watch(trackMapTelemetryProvider);
     final pilot = ref.watch(pilotAuthProvider);
     final primary = Theme.of(context).colorScheme.primary;
@@ -233,7 +233,8 @@ class BlackboxHubScreen extends ConsumerWidget {
                             children: [
                               OutlinedButton.icon(
                                 onPressed: () => ref
-                                    .read(telemetrySessionStatsProvider.notifier)
+                                    .read(
+                                        telemetrySessionStatsProvider.notifier)
                                     .resetSessionStats(),
                                 icon: const Icon(
                                   Icons.restart_alt_rounded,
@@ -270,7 +271,8 @@ class BlackboxHubScreen extends ConsumerWidget {
                           ),
                           _LiveStatChip(
                             label: 'TEMP MÁX',
-                            value: '${stats.maxCoolantTempC.toStringAsFixed(0)} °C',
+                            value:
+                                '${stats.maxCoolantTempC.toStringAsFixed(0)} °C',
                             color: RenaultSportPalette.coldEngineAmber,
                           ),
                           _LiveStatChip(

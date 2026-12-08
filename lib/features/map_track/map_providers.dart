@@ -10,6 +10,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../firebase_options.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../cloud_sync_fcm/fcm_notification_service.dart';
+import '../settings/providers/app_settings_provider.dart';
 
 /// Filtros simples del mapa en TRACK
 enum TrackMapFilter {
@@ -187,9 +188,8 @@ class TrackMapTelemetryState {
       activeFilter: clearFilter ? null : (activeFilter ?? this.activeFilter),
       isLoadingPlaces: isLoadingPlaces ?? this.isLoadingPlaces,
       nearbyPlaces: nearbyPlaces ?? this.nearbyPlaces,
-      selectedPlace: clearSelectedPlace
-          ? null
-          : (selectedPlace ?? this.selectedPlace),
+      selectedPlace:
+          clearSelectedPlace ? null : (selectedPlace ?? this.selectedPlace),
       navigationRoutePoints: clearNavigationRoute
           ? const <LatLng>[]
           : (navigationRoutePoints ?? this.navigationRoutePoints),
@@ -275,6 +275,10 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     }
   }
 
+  void detachMiniMapController() {
+    _miniMapController = null;
+  }
+
   void attachFullTrackMapController(GoogleMapController controller) {
     _fullTrackMapController = controller;
     ensureGpsTrackingActive();
@@ -301,13 +305,14 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     final controller = _miniMapController;
     if (controller == null) return;
     try {
+      final is2dLite = ref.read(appSettingsProvider).effectiveMiniMap2dLite;
       final cam = CameraPosition(
         target: target,
         zoom: 17.2,
         bearing: bearing,
-        tilt: 35.0,
+        tilt: is2dLite ? 0.0 : 35.0,
       );
-      if (instant) {
+      if (instant || is2dLite) {
         controller.moveCamera(CameraUpdate.newCameraPosition(cam));
       } else {
         controller.animateCamera(CameraUpdate.newCameraPosition(cam));
@@ -336,7 +341,8 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        state = state.copyWith(currentStreetName: 'Activa el GPS del dispositivo');
+        state =
+            state.copyWith(currentStreetName: 'Activa el GPS del dispositivo');
         return;
       }
 
@@ -528,8 +534,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     } catch (_) {}
 
     // Fallback: OpenStreetMap Nominatim reverse geocoding
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 4);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final uri = Uri.parse(
         'https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.latitude}&lon=${point.longitude}&zoom=17&addressdetails=1',
@@ -658,8 +663,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     LatLng center,
     TrackMapFilter filter,
   ) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       const delta = 0.075;
       final left = center.longitude - delta;
@@ -718,8 +722,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     LatLng center,
     TrackMapFilter filter,
   ) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final uri = Uri.parse(
         'https://photon.komoot.io/api/'
@@ -751,8 +754,8 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
         );
         if (distMeters > 12000.0) continue;
 
-        final props =
-            m['properties'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+        final props = m['properties'] as Map<String, dynamic>? ??
+            const <String, dynamic>{};
         final name = (props['name'] as String?) ?? filter.label;
         final street = (props['street'] as String?) ??
             (props['district'] as String?) ??
@@ -763,7 +766,8 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
           NearbyMapPlace(
             id: 'ph_${props['osm_id'] ?? '${lat}_$lon'}',
             name: name,
-            subtitle: '$street • ${(distMeters / 1000.0).toStringAsFixed(1)} km',
+            subtitle:
+                '$street • ${(distMeters / 1000.0).toStringAsFixed(1)} km',
             filter: filter,
             position: LatLng(lat, lon),
           ),
@@ -857,8 +861,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     required LatLng origin,
     required LatLng destination,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final uri = Uri.parse(
         '$baseUrl/${origin.longitude},${origin.latitude};'

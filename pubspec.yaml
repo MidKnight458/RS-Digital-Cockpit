@@ -3,7 +3,7 @@ description: >-
   RS Digital Cockpit - Android Car Launcher & Real-Time KWP2000 Telemetry Suite
   for the 2004 Renault Clio II Sport 172 Phase 2 (F4R 736 / Siemens Sirius 34 ECU).
 publish_to: 'none'
-version: 2.3.0+178
+version: 2.4.0+179
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -13,7 +13,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # 1. Arquitectura y Manejo de Estado (Riverpod + StatefulWidget para animaciones 60-120 FPS)
+  # 1. Arquitectura y Manejo de Estado (Riverpod + StatefulWidget para animaciones fluidas)
   flutter_riverpod: ^2.6.1
 
   # 2. Tipografías y Lenguaje de Diseño "Renault Sport 2004 Phase 2 Reforged"
@@ -34,7 +34,7 @@ dependencies:
   shared_preferences: ^2.3.3
   image_picker: ^1.1.2
 
-  # 5. Hardware, Sensores Nativos y Geolocalización (Android 17 Pixel Tablet)
+  # 5. Hardware, Sensores Nativos y Geolocalización
   sensors_plus: ^6.1.0
   google_maps_flutter: ^2.10.0
   geolocator: ^13.0.2

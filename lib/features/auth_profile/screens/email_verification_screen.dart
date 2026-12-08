@@ -79,7 +79,8 @@ class EmailVerificationScreen extends ConsumerWidget {
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: authNotifier.resendVerificationEmail,
-                        icon: const Icon(Icons.forward_to_inbox_rounded, size: 18),
+                        icon: const Icon(Icons.forward_to_inbox_rounded,
+                            size: 18),
                         label: const Text('REENVIAR CORREO'),
                       ),
                       const SizedBox(height: 8),

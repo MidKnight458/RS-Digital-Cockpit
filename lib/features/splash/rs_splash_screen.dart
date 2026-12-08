@@ -64,7 +64,8 @@ class SplashBootNotifier extends Notifier<SplashBootState> {
   }
 }
 
-final splashBootProvider = NotifierProvider<SplashBootNotifier, SplashBootState>(
+final splashBootProvider =
+    NotifierProvider<SplashBootNotifier, SplashBootState>(
   SplashBootNotifier.new,
 );
 
@@ -120,7 +121,8 @@ class RsSplashScreen extends ConsumerWidget {
                     child: LinearProgressIndicator(
                       value: boot.progress,
                       minHeight: 6,
-                      backgroundColor: RenaultSportPalette.speedlineTuriniAnthracite,
+                      backgroundColor:
+                          RenaultSportPalette.speedlineTuriniAnthracite,
                       valueColor: const AlwaysStoppedAnimation<Color>(
                         RenaultSportPalette.siriusLiquidYellow,
                       ),
@@ -207,4 +209,3 @@ class _RenaultSportDiamondPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-

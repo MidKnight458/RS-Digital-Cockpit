@@ -18,7 +18,8 @@ class PilotProfile {
   final String avatarUrl;
   final String? localAvatarPath;
   final bool emailVerified;
-  final List<String> providerIds; // Ej. ['password'], ['google.com'], ['github.com']
+  final List<String>
+      providerIds; // Ej. ['password'], ['google.com'], ['github.com']
   final DateTime lastSyncedAt;
 
   const PilotProfile({
@@ -33,10 +34,9 @@ class PilotProfile {
     required this.lastSyncedAt,
   });
 
-  /// REGLA DE NEGOCIO ESTRICTA (AUDITORÍA RÚBRICA):
   /// Verifica `providerData` (`providerIds`). El botón de subir/cambiar foto de perfil
-  /// SOLO está habilitado si el usuario se registró mediante Correo y Contraseña (`password`)
-  /// y NO proviene de Google (`google.com`) ni GitHub (`github.com`).
+  /// solo está habilitado si el usuario se registró mediante Correo y Contraseña (`password`)
+  /// y no proviene de Google (`google.com`) ni GitHub (`github.com`).
   bool get canEditAvatar =>
       providerIds.contains('password') &&
       !providerIds.contains('google.com') &&
@@ -81,4 +81,3 @@ class PilotProfile {
     );
   }
 }
-

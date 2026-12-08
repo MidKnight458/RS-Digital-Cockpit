@@ -75,6 +75,7 @@ class OnboardingNotifier extends Notifier<OnboardingState> {
   }
 }
 
-final onboardingProvider = NotifierProvider<OnboardingNotifier, OnboardingState>(
+final onboardingProvider =
+    NotifierProvider<OnboardingNotifier, OnboardingState>(
   OnboardingNotifier.new,
 );

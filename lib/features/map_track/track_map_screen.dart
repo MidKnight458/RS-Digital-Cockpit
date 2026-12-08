@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../settings/providers/app_settings_provider.dart';
 import 'map_providers.dart';
 
 /// Vista **TRACK** (Mapa 2/3 con filtros simples + ruta azul calculada + Tarjeta Laps GPS 1/3)
@@ -40,7 +41,8 @@ class TrackMapScreen extends ConsumerWidget {
     final distStr = distMeters < 1000
         ? '${distMeters.round()} m'
         : '${(distMeters / 1000.0).toStringAsFixed(1)} km';
-    if (mapState.isDirectFallbackRoute || mapState.navigationDurationSec == null) {
+    if (mapState.isDirectFallbackRoute ||
+        mapState.navigationDurationSec == null) {
       return '$distStr (línea directa)';
     }
     final mins = (mapState.navigationDurationSec! / 60.0).round().clamp(1, 999);
@@ -58,19 +60,20 @@ class TrackMapScreen extends ConsumerWidget {
     // MODO 1: MINI GOOGLE MAPS EN COCKPIT (ESTILO VIDEOJUEGO CENTRADO)
     // =========================================================================
     if (isMiniLiveMap) {
+      final miniMap2dLite = ref.watch(
+        appSettingsProvider.select((s) => s.effectiveMiniMap2dLite),
+      );
       return Card(
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            GoogleMap(
-              initialCameraPosition: CameraPosition(
-                target: mapState.currentGpsPosition,
-                zoom: 17.2,
-                bearing: mapState.currentHeading,
-                tilt: 35.0,
-              ),
-              style: isDark ? _darkMapStyleJson : null,
+            _ManagedMiniMapHost(
+              initialPosition: mapState.currentGpsPosition,
+              initialHeading: mapState.currentHeading,
+              miniMap2dLite: miniMap2dLite,
+              mapStyleJson: isDark ? _darkMapStyleJson : null,
               onMapCreated: mapNotifier.attachMiniMapController,
+              onDisposeMap: mapNotifier.detachMiniMapController,
               markers: <Marker>{
                 if (mapState.selectedPlace != null)
                   Marker(
@@ -99,16 +102,6 @@ class TrackMapScreen extends ConsumerWidget {
                         : const <PatternItem>[],
                   ),
               },
-              myLocationEnabled: false,
-              myLocationButtonEnabled: false,
-              zoomControlsEnabled: false,
-              scrollGesturesEnabled: false,
-              zoomGesturesEnabled: false,
-              rotateGesturesEnabled: false,
-              tiltGesturesEnabled: false,
-              compassEnabled: false,
-              mapToolbarEnabled: false,
-              buildingsEnabled: true,
             ),
 
             // Bolita azul fija en el centro exacto de la tarjeta; el mapa gira y se mueve debajo
@@ -582,346 +575,341 @@ class TrackMapScreen extends ConsumerWidget {
 
     final Widget lapsCard = Card(
       child: LayoutBuilder(
-              builder: (context, cardConstraints) {
-                final isCompactVertical = cardConstraints.maxHeight < 340;
-                final headerRow = Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        builder: (context, cardConstraints) {
+          final isCompactVertical = cardConstraints.maxHeight < 340;
+          final headerRow = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  'CRONÓMETRO LAPS',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.renaultSportHeaderStyle(
+                    fontSize: isCompactVertical ? 14 : 15,
+                    color: primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: (mapState.isLapSessionActive
+                          ? RenaultSportPalette.oemShiftGreen
+                          : Colors.grey)
+                      .withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  mapState.isLapSessionActive ? 'ACTIVO' : 'EN ESPERA',
+                  style: AppTheme.telemetryNumericStyle(
+                    fontSize: 10,
+                    color: mapState.isLapSessionActive
+                        ? RenaultSportPalette.oemShiftGreen
+                        : Colors.grey,
+                  ),
+                ),
+              ),
+            ],
+          );
+
+          final actionButtons = Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: isCompactVertical
+                      ? ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        )
+                      : null,
+                  onPressed: mapNotifier.setStartFinishPointAtCurrentLocation,
+                  icon: const Icon(Icons.flag_rounded, size: 17),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      mapState.isLapSessionActive
+                          ? 'NUEVO PUNTO PARTIDA'
+                          : 'ESTABLECER PUNTO PARTIDA',
+                    ),
+                  ),
+                ),
+              ),
+              if (mapState.isLapSessionActive) ...[
+                const SizedBox(width: 6),
+                IconButton.outlined(
+                  tooltip: 'Detener sesión de vueltas',
+                  onPressed: mapNotifier.stopLapSession,
+                  icon: const Icon(Icons.stop_rounded, size: 20),
+                ),
+              ],
+            ],
+          );
+
+          final clockBox = Container(
+            padding: EdgeInsets.all(isCompactVertical ? 10 : 12),
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: mapState.isLapSessionActive
+                    ? RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.5)
+                    : Colors.white12,
+              ),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    const Icon(
+                      Icons.signpost_rounded,
+                      size: 14,
+                      color: RenaultSportPalette.siriusLiquidYellow,
+                    ),
+                    const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        'CRONÓMETRO LAPS',
+                        mapState.startStreetName.isNotEmpty
+                            ? mapState.startStreetName
+                            : mapState.currentStreetName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.renaultSportHeaderStyle(
-                          fontSize: isCompactVertical ? 14 : 15,
-                          color: primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (mapState.isLapSessionActive
-                                ? RenaultSportPalette.oemShiftGreen
-                                : Colors.grey)
-                            .withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        mapState.isLapSessionActive ? 'ACTIVO' : 'EN ESPERA',
-                        style: AppTheme.telemetryNumericStyle(
-                          fontSize: 10,
-                          color: mapState.isLapSessionActive
-                              ? RenaultSportPalette.oemShiftGreen
-                              : Colors.grey,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: RenaultSportPalette.siriusLiquidYellow,
                         ),
                       ),
                     ),
                   ],
-                );
-
-                final actionButtons = Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: isCompactVertical
-                            ? ElevatedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                              )
-                            : null,
-                        onPressed:
-                            mapNotifier.setStartFinishPointAtCurrentLocation,
-                        icon: const Icon(Icons.flag_rounded, size: 17),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            mapState.isLapSessionActive
-                                ? 'NUEVO PUNTO PARTIDA'
-                                : 'ESTABLECER PUNTO PARTIDA',
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (mapState.isLapSessionActive) ...[
-                      const SizedBox(width: 6),
-                      IconButton.outlined(
-                        tooltip: 'Detener sesión de vueltas',
-                        onPressed: mapNotifier.stopLapSession,
-                        icon: const Icon(Icons.stop_rounded, size: 20),
-                      ),
-                    ],
-                  ],
-                );
-
-                final clockBox = Container(
-                  padding: EdgeInsets.all(isCompactVertical ? 10 : 12),
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
+                ),
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _formatClock(mapState.currentLapElapsedSec),
+                    style: AppTheme.digitalDisplayStyle(
+                      fontSize: isCompactVertical ? 28 : 34,
                       color: mapState.isLapSessionActive
                           ? RenaultSportPalette.oemShiftGreen
-                              .withValues(alpha: 0.5)
-                          : Colors.white12,
+                          : Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.signpost_rounded,
-                            size: 14,
-                            color: RenaultSportPalette.siriusLiquidYellow,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              mapState.startStreetName.isNotEmpty
-                                  ? mapState.startStreetName
-                                  : mapState.currentStreetName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: RenaultSportPalette.siriusLiquidYellow,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          _formatClock(mapState.currentLapElapsedSec),
-                          style: AppTheme.digitalDisplayStyle(
-                            fontSize: isCompactVertical ? 28 : 34,
-                            color: mapState.isLapSessionActive
-                                ? RenaultSportPalette.oemShiftGreen
-                                : Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        !mapState.isLapSessionActive
-                            ? 'Fija el punto de partida para cronometrar automáticamente'
-                            : (!mapState.hasLeftStartZone
-                                ? 'Aléjate >35m del punto (${mapState.distanceToStartMeters.round()}m)'
-                                : 'En vuelta • Al volver al punto (<25m) se registra la Lap'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 10.5),
-                      ),
-                    ],
-                  ),
-                );
-
-                final lapsSummaryHeader = Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'VUELTAS (${mapState.completedLaps.length})',
-                      style: AppTheme.telemetryNumericStyle(
-                        fontSize: 11.5,
-                        color: primary,
-                      ),
-                    ),
-                    if (mapState.bestLapSec != null)
-                      Text(
-                        'MEJOR: ${_formatClock(mapState.bestLapSec!)}',
-                        style: AppTheme.telemetryNumericStyle(
-                          fontSize: 11,
-                          color: RenaultSportPalette.oemShiftGreen,
-                        ),
-                      ),
-                  ],
-                );
-
-                Widget buildLapTile(TrackLapEntry lap) {
-                  final isBest = mapState.bestLapSec != null &&
-                      (lap.durationSec - mapState.bestLapSec!).abs() < 0.05;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isBest
-                          ? RenaultSportPalette.oemShiftGreen
-                              .withValues(alpha: 0.14)
-                          : Colors.black26,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isBest
-                            ? RenaultSportPalette.oemShiftGreen
-                            : Colors.white12,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'LAP ${lap.lapNumber}',
-                          style: AppTheme.renaultSportHeaderStyle(
-                            fontSize: 13,
-                            color: isBest
-                                ? RenaultSportPalette.oemShiftGreen
-                                : primary,
-                          ),
-                        ),
-                        Text(
-                          lap.formattedTime,
-                          style: AppTheme.telemetryNumericStyle(
-                            fontSize: 14,
-                            color: isBest
-                                ? RenaultSportPalette.oemShiftGreen
-                                : Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                if (isCompactVertical) {
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        headerRow,
-                        const SizedBox(height: 6),
-                        actionButtons,
-                        const SizedBox(height: 8),
-                        clockBox,
-                        if (mapState.firebaseSyncStatus != null) ...[
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.cloud_done_rounded,
-                                size: 14,
-                                color: RenaultSportPalette.oemShiftGreen,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  mapState.firebaseSyncStatus!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    color: RenaultSportPalette.oemShiftGreen,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        const Divider(height: 12),
-                        lapsSummaryHeader,
-                        const SizedBox(height: 6),
-                        if (mapState.completedLaps.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 6),
-                            child: Text(
-                              'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.white60,
-                              ),
-                            ),
-                          )
-                        else
-                          ListView.separated(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: mapState.completedLaps.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 6),
-                            itemBuilder: (_, idx) =>
-                                buildLapTile(mapState.completedLaps[idx]),
-                          ),
-                      ],
-                    ),
-                  );
-                }
-
-                return Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      headerRow,
-                      const SizedBox(height: 8),
-                      actionButtons,
-                      const SizedBox(height: 10),
-                      clockBox,
-                      if (mapState.firebaseSyncStatus != null) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.cloud_done_rounded,
-                              size: 14,
-                              color: RenaultSportPalette.oemShiftGreen,
-                            ),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                mapState.firebaseSyncStatus!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  color: RenaultSportPalette.oemShiftGreen,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const Divider(height: 16),
-                      lapsSummaryHeader,
-                      const SizedBox(height: 6),
-                      Expanded(
-                        child: mapState.completedLaps.isEmpty
-                            ? const Center(
-                                child: Text(
-                                  'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: Colors.white60,
-                                  ),
-                                ),
-                              )
-                            : ListView.separated(
-                                itemCount: mapState.completedLaps.length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 6),
-                                itemBuilder: (_, idx) =>
-                                    buildLapTile(mapState.completedLaps[idx]),
-                              ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  !mapState.isLapSessionActive
+                      ? 'Fija el punto de partida para cronometrar automáticamente'
+                      : (!mapState.hasLeftStartZone
+                          ? 'Aléjate >35m del punto (${mapState.distanceToStartMeters.round()}m)'
+                          : 'En vuelta • Al volver al punto (<25m) se registra la Lap'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 10.5),
+                ),
+              ],
             ),
           );
+
+          final lapsSummaryHeader = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'VUELTAS (${mapState.completedLaps.length})',
+                style: AppTheme.telemetryNumericStyle(
+                  fontSize: 11.5,
+                  color: primary,
+                ),
+              ),
+              if (mapState.bestLapSec != null)
+                Text(
+                  'MEJOR: ${_formatClock(mapState.bestLapSec!)}',
+                  style: AppTheme.telemetryNumericStyle(
+                    fontSize: 11,
+                    color: RenaultSportPalette.oemShiftGreen,
+                  ),
+                ),
+            ],
+          );
+
+          Widget buildLapTile(TrackLapEntry lap) {
+            final isBest = mapState.bestLapSec != null &&
+                (lap.durationSec - mapState.bestLapSec!).abs() < 0.05;
+            return Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              decoration: BoxDecoration(
+                color: isBest
+                    ? RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.14)
+                    : Colors.black26,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isBest
+                      ? RenaultSportPalette.oemShiftGreen
+                      : Colors.white12,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'LAP ${lap.lapNumber}',
+                    style: AppTheme.renaultSportHeaderStyle(
+                      fontSize: 13,
+                      color:
+                          isBest ? RenaultSportPalette.oemShiftGreen : primary,
+                    ),
+                  ),
+                  Text(
+                    lap.formattedTime,
+                    style: AppTheme.telemetryNumericStyle(
+                      fontSize: 14,
+                      color: isBest
+                          ? RenaultSportPalette.oemShiftGreen
+                          : Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          if (isCompactVertical) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  headerRow,
+                  const SizedBox(height: 6),
+                  actionButtons,
+                  const SizedBox(height: 8),
+                  clockBox,
+                  if (mapState.firebaseSyncStatus != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_done_rounded,
+                          size: 14,
+                          color: RenaultSportPalette.oemShiftGreen,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            mapState.firebaseSyncStatus!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: RenaultSportPalette.oemShiftGreen,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const Divider(height: 12),
+                  lapsSummaryHeader,
+                  const SizedBox(height: 6),
+                  if (mapState.completedLaps.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.white60,
+                        ),
+                      ),
+                    )
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: mapState.completedLaps.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (_, idx) =>
+                          buildLapTile(mapState.completedLaps[idx]),
+                    ),
+                ],
+              ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                headerRow,
+                const SizedBox(height: 8),
+                actionButtons,
+                const SizedBox(height: 10),
+                clockBox,
+                if (mapState.firebaseSyncStatus != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.cloud_done_rounded,
+                        size: 14,
+                        color: RenaultSportPalette.oemShiftGreen,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          mapState.firebaseSyncStatus!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: RenaultSportPalette.oemShiftGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const Divider(height: 16),
+                lapsSummaryHeader,
+                const SizedBox(height: 6),
+                Expanded(
+                  child: mapState.completedLaps.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Aún no se han completado vueltas.\nAl pasar nuevamente por el punto de partida se sumará la Lap y se subirá a Firebase.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white60,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: mapState.completedLaps.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 6),
+                          itemBuilder: (_, idx) =>
+                              buildLapTile(mapState.completedLaps[idx]),
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -960,9 +948,8 @@ class _CenteredVehicleBeacon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final beaconColor = hasFix
-        ? const Color(0xFF2563EB)
-        : RenaultSportPalette.sagemAmberOrange;
+    final beaconColor =
+        hasFix ? const Color(0xFF2563EB) : RenaultSportPalette.sagemAmberOrange;
 
     return SizedBox(
       width: 46,
@@ -1013,6 +1000,65 @@ class _CenteredVehicleBeacon extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ManagedMiniMapHost extends StatefulWidget {
+  final LatLng initialPosition;
+  final double initialHeading;
+  final bool miniMap2dLite;
+  final String? mapStyleJson;
+  final void Function(GoogleMapController controller) onMapCreated;
+  final VoidCallback onDisposeMap;
+  final Set<Marker> markers;
+  final Set<Polyline> polylines;
+
+  const _ManagedMiniMapHost({
+    required this.initialPosition,
+    required this.initialHeading,
+    required this.miniMap2dLite,
+    required this.mapStyleJson,
+    required this.onMapCreated,
+    required this.onDisposeMap,
+    required this.markers,
+    required this.polylines,
+  });
+
+  @override
+  State<_ManagedMiniMapHost> createState() => _ManagedMiniMapHostState();
+}
+
+class _ManagedMiniMapHostState extends State<_ManagedMiniMapHost> {
+  @override
+  void dispose() {
+    widget.onDisposeMap();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GoogleMap(
+      initialCameraPosition: CameraPosition(
+        target: widget.initialPosition,
+        zoom: 17.2,
+        bearing: widget.initialHeading,
+        tilt: widget.miniMap2dLite ? 0.0 : 35.0,
+      ),
+      style: widget.mapStyleJson,
+      onMapCreated: widget.onMapCreated,
+      markers: widget.markers,
+      polylines: widget.polylines,
+      myLocationEnabled: false,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: false,
+      scrollGesturesEnabled: false,
+      zoomGesturesEnabled: false,
+      rotateGesturesEnabled: false,
+      tiltGesturesEnabled: false,
+      compassEnabled: false,
+      mapToolbarEnabled: false,
+      buildingsEnabled: !widget.miniMap2dLite,
     );
   }
 }

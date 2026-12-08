@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
@@ -7,17 +8,25 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models
 
 void main() {
   group('1. Parser OBD-II KWP2000 (ECU Siemens Sirius 34 - F4R 736)', () {
-    test('Decodifica RPM (PID 010C), Velocidad (010D), TPS (0111) y Temp (0105)', () {
+    test(
+        'Decodifica RPM (PID 010C), Velocidad (010D), TPS (0111) y Temp (0105)',
+        () {
       expect(Sirius34KwpParser.parseRpm('410C6978'), equals(6750.0));
       expect(Sirius34KwpParser.parseSpeedKmh('410DB4'), equals(180));
-      expect(Sirius34KwpParser.parseThrottleTps('4111FF'), closeTo(100.0, 0.01));
-      expect(Sirius34KwpParser.parseTemperatureC('410582', '4105'), equals(90.0));
-      expect(Sirius34KwpParser.parseRpm('BUS INIT: OK 41 0C 0D AC'), equals(875.0));
-      expect(Sirius34KwpParser.parseMode03Dtcs('43 00 00 00 00 00 00'), isEmpty);
+      expect(
+          Sirius34KwpParser.parseThrottleTps('4111FF'), closeTo(100.0, 0.01));
+      expect(
+          Sirius34KwpParser.parseTemperatureC('410582', '4105'), equals(90.0));
+      expect(Sirius34KwpParser.parseRpm('BUS INIT: OK 41 0C 0D AC'),
+          equals(875.0));
+      expect(
+          Sirius34KwpParser.parseMode03Dtcs('43 00 00 00 00 00 00'), isEmpty);
       expect(Sirius34KwpParser.parseMode03Dtcs('NO DATA'), isEmpty);
     });
 
-    test('Fidelidad mecánica Shift-Light OEM y personalizada (VehicleEngineConfig)', () {
+    test(
+        'Fidelidad mecánica Shift-Light OEM y personalizada (VehicleEngineConfig)',
+        () {
       final coldFrame = ObdTelemetryFrame.initial().copyWith(
         coolantTempC: 68.0,
         rpm: 5100.0,
@@ -81,7 +90,9 @@ void main() {
   });
 
   group('2. Reglas de Firebase Auth & Perfil del Piloto', () {
-    test('Habilita edición de avatar solo para proveedor password y valida gate de verificación', () {
+    test(
+        'Habilita edición de avatar solo para proveedor password y valida gate de verificación',
+        () {
       final emailPilot = PilotProfile(
         uid: 'u1',
         email: 'piloto@renaultsport.fr',
@@ -148,7 +159,9 @@ void main() {
       expect(summary.costPerKmMxn, closeTo(1750.0 / 760.0, 0.01));
     });
 
-    test('Serializa y deserializa VehicleEngineConfig, MaintenanceLogEntry y FuelLogEntry', () {
+    test(
+        'Serializa y deserializa VehicleEngineConfig, MaintenanceLogEntry y FuelLogEntry',
+        () {
       const cfg = VehicleEngineConfig(
         vehicleName: 'Clio 172 Cup',
         plateOrVin: 'RS-172',
@@ -192,8 +205,11 @@ void main() {
     });
   });
 
-  group('4. Alertas audibles en cabina (Shift-Light, sobrecalentamiento y voltaje bajo)', () {
-    test('Dispara tono Shift-Light verde, corte doble, y respeta cooldowns', () {
+  group(
+      '4. Alertas audibles en cabina (Shift-Light, sobrecalentamiento y voltaje bajo)',
+      () {
+    test('Dispara tono Shift-Light verde, corte doble, y respeta cooldowns',
+        () {
       final evaluator = CabinAudioAlertEvaluator();
       const settings = CabinAudioAlertSettings();
       final t0 = DateTime(2026, 12, 7, 12, 0, 0);
@@ -232,7 +248,9 @@ void main() {
       expect(limiterAction.tone?.repeatCount, equals(2));
     });
 
-    test('Dispara voz urgente por sobrecalentamiento o voltaje bajo e ignora 0V desconectado', () {
+    test(
+        'Dispara voz urgente por sobrecalentamiento o voltaje bajo e ignora 0V desconectado',
+        () {
       final evaluator = CabinAudioAlertEvaluator();
       const settings = CabinAudioAlertSettings();
       final t0 = DateTime(2026, 12, 7, 12, 5, 0);
@@ -265,7 +283,8 @@ void main() {
       expect(lowVoltAction.voice?.message, contains('11.4 voltios'));
       expect(lowVoltAction.voice?.urgent, isFalse);
 
-      final overheat = lowVolts.copyWith(coolantTempC: 105.0, batteryVolts: 13.8);
+      final overheat =
+          lowVolts.copyWith(coolantTempC: 105.0, batteryVolts: 13.8);
       final overheatAction = evaluator.evaluate(
         frame: overheat,
         engineConfig: VehicleEngineConfig.oemF4r736,
@@ -287,6 +306,104 @@ void main() {
       final restoredSettings =
           CabinAudioAlertSettings.fromJson(settings.toJson());
       expect(restoredSettings, equals(settings));
+    });
+  });
+
+  group('5. Ajustes, Tarjetas Modulares y Auto-Detección de Hardware', () {
+    test('Presets y serialización de CockpitLayoutConfig y AppSettingsState',
+        () {
+      expect(
+        CockpitLayoutConfig.classicRs.activeSideCards,
+        equals(const <CockpitCardType>[
+          CockpitCardType.gForce,
+          CockpitCardType.miniMap,
+        ]),
+      );
+      expect(
+        CockpitLayoutConfig.maxPerformanceFullCluster.activeSideCards,
+        isEmpty,
+      );
+      const singleCard = CockpitLayoutConfig(
+        topSideCard: CockpitCardType.mediaControl,
+        bottomSideCard: CockpitCardType.none,
+      );
+      expect(
+        singleCard.activeSideCards,
+        equals(const <CockpitCardType>[CockpitCardType.mediaControl]),
+      );
+      expect(
+        singleCard.swapped(),
+        equals(
+          const CockpitLayoutConfig(
+            topSideCard: CockpitCardType.none,
+            bottomSideCard: CockpitCardType.mediaControl,
+          ),
+        ),
+      );
+
+      const original = AppSettingsState(
+        performanceMode: true,
+        tachometer30FpsCap: false,
+        miniMap2dLite: false,
+        volumeControlMode: VolumeControlMode.headunitHybrid,
+        keepScreenOnMode: KeepScreenOnMode.always,
+        cockpitLayout: CockpitLayoutConfig.headUnitNoImu,
+        hasCustomPerformanceSetting: true,
+        hasCustomCockpitLayout: true,
+      );
+
+      expect(original.effectiveDisableHeavyEffects, isTrue);
+      expect(original.effective30FpsCap, isTrue);
+      expect(original.effectiveMiniMap2dLite, isTrue);
+
+      final restored = AppSettingsState.fromJson(original.toJson());
+      expect(restored.performanceMode, isTrue);
+      expect(
+        restored.volumeControlMode,
+        equals(VolumeControlMode.headunitHybrid),
+      );
+      expect(restored.keepScreenOnMode, equals(KeepScreenOnMode.always));
+      expect(
+        restored.cockpitLayout,
+        equals(CockpitLayoutConfig.headUnitNoImu),
+      );
+      expect(restored.hasCustomPerformanceSetting, isTrue);
+      expect(restored.hasCustomCockpitLayout, isTrue);
+    });
+
+    test(
+        'Auto-adapta rendimiento y tarjetas según sensores y plataforma detectada',
+        () {
+      const chineseHeadUnitNoImu = DeviceHardwareProfile(
+        hasAccelerometer: false,
+        hasGyroscope: false,
+        isVolumeFixed: true,
+        detectedPlatform: 'fyt',
+        isHeadUnit: true,
+        loaded: true,
+      );
+      final headUnitDefaults = chineseHeadUnitNoImu.recommendedDefaults();
+      expect(headUnitDefaults.performanceMode, isTrue);
+      expect(
+        headUnitDefaults.layout,
+        equals(CockpitLayoutConfig.headUnitNoImu),
+      );
+      expect(
+        headUnitDefaults.layout.containsCard(CockpitCardType.gForce),
+        isFalse,
+      );
+
+      const standardPhoneOrTablet = DeviceHardwareProfile(
+        hasAccelerometer: true,
+        hasGyroscope: true,
+        isVolumeFixed: false,
+        detectedPlatform: 'standard_android',
+        isHeadUnit: false,
+        loaded: true,
+      );
+      final phoneDefaults = standardPhoneOrTablet.recommendedDefaults();
+      expect(phoneDefaults.performanceMode, isFalse);
+      expect(phoneDefaults.layout, equals(CockpitLayoutConfig.classicRs));
     });
   });
 }
