@@ -501,6 +501,7 @@ class AppSettingsState {
   final bool tachometer30FpsCap;
   final bool miniMap2dLite;
   final VolumeControlMode volumeControlMode;
+  final bool showMultimediaVolumeBar;
   final KeepScreenOnMode keepScreenOnMode;
   final CockpitLayoutConfig cockpitLayout;
   final bool hasCustomPerformanceSetting;
@@ -512,6 +513,7 @@ class AppSettingsState {
     this.tachometer30FpsCap = false,
     this.miniMap2dLite = false,
     this.volumeControlMode = VolumeControlMode.auto,
+    this.showMultimediaVolumeBar = true,
     this.keepScreenOnMode = KeepScreenOnMode.cockpitMediaEcu,
     this.cockpitLayout = CockpitLayoutConfig.classicRs,
     this.hasCustomPerformanceSetting = false,
@@ -530,6 +532,7 @@ class AppSettingsState {
     bool? tachometer30FpsCap,
     bool? miniMap2dLite,
     VolumeControlMode? volumeControlMode,
+    bool? showMultimediaVolumeBar,
     KeepScreenOnMode? keepScreenOnMode,
     CockpitLayoutConfig? cockpitLayout,
     bool? hasCustomPerformanceSetting,
@@ -541,6 +544,8 @@ class AppSettingsState {
       tachometer30FpsCap: tachometer30FpsCap ?? this.tachometer30FpsCap,
       miniMap2dLite: miniMap2dLite ?? this.miniMap2dLite,
       volumeControlMode: volumeControlMode ?? this.volumeControlMode,
+      showMultimediaVolumeBar:
+          showMultimediaVolumeBar ?? this.showMultimediaVolumeBar,
       keepScreenOnMode: keepScreenOnMode ?? this.keepScreenOnMode,
       cockpitLayout: cockpitLayout ?? this.cockpitLayout,
       hasCustomPerformanceSetting:
@@ -556,6 +561,7 @@ class AppSettingsState {
         'tachometer30FpsCap': tachometer30FpsCap,
         'miniMap2dLite': miniMap2dLite,
         'volumeControlMode': volumeControlMode.channelValue,
+        'showMultimediaVolumeBar': showMultimediaVolumeBar,
         'keepScreenOnMode': keepScreenOnMode.id,
         'cockpitLayout': cockpitLayout.toJson(),
         'hasCustomPerformanceSetting': hasCustomPerformanceSetting,
@@ -577,6 +583,8 @@ class AppSettingsState {
       volumeControlMode: VolumeControlMode.fromChannelValue(
         json['volumeControlMode'] as String?,
       ),
+      showMultimediaVolumeBar:
+          (json['showMultimediaVolumeBar'] as bool?) ?? true,
       keepScreenOnMode: KeepScreenOnMode.fromId(
         json['keepScreenOnMode'] as String?,
       ),

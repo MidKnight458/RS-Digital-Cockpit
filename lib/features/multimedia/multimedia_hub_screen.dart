@@ -519,56 +519,30 @@ class MultimediaHubScreen extends ConsumerWidget {
     final volumeMode = ref.watch(
       appSettingsProvider.select((s) => s.volumeControlMode),
     );
+    final showVolumeBar = ref.watch(
+      appSettingsProvider.select((s) => s.showMultimediaVolumeBar),
+    );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompactHeight = constraints.maxHeight < 420;
-
-        if (isCompactHeight) {
-          return SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 310,
-                  child: _FullArtworkCenteredPlayerCard(
-                    state: mediaState,
-                    notifier: mediaNotifier,
-                    reduceGpuEffects: reduceGpuEffects,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _VolumeBarWithLeftAtt(
-                  state: mediaState,
-                  notifier: mediaNotifier,
-                  reduceGpuEffects: reduceGpuEffects,
-                  volumeMode: volumeMode,
-                ),
-              ],
-            ),
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _FullArtworkCenteredPlayerCard(
-                state: mediaState,
-                notifier: mediaNotifier,
-                reduceGpuEffects: reduceGpuEffects,
-              ),
-            ),
-            const SizedBox(height: 10),
-            _VolumeBarWithLeftAtt(
-              state: mediaState,
-              notifier: mediaNotifier,
-              reduceGpuEffects: reduceGpuEffects,
-              volumeMode: volumeMode,
-            ),
-          ],
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: _FullArtworkCenteredPlayerCard(
+            state: mediaState,
+            notifier: mediaNotifier,
+            reduceGpuEffects: reduceGpuEffects,
+          ),
+        ),
+        if (showVolumeBar) ...[
+          const SizedBox(height: 8),
+          _VolumeBarWithLeftAtt(
+            state: mediaState,
+            notifier: mediaNotifier,
+            reduceGpuEffects: reduceGpuEffects,
+            volumeMode: volumeMode,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -636,327 +610,338 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
           // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento / Retro)
           _buildScrimLayer(isDark, retro),
 
-          // 3. Interfaz Centrada de Metadatos, Progreso y Controles
+          // 3. Interfaz Centrada de Metadatos, Progreso y Controles (sin scroll; todo cabe en pantalla)
           LayoutBuilder(
             builder: (context, cardConstraints) {
-              final isNarrow = cardConstraints.maxWidth < 460;
+              final maxW = cardConstraints.maxWidth;
+              final maxH = cardConstraints.maxHeight;
+              final isNarrow = maxW < 460;
+              final scale = (maxH / 410.0).clamp(0.56, 1.15);
+              final padH = isNarrow ? 14.0 : 26.0;
+              final padV = (14.0 * scale).clamp(6.0, 18.0);
+              final contentW = (maxW - padH * 2).clamp(240.0, 780.0);
+              final titleSize = (30.0 * scale).clamp(18.0, 33.0);
+              final artistSize = (15.0 * scale).clamp(11.5, 17.0);
+              final gapLg = (18.0 * scale).clamp(6.0, 22.0);
+              final gapSm = (10.0 * scale).clamp(4.0, 14.0);
+              final playSize = (104.0 * scale).clamp(58.0, 112.0);
+              final skipSize = (80.0 * scale).clamp(46.0, 86.0);
+              final auxSize = (64.0 * scale).clamp(38.0, 70.0);
+
               return Center(
-                child: SingleChildScrollView(
+                child: Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: isNarrow ? 16 : 28,
-                    vertical: isNarrow ? 14 : 20,
+                    horizontal: padH,
+                    vertical: padV,
                   ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 780),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        // Fuente activa + botón de permiso si aún no se habilita
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            InkWell(
-                              onTap: notifier.openActivePlayerApp,
-                              borderRadius: retro != null
-                                  ? BorderRadius.zero
-                                  : BorderRadius.circular(20),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 15,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: retro != null
-                                      ? retro.panel
-                                      : (isDark
-                                          ? const Color(0xFF1C2026)
-                                              .withValues(alpha: 0.74)
-                                          : Colors.white
-                                              .withValues(alpha: 0.72)),
-                                  borderRadius: retro != null
-                                      ? BorderRadius.zero
-                                      : BorderRadius.circular(20),
-                                  border: Border.all(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: contentW,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          // Fuente activa + botón de permiso si aún no se habilita
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              InkWell(
+                                onTap: notifier.openActivePlayerApp,
+                                borderRadius: retro != null
+                                    ? BorderRadius.zero
+                                    : BorderRadius.circular(20),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: retro != null
-                                        ? retro.ink
-                                        : inkColor.withValues(alpha: 0.16),
-                                    width: retro != null ? 1.5 : 1.0,
+                                        ? retro.panel
+                                        : (isDark
+                                            ? const Color(0xFF1C2026)
+                                                .withValues(alpha: 0.74)
+                                            : Colors.white
+                                                .withValues(alpha: 0.72)),
+                                    borderRadius: retro != null
+                                        ? BorderRadius.zero
+                                        : BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: retro != null
+                                          ? retro.ink
+                                          : inkColor.withValues(alpha: 0.16),
+                                      width: retro != null ? 1.5 : 1.0,
+                                    ),
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.graphic_eq_rounded,
-                                      size: 18,
-                                      color: retro?.ink ?? primary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      state.sourceAppName.toUpperCase(),
-                                      style: retro != null
-                                          ? AppTheme.rsMatrixStyle(
-                                              fontSize: 12,
-                                              color: retro.ink,
-                                            )
-                                          : AppTheme.telemetryNumericStyle(
-                                              fontSize: 12,
-                                              color: inkColor,
-                                            ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Icon(
-                                      Icons.open_in_new_rounded,
-                                      size: 14,
-                                      color: mutedInkColor,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            if (!state.hasMediaPermission)
-                              ElevatedButton.icon(
-                                style: retro != null
-                                    ? ElevatedButton.styleFrom(
-                                        backgroundColor: retro.panel,
-                                        foregroundColor: retro.ink,
-                                        shape: const RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.zero,
-                                          side: BorderSide.none,
-                                        ),
-                                        side: BorderSide(
-                                          color: retro.ink,
-                                          width: 1.5,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                      )
-                                    : ElevatedButton.styleFrom(
-                                        backgroundColor:
-                                            isDark ? primary : inkColor,
-                                        foregroundColor: isDark
-                                            ? Colors.black
-                                            : Colors.white,
-                                        visualDensity: VisualDensity.compact,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.graphic_eq_rounded,
+                                        size: 17,
+                                        color: retro?.ink ?? primary,
                                       ),
-                                onPressed: notifier.openMediaPermissionSettings,
-                                icon: const Icon(Icons.art_track_rounded,
-                                    size: 17),
-                                label: Text(
-                                  l10n.pick(
-                                    'HABILITAR CARÁTULAS',
-                                    'ENABLE ARTWORK',
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        state.sourceAppName.toUpperCase(),
+                                        style: retro != null
+                                            ? AppTheme.rsMatrixStyle(
+                                                fontSize: 11.5,
+                                                color: retro.ink,
+                                              )
+                                            : AppTheme.telemetryNumericStyle(
+                                                fontSize: 11.5,
+                                                color: inkColor,
+                                              ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Icon(
+                                        Icons.open_in_new_rounded,
+                                        size: 13.5,
+                                        color: mutedInkColor,
+                                      ),
+                                    ],
                                   ),
-                                  style: retro != null
-                                      ? AppTheme.rsMatrixStyle(
-                                          fontSize: 12,
-                                          color: retro.ink,
-                                        )
-                                      : const TextStyle(fontSize: 12),
                                 ),
                               ),
-                          ],
-                        ),
-
-                        SizedBox(height: isNarrow ? 14 : 20),
-
-                        // Título de la canción centrado
-                        Text(
-                          retro != null
-                              ? state.title.toUpperCase()
-                              : state.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: retro != null
-                              ? AppTheme.rsMatrixStyle(
-                                  fontSize: isNarrow ? 24 : 30,
-                                  color: inkColor,
-                                )
-                              : AppTheme.renaultSportHeaderStyle(
-                                  fontSize: isNarrow ? 25 : 33,
-                                  color: inkColor,
-                                ),
-                        ),
-                        const SizedBox(height: 6),
-
-                        // Artista y álbum centrados
-                        Text(
-                          state.album.isNotEmpty
-                              ? '${state.artist}  •  ${state.album}'
-                              : state.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: retro != null
-                              ? AppTheme.rsMatrixStyle(
-                                  fontSize: isNarrow ? 13 : 15,
-                                  color: mutedInkColor,
-                                )
-                              : TextStyle(
-                                  fontSize: isNarrow ? 15 : 17,
-                                  fontWeight: FontWeight.w600,
-                                  color: mutedInkColor,
-                                ),
-                        ),
-
-                        SizedBox(height: isNarrow ? 16 : 24),
-
-                        // Barra de progreso interactiva centrada
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            activeTrackColor: retro?.ink ?? inkColor,
-                            inactiveTrackColor: retro != null
-                                ? retro.line
-                                : inkColor.withValues(alpha: 0.22),
-                            thumbColor: retro?.accent ?? primary,
-                            trackHeight: 8,
-                            trackShape: retro != null
-                                ? const RectangularSliderTrackShape()
-                                : null,
-                            thumbShape: retro != null
-                                ? const _RsBlockSliderThumbShape(
-                                    width: 10,
-                                    height: 20,
-                                  )
-                                : const RoundSliderThumbShape(
-                                    enabledThumbRadius: 10,
+                              if (!state.hasMediaPermission)
+                                ElevatedButton.icon(
+                                  style: retro != null
+                                      ? ElevatedButton.styleFrom(
+                                          backgroundColor: retro.panel,
+                                          foregroundColor: retro.ink,
+                                          shape: const RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.zero,
+                                            side: BorderSide.none,
+                                          ),
+                                          side: BorderSide(
+                                            color: retro.ink,
+                                            width: 1.5,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        )
+                                      : ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              isDark ? primary : inkColor,
+                                          foregroundColor: isDark
+                                              ? Colors.black
+                                              : Colors.white,
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                  onPressed:
+                                      notifier.openMediaPermissionSettings,
+                                  icon: const Icon(Icons.art_track_rounded,
+                                      size: 16),
+                                  label: Text(
+                                    l10n.pick(
+                                      'HABILITAR CARÁTULAS',
+                                      'ENABLE ARTWORK',
+                                    ),
+                                    style: retro != null
+                                        ? AppTheme.rsMatrixStyle(
+                                            fontSize: 11.5,
+                                            color: retro.ink,
+                                          )
+                                        : const TextStyle(fontSize: 11.5),
                                   ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 18,
+                                ),
+                            ],
+                          ),
+
+                          SizedBox(height: gapLg),
+
+                          // Título de la canción centrado
+                          Text(
+                            retro != null
+                                ? state.title.toUpperCase()
+                                : state.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: retro != null
+                                ? AppTheme.rsMatrixStyle(
+                                    fontSize: titleSize,
+                                    color: inkColor,
+                                  )
+                                : AppTheme.renaultSportHeaderStyle(
+                                    fontSize: titleSize,
+                                    color: inkColor,
+                                  ),
+                          ),
+                          const SizedBox(height: 4),
+
+                          // Artista y álbum centrados
+                          Text(
+                            state.album.isNotEmpty
+                                ? '${state.artist}  •  ${state.album}'
+                                : state.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: retro != null
+                                ? AppTheme.rsMatrixStyle(
+                                    fontSize: artistSize,
+                                    color: mutedInkColor,
+                                  )
+                                : TextStyle(
+                                    fontSize: artistSize,
+                                    fontWeight: FontWeight.w600,
+                                    color: mutedInkColor,
+                                  ),
+                          ),
+
+                          SizedBox(height: gapLg),
+
+                          // Barra de progreso interactiva centrada
+                          SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              activeTrackColor: retro?.ink ?? inkColor,
+                              inactiveTrackColor: retro != null
+                                  ? retro.line
+                                  : inkColor.withValues(alpha: 0.22),
+                              thumbColor: retro?.accent ?? primary,
+                              trackHeight: 8,
+                              trackShape: retro != null
+                                  ? const RectangularSliderTrackShape()
+                                  : null,
+                              thumbShape: retro != null
+                                  ? const _RsBlockSliderThumbShape(
+                                      width: 10,
+                                      height: 20,
+                                    )
+                                  : const RoundSliderThumbShape(
+                                      enabledThumbRadius: 10,
+                                    ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 16,
+                              ),
+                            ),
+                            child: Slider(
+                              value: state.progressRatio,
+                              min: 0.0,
+                              max: 1.0,
+                              onChanged: state.durationMs > 0
+                                  ? (val) => notifier.seekToRatio(val)
+                                  : null,
                             ),
                           ),
-                          child: Slider(
-                            value: state.progressRatio,
-                            min: 0.0,
-                            max: 1.0,
-                            onChanged: state.durationMs > 0
-                                ? (val) => notifier.seekToRatio(val)
-                                : null,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _formatMs(state.positionMs),
-                                style: AppTheme.telemetryNumericStyle(
-                                  fontSize: 13.5,
-                                  color: mutedInkColor,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _formatMs(state.positionMs),
+                                  style: AppTheme.telemetryNumericStyle(
+                                    fontSize: 13,
+                                    color: mutedInkColor,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                _formatMs(state.durationMs),
-                                style: AppTheme.telemetryNumericStyle(
-                                  fontSize: 13.5,
-                                  color: mutedInkColor,
+                                Text(
+                                  _formatMs(state.durationMs),
+                                  style: AppTheme.telemetryNumericStyle(
+                                    fontSize: 13,
+                                    color: mutedInkColor,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
 
-                        const SizedBox(height: 18),
+                          SizedBox(height: gapSm),
 
-                        // Controles Centrados ampliados: Random, Anterior, Play/Pausa, Siguiente, Repeat
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // RANDOM (SHUFFLE)
-                              _CenteredMediaButton(
-                                icon: Icons.shuffle_rounded,
-                                tooltip:
-                                    l10n.pick('Aleatorio (Random)', 'Shuffle'),
-                                size: 68,
-                                iconSize: 33,
-                                active: state.shuffleEnabled,
-                                accentColor: primary,
-                                inkColor: inkColor,
-                                isDark: isDark,
-                                onTap: notifier.toggleShuffle,
-                              ),
-                              const SizedBox(width: 20),
-
-                              // ANTERIOR
-                              _CenteredMediaButton(
-                                icon: Icons.skip_previous_rounded,
-                                tooltip: l10n.pick('Anterior', 'Previous'),
-                                size: 84,
-                                iconSize: 44,
-                                accentColor: primary,
-                                inkColor: inkColor,
-                                isDark: isDark,
-                                onTap: () => notifier
-                                    .sendMediaTransportCommand('previous'),
-                              ),
-                              const SizedBox(width: 24),
-
-                              // PLAY / PAUSA
-                              _CenteredMediaButton(
-                                icon: state.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                tooltip: state.isPlaying
-                                    ? l10n.pick('Pausar', 'Pause')
-                                    : l10n.pick('Reproducir', 'Play'),
-                                size: 108,
-                                iconSize: 60,
-                                isPrimaryFocal: true,
-                                reduceGpuEffects: reduceGpuEffects,
-                                accentColor: primary,
-                                inkColor: inkColor,
-                                isDark: isDark,
-                                onTap: () => notifier
-                                    .sendMediaTransportCommand('play_pause'),
-                              ),
-                              const SizedBox(width: 24),
-
-                              // SIGUIENTE
-                              _CenteredMediaButton(
-                                icon: Icons.skip_next_rounded,
-                                tooltip: l10n.pick('Siguiente', 'Next'),
-                                size: 84,
-                                iconSize: 44,
-                                accentColor: primary,
-                                inkColor: inkColor,
-                                isDark: isDark,
-                                onTap: () =>
-                                    notifier.sendMediaTransportCommand('next'),
-                              ),
-                              const SizedBox(width: 20),
-
-                              // REPEAT (Off -> Todo -> 1 Canción)
-                              _CenteredMediaButton(
-                                icon: state.repeatMode == MediaRepeatMode.one
-                                    ? Icons.repeat_one_rounded
-                                    : Icons.repeat_rounded,
-                                tooltip: switch (state.repeatMode) {
-                                  MediaRepeatMode.off => l10n.pick(
-                                      'Repetir: Desactivado', 'Repeat: Off'),
-                                  MediaRepeatMode.all =>
-                                    l10n.pick('Repetir: Lista', 'Repeat: All'),
-                                  MediaRepeatMode.one => l10n.pick(
-                                      'Repetir: 1 Canción', 'Repeat: 1 Track'),
-                                },
-                                size: 68,
-                                iconSize: 33,
-                                active: state.repeatMode != MediaRepeatMode.off,
-                                accentColor: primary,
-                                inkColor: inkColor,
-                                isDark: isDark,
-                                onTap: notifier.cycleRepeatMode,
-                              ),
-                            ],
+                          // Controles Centrados adaptativos: Random, Anterior, Play/Pausa, Siguiente, Repeat
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _CenteredMediaButton(
+                                  icon: Icons.shuffle_rounded,
+                                  tooltip: l10n.pick(
+                                      'Aleatorio (Random)', 'Shuffle'),
+                                  size: auxSize,
+                                  iconSize: auxSize * 0.48,
+                                  active: state.shuffleEnabled,
+                                  accentColor: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: notifier.toggleShuffle,
+                                ),
+                                SizedBox(width: isNarrow ? 12 : 18),
+                                _CenteredMediaButton(
+                                  icon: Icons.skip_previous_rounded,
+                                  tooltip: l10n.pick('Anterior', 'Previous'),
+                                  size: skipSize,
+                                  iconSize: skipSize * 0.52,
+                                  accentColor: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: () => notifier
+                                      .sendMediaTransportCommand('previous'),
+                                ),
+                                SizedBox(width: isNarrow ? 14 : 22),
+                                _CenteredMediaButton(
+                                  icon: state.isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  tooltip: state.isPlaying
+                                      ? l10n.pick('Pausar', 'Pause')
+                                      : l10n.pick('Reproducir', 'Play'),
+                                  size: playSize,
+                                  iconSize: playSize * 0.55,
+                                  isPrimaryFocal: true,
+                                  reduceGpuEffects: reduceGpuEffects,
+                                  accentColor: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: () => notifier
+                                      .sendMediaTransportCommand('play_pause'),
+                                ),
+                                SizedBox(width: isNarrow ? 14 : 22),
+                                _CenteredMediaButton(
+                                  icon: Icons.skip_next_rounded,
+                                  tooltip: l10n.pick('Siguiente', 'Next'),
+                                  size: skipSize,
+                                  iconSize: skipSize * 0.52,
+                                  accentColor: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: () => notifier
+                                      .sendMediaTransportCommand('next'),
+                                ),
+                                SizedBox(width: isNarrow ? 12 : 18),
+                                _CenteredMediaButton(
+                                  icon: state.repeatMode == MediaRepeatMode.one
+                                      ? Icons.repeat_one_rounded
+                                      : Icons.repeat_rounded,
+                                  tooltip: switch (state.repeatMode) {
+                                    MediaRepeatMode.off => l10n.pick(
+                                        'Repetir: Desactivado', 'Repeat: Off'),
+                                    MediaRepeatMode.all => l10n.pick(
+                                        'Repetir: Lista', 'Repeat: All'),
+                                    MediaRepeatMode.one => l10n.pick(
+                                        'Repetir: 1 Canción',
+                                        'Repeat: 1 Track'),
+                                  },
+                                  size: auxSize,
+                                  iconSize: auxSize * 0.48,
+                                  active:
+                                      state.repeatMode != MediaRepeatMode.off,
+                                  accentColor: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: notifier.cycleRepeatMode,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

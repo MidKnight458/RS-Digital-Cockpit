@@ -9,6 +9,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/app_theme.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_readout_slots_provider.dart';
@@ -1123,6 +1124,76 @@ void main() {
       expect(container.read(rsCockpitPageProvider), equals(0));
       container.read(rsCockpitPageProvider.notifier).selectPage(1);
       expect(container.read(rsCockpitPageProvider), equals(1));
+    });
+
+    test(
+        'cockpitBarsHiddenProvider y showMultimediaVolumeBar gestionan pantalla completa y visibilidad de barra de volumen',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(cockpitBarsHiddenProvider), isFalse);
+      container.read(cockpitBarsHiddenProvider.notifier).toggle();
+      expect(container.read(cockpitBarsHiddenProvider), isTrue);
+      container.read(cockpitBarsHiddenProvider.notifier).show();
+      expect(container.read(cockpitBarsHiddenProvider), isFalse);
+      container.read(cockpitBarsHiddenProvider.notifier).setHidden(true);
+      expect(container.read(cockpitBarsHiddenProvider), isTrue);
+
+      const initialSettings = AppSettingsState();
+      expect(initialSettings.showMultimediaVolumeBar, isTrue);
+      final restored = AppSettingsState.fromJson(
+        initialSettings.copyWith(showMultimediaVolumeBar: false).toJson(),
+      );
+      expect(restored.showMultimediaVolumeBar, isFalse);
+
+      await container
+          .read(appSettingsProvider.notifier)
+          .setShowMultimediaVolumeBar(false);
+      expect(
+        container.read(appSettingsProvider).showMultimediaVolumeBar,
+        isFalse,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final decoded = prefs.getString('rs_app_settings_v1');
+      expect(decoded, contains('"showMultimediaVolumeBar":false'));
+    });
+
+    test(
+        'R.S. Monitor switchTheme y chipTheme garantizan contraste de thumb/track/label en oscuro y claro naranja',
+        () {
+      for (final entry in <(ThemeData, RsRetroPalette)>[
+        (AppTheme.rsMonitorTheme, RsRetroPalette.rsMonitor),
+        (AppTheme.rsMonitorLightTheme, RsRetroPalette.rsMonitorLight),
+      ]) {
+        final theme = entry.$1;
+        final palette = entry.$2;
+        final sw = theme.switchTheme;
+
+        for (final states in <Set<WidgetState>>[
+          <WidgetState>{WidgetState.selected},
+          <WidgetState>{},
+          <WidgetState>{WidgetState.selected, WidgetState.disabled},
+          <WidgetState>{WidgetState.disabled},
+        ]) {
+          final thumb = sw.thumbColor!.resolve(states);
+          final track = sw.trackColor!.resolve(states);
+          expect(thumb, isNot(equals(track)));
+        }
+
+        expect(theme.chipTheme.selectedColor, equals(palette.inverseBg));
+        final labelProp =
+            theme.chipTheme.labelStyle! as WidgetStateProperty<TextStyle>;
+        expect(
+          labelProp.resolve(<WidgetState>{WidgetState.selected}).color,
+          equals(palette.inverseFg),
+        );
+        expect(
+          labelProp.resolve(<WidgetState>{}).color,
+          equals(palette.ink),
+        );
+      }
     });
   });
 }

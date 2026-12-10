@@ -291,6 +291,7 @@ class _PresetActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
     return ChoiceChip(
       key: ValueKey<String>('preset_chip_$label'),
       selected: selected,
@@ -303,17 +304,27 @@ class _PresetActionChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: retro != null
+                  ? (selected ? retro.inverseFg : retro.ink)
+                  : null,
             ),
           ),
           if (selected) ...[
             const SizedBox(width: 5),
-            Icon(Icons.check_rounded, size: 14, color: primary),
+            Icon(
+              Icons.check_rounded,
+              size: 14,
+              color: retro != null ? retro.inverseFg : primary,
+            ),
           ],
         ],
       ),
-      selectedColor: primary.withValues(alpha: 0.22),
+      selectedColor:
+          retro != null ? retro.inverseBg : primary.withValues(alpha: 0.22),
       side: BorderSide(
-        color: selected ? primary : (isDark ? Colors.white24 : Colors.black26),
+        color: retro != null
+            ? (selected ? retro.ink : retro.line)
+            : (selected ? primary : (isDark ? Colors.white24 : Colors.black26)),
       ),
       onSelected: (_) => onTap(),
     );
@@ -373,8 +384,10 @@ class _SlotSelectorCard extends StatelessWidget {
               runSpacing: 8,
               children: CockpitCardType.values.map((card) {
                 final selected = card == selectedType;
+                final retro = RsRetroPalette.maybeOf(context);
                 final warnNoImu = card.requiresImu && !hasImuSensors;
                 final labelText = card.localizedLabel(l10n);
+                final accentGold = RenaultSportPalette.accentGold(context);
                 return ChoiceChip(
                   key: ValueKey<String>('slot_${slotLabel}_${card.id}'),
                   selected: selected,
@@ -382,9 +395,11 @@ class _SlotSelectorCard extends StatelessWidget {
                   avatar: Icon(
                     card.icon,
                     size: 16,
-                    color: warnNoImu
-                        ? RenaultSportPalette.coldEngineAmber
-                        : (selected ? primary : null),
+                    color: retro != null
+                        ? (selected ? retro.inverseFg : retro.ink)
+                        : (warnNoImu
+                            ? accentGold
+                            : (selected ? primary : null)),
                   ),
                   label: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -397,22 +412,32 @@ class _SlotSelectorCard extends StatelessWidget {
                           fontSize: 11.5,
                           fontWeight:
                               selected ? FontWeight.w700 : FontWeight.w500,
+                          color: retro != null
+                              ? (selected ? retro.inverseFg : retro.ink)
+                              : null,
                         ),
                       ),
                       if (selected) ...[
                         const SizedBox(width: 5),
-                        Icon(Icons.check_rounded, size: 14, color: primary),
+                        Icon(
+                          Icons.check_rounded,
+                          size: 14,
+                          color: retro != null ? retro.inverseFg : primary,
+                        ),
                       ],
                     ],
                   ),
-                  selectedColor: primary.withValues(alpha: 0.22),
+                  selectedColor: retro != null
+                      ? retro.inverseBg
+                      : primary.withValues(alpha: 0.22),
                   side: BorderSide(
-                    color: selected
-                        ? primary
-                        : (warnNoImu
-                            ? RenaultSportPalette.coldEngineAmber
-                                .withValues(alpha: 0.55)
-                            : (isDark ? Colors.white24 : Colors.black26)),
+                    color: retro != null
+                        ? (selected ? retro.ink : retro.line)
+                        : (selected
+                            ? primary
+                            : (warnNoImu
+                                ? accentGold.withValues(alpha: 0.55)
+                                : (isDark ? Colors.white24 : Colors.black26))),
                   ),
                   onSelected: (_) => onSelect(card),
                 );

@@ -330,6 +330,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
     final uiStyleNotifier = ref.read(cockpitUiStyleProvider.notifier);
     final tactile = ref.watch(tactileSoundProvider);
     final tactileNotifier = ref.read(tactileSoundProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -594,23 +595,49 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       key: const ValueKey<String>('theme_chip_system'),
                       selected: themeMode == ThemeMode.system,
                       showCheckmark: false,
-                      avatar:
-                          const Icon(Icons.brightness_auto_rounded, size: 17),
+                      avatar: Icon(
+                        Icons.brightness_auto_rounded,
+                        size: 17,
+                        color: retro != null
+                            ? (themeMode == ThemeMode.system
+                                ? retro.inverseFg
+                                : retro.ink)
+                            : null,
+                      ),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(l10n.pick('Auto (Android)', 'Auto (Android)')),
+                          Text(
+                            l10n.pick('Auto (Android)', 'Auto (Android)'),
+                            style: retro != null
+                                ? TextStyle(
+                                    color: themeMode == ThemeMode.system
+                                        ? retro.inverseFg
+                                        : retro.ink,
+                                  )
+                                : null,
+                          ),
                           if (themeMode == ThemeMode.system) ...[
                             const SizedBox(width: 5),
-                            Icon(Icons.check_rounded, size: 15, color: primary),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: retro != null ? retro.inverseFg : primary,
+                            ),
                           ],
                         ],
                       ),
-                      selectedColor: primary.withValues(alpha: 0.22),
+                      selectedColor: retro != null
+                          ? retro.inverseBg
+                          : primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.system
-                            ? primary
-                            : (isDark ? Colors.white24 : Colors.black26),
+                        color: retro != null
+                            ? (themeMode == ThemeMode.system
+                                ? retro.ink
+                                : retro.line)
+                            : (themeMode == ThemeMode.system
+                                ? primary
+                                : (isDark ? Colors.white24 : Colors.black26)),
                       ),
                       onSelected: (_) =>
                           themeNotifier.setThemeMode(ThemeMode.system),
@@ -619,30 +646,57 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       key: const ValueKey<String>('theme_chip_dark'),
                       selected: themeMode == ThemeMode.dark,
                       showCheckmark: false,
-                      avatar: const Icon(Icons.nightlight_round, size: 17),
+                      avatar: Icon(
+                        Icons.nightlight_round,
+                        size: 17,
+                        color: retro != null
+                            ? (themeMode == ThemeMode.dark
+                                ? retro.inverseFg
+                                : retro.ink)
+                            : null,
+                      ),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(uiStyle.isRetroRs
-                              ? l10n.pick(
-                                  'Oscuro (R.S. Monitor)',
-                                  'Dark (R.S. Monitor)',
-                                )
-                              : l10n.pick(
-                                  'Oscuro (Night Stage)',
-                                  'Dark (Night Stage)',
-                                )),
+                          Text(
+                            uiStyle.isRetroRs
+                                ? l10n.pick(
+                                    'Oscuro (R.S. Monitor)',
+                                    'Dark (R.S. Monitor)',
+                                  )
+                                : l10n.pick(
+                                    'Oscuro (Night Stage)',
+                                    'Dark (Night Stage)',
+                                  ),
+                            style: retro != null
+                                ? TextStyle(
+                                    color: themeMode == ThemeMode.dark
+                                        ? retro.inverseFg
+                                        : retro.ink,
+                                  )
+                                : null,
+                          ),
                           if (themeMode == ThemeMode.dark) ...[
                             const SizedBox(width: 5),
-                            Icon(Icons.check_rounded, size: 15, color: primary),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: retro != null ? retro.inverseFg : primary,
+                            ),
                           ],
                         ],
                       ),
-                      selectedColor: primary.withValues(alpha: 0.22),
+                      selectedColor: retro != null
+                          ? retro.inverseBg
+                          : primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.dark
-                            ? primary
-                            : (isDark ? Colors.white24 : Colors.black26),
+                        color: retro != null
+                            ? (themeMode == ThemeMode.dark
+                                ? retro.ink
+                                : retro.line)
+                            : (themeMode == ThemeMode.dark
+                                ? primary
+                                : (isDark ? Colors.white24 : Colors.black26)),
                       ),
                       onSelected: (_) =>
                           themeNotifier.setThemeMode(ThemeMode.dark),
@@ -651,30 +705,57 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       key: const ValueKey<String>('theme_chip_light'),
                       selected: themeMode == ThemeMode.light,
                       showCheckmark: false,
-                      avatar: const Icon(Icons.wb_sunny_rounded, size: 17),
+                      avatar: Icon(
+                        Icons.wb_sunny_rounded,
+                        size: 17,
+                        color: retro != null
+                            ? (themeMode == ThemeMode.light
+                                ? retro.inverseFg
+                                : retro.ink)
+                            : null,
+                      ),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(uiStyle.isRetroRs
-                              ? l10n.pick(
-                                  'Claro (R.S. Monitor Naranja)',
-                                  'Light (R.S. Monitor Orange)',
-                                )
-                              : l10n.pick(
-                                  'Claro (Daylight Cup)',
-                                  'Light (Daylight Cup)',
-                                )),
+                          Text(
+                            uiStyle.isRetroRs
+                                ? l10n.pick(
+                                    'Claro (R.S. Monitor Naranja)',
+                                    'Light (R.S. Monitor Orange)',
+                                  )
+                                : l10n.pick(
+                                    'Claro (Daylight Cup)',
+                                    'Light (Daylight Cup)',
+                                  ),
+                            style: retro != null
+                                ? TextStyle(
+                                    color: themeMode == ThemeMode.light
+                                        ? retro.inverseFg
+                                        : retro.ink,
+                                  )
+                                : null,
+                          ),
                           if (themeMode == ThemeMode.light) ...[
                             const SizedBox(width: 5),
-                            Icon(Icons.check_rounded, size: 15, color: primary),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: retro != null ? retro.inverseFg : primary,
+                            ),
                           ],
                         ],
                       ),
-                      selectedColor: primary.withValues(alpha: 0.22),
+                      selectedColor: retro != null
+                          ? retro.inverseBg
+                          : primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.light
-                            ? primary
-                            : (isDark ? Colors.white24 : Colors.black26),
+                        color: retro != null
+                            ? (themeMode == ThemeMode.light
+                                ? retro.ink
+                                : retro.line)
+                            : (themeMode == ThemeMode.light
+                                ? primary
+                                : (isDark ? Colors.white24 : Colors.black26)),
                       ),
                       onSelected: (_) =>
                           themeNotifier.setThemeMode(ThemeMode.light),
@@ -765,20 +846,36 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       key: ValueKey<String>('tactile_sound_${snd.id}'),
                       showCheckmark: false,
                       selected: selected,
-                      selectedColor: primary.withValues(alpha: 0.22),
+                      selectedColor: retro != null
+                          ? retro.inverseBg
+                          : primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: selected
-                            ? primary
-                            : RenaultSportPalette.cardInsetBorder(context),
+                        color: retro != null
+                            ? (selected ? retro.ink : retro.line)
+                            : (selected
+                                ? primary
+                                : RenaultSportPalette.cardInsetBorder(context)),
                       ),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (selected) ...[
-                            Icon(Icons.check_rounded, size: 15, color: primary),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: retro != null ? retro.inverseFg : primary,
+                            ),
                             const SizedBox(width: 5),
                           ],
-                          Text(snd.localizedLabel(l10n)),
+                          Text(
+                            snd.localizedLabel(l10n),
+                            style: retro != null
+                                ? TextStyle(
+                                    color:
+                                        selected ? retro.inverseFg : retro.ink,
+                                  )
+                                : null,
+                          ),
                         ],
                       ),
                       onSelected: (_) => tactileNotifier.setSound(snd),
@@ -877,6 +974,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   runSpacing: 10,
                   children: ClusterSkinEdition.values.map((skin) {
                     final selected = activeSkin == skin;
+                    final skinRetro = RsRetroPalette.maybeOf(context);
                     final chipAccent = isDark
                         ? skin.primaryDialColor
                         : (skin == ClusterSkinEdition.clioV6Trophy
@@ -886,22 +984,30 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                       key: ValueKey<String>('skin_chip_${skin.name}'),
                       selected: selected,
                       showCheckmark: false,
-                      selectedColor: chipAccent.withValues(
-                        alpha: 0.22,
-                      ),
+                      selectedColor: skinRetro != null
+                          ? skinRetro.inverseBg
+                          : chipAccent.withValues(
+                              alpha: 0.22,
+                            ),
                       side: BorderSide(
-                        color: selected
-                            ? chipAccent
-                            : (isDark ? Colors.white24 : Colors.black26),
+                        color: skinRetro != null
+                            ? (selected ? skinRetro.ink : skinRetro.line)
+                            : (selected
+                                ? chipAccent
+                                : (isDark ? Colors.white24 : Colors.black26)),
                       ),
                       avatar: Container(
                         width: 14,
                         height: 14,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: chipAccent,
+                          color: skinRetro != null
+                              ? (selected ? skinRetro.inverseFg : skinRetro.ink)
+                              : chipAccent,
                           border: Border.all(
-                            color: skin.needleColor,
+                            color: skinRetro != null
+                                ? skinRetro.bg
+                                : skin.needleColor,
                             width: 2,
                           ),
                         ),
@@ -915,12 +1021,22 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                               fontSize: 12,
                               fontWeight:
                                   selected ? FontWeight.w700 : FontWeight.w500,
+                              color: skinRetro != null
+                                  ? (selected
+                                      ? skinRetro.inverseFg
+                                      : skinRetro.ink)
+                                  : null,
                             ),
                           ),
                           if (selected) ...[
                             const SizedBox(width: 5),
-                            Icon(Icons.check_rounded,
-                                size: 15, color: chipAccent),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: skinRetro != null
+                                  ? skinRetro.inverseFg
+                                  : chipAccent,
+                            ),
                           ],
                         ],
                       ),
@@ -1504,6 +1620,25 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Mostrar barra de volumen en Multimedia',
+                      'Show volume bar in Multimedia',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Desactívala si ningún modo de volumen es compatible con tu pantalla para dar más espacio al reproductor.',
+                      'Disable if no volume mode works on your head unit to give more room to the media player.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.showMultimediaVolumeBar,
+                  onChanged: settingsNotifier.setShowMultimediaVolumeBar,
+                ),
+                const Divider(height: 18),
                 RadioGroup<VolumeControlMode>(
                   groupValue: settings.volumeControlMode,
                   onChanged: (next) {

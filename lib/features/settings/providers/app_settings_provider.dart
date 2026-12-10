@@ -215,6 +215,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     await _persist(state.copyWith(volumeControlMode: mode));
   }
 
+  Future<void> setShowMultimediaVolumeBar(bool visible) async {
+    await _persist(state.copyWith(showMultimediaVolumeBar: visible));
+  }
+
   Future<void> setKeepScreenOnMode(KeepScreenOnMode mode) async {
     await _persist(state.copyWith(keepScreenOnMode: mode));
   }

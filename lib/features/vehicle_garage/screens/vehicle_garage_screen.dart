@@ -1297,19 +1297,36 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               runSpacing: 6,
               children: _fuelGrades.map((grade) {
                 final selected = _selectedGrade == grade;
+                final retro = RsRetroPalette.maybeOf(context);
                 return ChoiceChip(
                   key: ValueKey<String>('fuel_grade_$grade'),
                   showCheckmark: false,
                   selected: selected,
-                  selectedColor: primary.withValues(alpha: 0.2),
+                  selectedColor: retro != null
+                      ? retro.inverseBg
+                      : primary.withValues(alpha: 0.2),
+                  side: retro != null
+                      ? BorderSide(color: selected ? retro.ink : retro.line)
+                      : null,
                   label: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (selected) ...[
-                        Icon(Icons.check_rounded, size: 14, color: primary),
+                        Icon(
+                          Icons.check_rounded,
+                          size: 14,
+                          color: retro != null ? retro.inverseFg : primary,
+                        ),
                         const SizedBox(width: 4),
                       ],
-                      Text(grade),
+                      Text(
+                        grade,
+                        style: retro != null
+                            ? TextStyle(
+                                color: selected ? retro.inverseFg : retro.ink,
+                              )
+                            : null,
+                      ),
                     ],
                   ),
                   onSelected: (v) {

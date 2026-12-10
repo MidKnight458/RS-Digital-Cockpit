@@ -262,8 +262,8 @@ class LauncherDockWidget extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              // 1. Botón Car Launcher / Apps Favoritas (oculto en dock si retro ya lo tiene en cabecera)
-              if (onOpenAppsDrawer != null && retro == null) ...[
+              // 1. Botón Car Launcher / Apps Favoritas (visible en RS Moderno y R.S. Monitor)
+              if (onOpenAppsDrawer != null) ...[
                 Tooltip(
                   message: l10n.pick(
                     'Apps favoritas / Car Launcher',
@@ -278,16 +278,21 @@ class LauncherDockWidget extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: primary.withValues(alpha: 0.14),
+                        color: retro != null
+                            ? retro.panel
+                            : primary.withValues(alpha: 0.14),
                         borderRadius: itemRadius,
                         border: Border.all(
-                          color: primary.withValues(alpha: 0.45),
+                          color: retro != null
+                              ? retro.ink
+                              : primary.withValues(alpha: 0.45),
+                          width: retro != null ? 1.5 : 1.0,
                         ),
                       ),
                       child: Icon(
                         Icons.apps_rounded,
                         size: 20,
-                        color: primary,
+                        color: retro != null ? retro.chromeInk : primary,
                       ),
                     ),
                   ),

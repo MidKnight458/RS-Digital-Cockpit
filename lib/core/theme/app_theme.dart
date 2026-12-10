@@ -720,15 +720,17 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: p.panel,
-        selectedColor: p.ink,
-        labelStyle: rsMatrixStyle(
-          fontSize: 11.5,
-          color: p.ink,
-          letterSpacing: 0.4,
+        selectedColor: p.inverseBg,
+        labelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => rsMatrixStyle(
+            fontSize: 11.5,
+            color: states.contains(WidgetState.selected) ? p.inverseFg : p.ink,
+            letterSpacing: 0.4,
+          ),
         ),
         secondaryLabelStyle: rsMatrixStyle(
           fontSize: 11.5,
-          color: p.bg,
+          color: p.inverseFg,
           letterSpacing: 0.4,
         ),
         side: BorderSide(color: borderColor, width: 1.2),
@@ -736,12 +738,38 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith<Color>(
-          (states) => states.contains(WidgetState.selected) ? p.bg : p.ink,
+          (states) {
+            if (states.contains(WidgetState.selected)) return p.bg;
+            if (states.contains(WidgetState.disabled)) return p.line;
+            return p.ink;
+          },
         ),
         trackColor: WidgetStateProperty.resolveWith<Color>(
-          (states) => states.contains(WidgetState.selected) ? p.ink : p.panel,
+          (states) {
+            if (states.contains(WidgetState.selected)) {
+              return states.contains(WidgetState.disabled) ? p.line : p.ink;
+            }
+            return p.panel;
+          },
         ),
-        trackOutlineColor: WidgetStatePropertyAll<Color>(p.ink),
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color>(
+          (states) => states.contains(WidgetState.disabled) ? p.line : p.ink,
+        ),
+        trackOutlineWidth: const WidgetStatePropertyAll<double>(2.0),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith<Color>(
+          (states) => states.contains(WidgetState.disabled) ? p.line : p.ink,
+        ),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith<Color>(
+          (states) => states.contains(WidgetState.selected)
+              ? p.ink
+              : Colors.transparent,
+        ),
+        checkColor: WidgetStatePropertyAll<Color>(p.bg),
+        side: BorderSide(color: p.ink, width: 1.8),
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: p.ink,

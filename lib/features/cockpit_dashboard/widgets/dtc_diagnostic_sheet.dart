@@ -98,48 +98,68 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: (adapterState.ecuEnabled
+                          Builder(
+                            builder: (ctx) {
+                              final retro = RsRetroPalette.maybeOf(ctx);
+                              final statusTextColor = retro != null
+                                  ? (adapterState.ecuEnabled
+                                      ? retro.ink
+                                      : retro.muted)
+                                  : (adapterState.ecuEnabled
                                       ? shiftGreen
-                                      : Colors.grey)
-                                  .withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: adapterState.ecuEnabled
-                                    ? shiftGreen
-                                    : Colors.grey,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  adapterState.ecuEnabled
-                                      ? 'ECU ON'
-                                      : 'ECU OFF',
-                                  style: AppTheme.telemetryNumericStyle(
-                                    fontSize: 11,
-                                    color: adapterState.ecuEnabled
-                                        ? shiftGreen
-                                        : Colors.grey,
+                                      : Colors.grey);
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: retro != null
+                                      ? retro.panel
+                                      : (adapterState.ecuEnabled
+                                              ? shiftGreen
+                                              : Colors.grey)
+                                          .withValues(alpha: 0.14),
+                                  borderRadius: retro != null
+                                      ? BorderRadius.zero
+                                      : BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: retro != null
+                                        ? (adapterState.ecuEnabled
+                                            ? retro.ink
+                                            : retro.line)
+                                        : (adapterState.ecuEnabled
+                                            ? shiftGreen
+                                            : Colors.grey),
+                                    width: retro != null ? 1.4 : 1.0,
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                Switch(
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  value: adapterState.ecuEnabled,
-                                  activeThumbColor: shiftGreen,
-                                  onChanged: (val) =>
-                                      obdNotifier.setEcuEnabled(val),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      adapterState.ecuEnabled
+                                          ? 'ECU ON'
+                                          : 'ECU OFF',
+                                      style: AppTheme.telemetryNumericStyle(
+                                        fontSize: 11,
+                                        color: statusTextColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Switch(
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      value: adapterState.ecuEnabled,
+                                      activeThumbColor:
+                                          retro == null ? shiftGreen : null,
+                                      onChanged: (val) =>
+                                          obdNotifier.setEcuEnabled(val),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ],
                       ),
