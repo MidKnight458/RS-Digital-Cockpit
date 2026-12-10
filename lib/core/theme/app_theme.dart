@@ -5,8 +5,7 @@ import '../l10n/app_l10n.dart';
 /// Estilos globales de interfaz disponibles en **RS Digital Cockpit**.
 enum CockpitUiStyle {
   modern,
-  rsMonitor,
-  renaultLcd;
+  rsMonitor;
 
   bool get isRetroRs => this != CockpitUiStyle.modern;
 
@@ -21,17 +20,11 @@ enum CockpitUiStyle {
             Color(0xFFFF651A),
             Color(0xFFA53E12),
           ],
-        CockpitUiStyle.renaultLcd => const <Color>[
-            Color(0xFFEC982D),
-            Color(0xFF291B09),
-            Color(0xFF222321),
-          ],
       };
 
   String localizedLabel(AppL10n l10n) => switch (this) {
         CockpitUiStyle.modern => l10n.pick('RS Moderno', 'RS Modern'),
         CockpitUiStyle.rsMonitor => 'R.S. Monitor',
-        CockpitUiStyle.renaultLcd => 'Renault LCD',
       };
 
   String localizedDetail(AppL10n l10n) => switch (this) {
@@ -40,16 +33,13 @@ enum CockpitUiStyle {
             'Modern dark/light cards with Sagem tachometer and live track map.',
           ),
         CockpitUiStyle.rsMonitor => l10n.pick(
-            'Matriz naranja sobre negro (#090604) estilo R.S. Monitor clásico.',
-            'Orange dot-matrix on black (#090604) in classic R.S. Monitor style.',
-          ),
-        CockpitUiStyle.renaultLcd => l10n.pick(
-            'Pantalla ámbar retroiluminada con 7 segmentos dentro de bisel oscuro.',
-            'Orange backlit LCD with 7-segment digits inside a charcoal bezel.',
+            'Matriz naranja/negro estilo R.S. Monitor con modo oscuro y modo claro naranja invertido.',
+            'Orange/black dot-matrix R.S. Monitor style with dark mode and inverted orange light mode.',
           ),
       };
 
   static CockpitUiStyle fromName(String? raw) {
+    if (raw == 'renaultLcd') return CockpitUiStyle.rsMonitor;
     return CockpitUiStyle.values.firstWhere(
       (s) => s.name == raw,
       orElse: () => CockpitUiStyle.modern,
@@ -57,7 +47,7 @@ enum CockpitUiStyle {
   }
 }
 
-/// Extensión de tema para los modos retro monocromáticos (**R.S. Monitor** y **Renault LCD**).
+/// Extensión de tema para el modo retro **R.S. Monitor** (oscuro e invertido claro).
 @immutable
 class RsRetroPalette extends ThemeExtension<RsRetroPalette> {
   final CockpitUiStyle style;
@@ -106,20 +96,20 @@ class RsRetroPalette extends ThemeExtension<RsRetroPalette> {
     useBezel: false,
   );
 
-  static const RsRetroPalette renaultLcd = RsRetroPalette(
-    style: CockpitUiStyle.renaultLcd,
-    bg: Color(0xFFEC982D),
-    ink: Color(0xFF291B09),
-    accent: Color(0xFF382508),
-    line: Color(0xFFA6671E),
-    panel: Color(0xFFE9982F),
-    muted: Color(0xFF503415),
-    chromeBg: Color(0xFF222321),
-    chromeInk: Color(0xFFE9A143),
-    chromeLine: Color(0xFF464641),
-    inverseBg: Color(0xFF291B09),
-    inverseFg: Color(0xFFEC982D),
-    useBezel: true,
+  static const RsRetroPalette rsMonitorLight = RsRetroPalette(
+    style: CockpitUiStyle.rsMonitor,
+    bg: Color(0xFFFF651A),
+    ink: Color(0xFF090604),
+    accent: Color(0xFF090604),
+    line: Color(0xFFB3400B),
+    panel: Color(0xFFFF651A),
+    muted: Color(0xFF3A1404),
+    chromeBg: Color(0xFFFF651A),
+    chromeInk: Color(0xFF090604),
+    chromeLine: Color(0xFFB3400B),
+    inverseBg: Color(0xFF090604),
+    inverseFg: Color(0xFFFF651A),
+    useBezel: false,
   );
 
   static RsRetroPalette? maybeOf(BuildContext context) =>
@@ -610,22 +600,21 @@ class AppTheme {
     );
   }
 
-  /// Tema clásico **R.S. Monitor** (matriz naranja sobre carbón negro, 0 px, inversión sólida).
+  /// Tema clásico **R.S. Monitor** Oscuro (naranja matriz sobre negro, 0 px, inversión sólida).
   static ThemeData get rsMonitorTheme =>
       _buildRetroTheme(RsRetroPalette.rsMonitor, Brightness.dark);
 
-  /// Tema diurno **Renault LCD** (retroiluminación ámbar cálida, 7 segmentos oscuros, bisel carbón).
-  static ThemeData get renaultLcdTheme =>
-      _buildRetroTheme(RsRetroPalette.renaultLcd, Brightness.light);
+  /// Tema diurno **R.S. Monitor Claro** (negro sobre naranja `#FF651A` invertido, 0 px).
+  static ThemeData get rsMonitorLightTheme =>
+      _buildRetroTheme(RsRetroPalette.rsMonitorLight, Brightness.light);
 
   static ThemeData _buildRetroTheme(
     RsRetroPalette p,
     Brightness brightness,
   ) {
-    final isRsMonitor = p.style == CockpitUiStyle.rsMonitor;
     final baseTheme =
         brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light();
-    final borderColor = isRsMonitor ? p.ink : p.line;
+    final borderColor = p.ink;
 
     return ThemeData(
       useMaterial3: true,
@@ -653,7 +642,7 @@ class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.zero,
-          side: BorderSide(color: borderColor, width: isRsMonitor ? 1.5 : 1.2),
+          side: BorderSide(color: borderColor, width: 1.5),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -674,9 +663,7 @@ class AppTheme {
             displayColor: p.ink,
           )
           .copyWith(
-            displayLarge: isRsMonitor
-                ? rsMatrixStyle(fontSize: 52, color: p.ink)
-                : rsSegmentStyle(fontSize: 52, color: p.ink),
+            displayLarge: rsMatrixStyle(fontSize: 52, color: p.ink),
             headlineMedium: rsMatrixStyle(fontSize: 22, color: p.ink),
             headlineSmall: rsMatrixStyle(fontSize: 18, color: p.ink),
             titleLarge: rsMatrixStyle(fontSize: 18, color: p.ink),

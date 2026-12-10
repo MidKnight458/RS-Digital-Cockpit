@@ -236,21 +236,15 @@ class LauncherDockWidget extends ConsumerWidget {
             : (isDark
                 ? RenaultSportPalette.speedlineCardBorder
                 : RenaultSportPalette.daylightBorder);
-        final retroActiveBg = retro != null
-            ? (retro.useBezel ? const Color(0xFFE9A143) : retro.inverseBg)
-            : primary;
+        final retroActiveBg = retro != null ? retro.inverseBg : primary;
         final retroActiveFg = retro != null
-            ? (retro.useBezel ? const Color(0xFF291B09) : retro.inverseFg)
+            ? retro.inverseFg
             : (isDark ? Colors.black : Colors.white);
-        final retroInactiveBg = retro != null && retro.useBezel
-            ? const Color(0xFF2B2C29)
-            : Colors.transparent;
+        const retroInactiveBg = Colors.transparent;
         final retroInactiveFg = retro != null
             ? retro.chromeInk
             : Theme.of(context).colorScheme.onSurface;
-        final retroBorderColor = retro != null
-            ? (retro.useBezel ? retro.chromeLine : retro.ink)
-            : primary;
+        final retroBorderColor = retro != null ? retro.ink : primary;
 
         return Container(
           width: double.infinity,

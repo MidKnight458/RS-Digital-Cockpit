@@ -112,12 +112,8 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
         effectiveDarkTheme = AppTheme.nightStageTheme;
       case CockpitUiStyle.rsMonitor:
         effectiveThemeMode = themeMode;
-        effectiveLightTheme = AppTheme.renaultLcdTheme;
+        effectiveLightTheme = AppTheme.rsMonitorLightTheme;
         effectiveDarkTheme = AppTheme.rsMonitorTheme;
-      case CockpitUiStyle.renaultLcd:
-        effectiveThemeMode = ThemeMode.light;
-        effectiveLightTheme = AppTheme.renaultLcdTheme;
-        effectiveDarkTheme = AppTheme.renaultLcdTheme;
     }
 
     return MaterialApp(

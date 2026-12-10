@@ -12,6 +12,7 @@ import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
 import '../rs_monitor/screens/rs_monitor_workspace.dart';
+import '../rs_monitor/services/tactile_sound_service.dart';
 import '../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../sensors/g_force_sensor_service.dart';
 import '../settings/providers/app_settings_provider.dart';
@@ -217,9 +218,15 @@ class _CockpitDashboardScreenState
                       ),
                       child: Column(
                         children: [
+                          _ModernCockpitTopHeader(
+                            activeTab: activeTab,
+                            onOpenAppsDrawer: () =>
+                                showCabinAppsDrawerSheet(context),
+                          ),
+                          const SizedBox(height: 8),
                           const AppUpdateAvailableBanner(),
 
-                          // Contenido Principal Responsivo (sin barra superior)
+                          // Contenido Principal Responsivo (con barra superior RS + dock inferior)
                           Expanded(
                             child: switch (activeTab) {
                               CockpitSectionTab.cockpitHud => isLandscapeWide
@@ -259,7 +266,239 @@ class _CockpitDashboardScreenState
   }
 }
 
-/// Shell completo estilo **R.S. Monitor** o **Renault LCD**, conservando los 7 botones inferiores.
+/// Diálogo compartido para reiniciar las métricas de viaje desde cabecera (Moderno o R.S.).
+Future<void> _confirmResetTripDialog(
+  BuildContext context,
+  WidgetRef ref,
+  AppL10n l10n,
+) async {
+  final retro = RsRetroPalette.maybeOf(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(
+        l10n.pick('¿REINICIAR VIAJE?', 'RESET TRIP?'),
+        style: retro != null
+            ? AppTheme.rsMatrixStyle(fontSize: 18, color: retro.ink)
+            : AppTheme.renaultSportHeaderStyle(
+                fontSize: 18,
+                color: Theme.of(ctx).colorScheme.primary,
+              ),
+      ),
+      content: Text(
+        l10n.pick(
+          'Reinicia el cronómetro, promedios y picos de viaje (Vehículo y Fuerzas G). Mantiene tu calibración y grabaciones.',
+          'Start a new average and peak session for Vehicle and G forces. Calibration and recordings stay intact.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l10n.pick('CANCELAR', 'KEEP TRIP')),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(l10n.pick('REINICIAR', 'RESET TRIP')),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    ref.read(tripSessionProvider.notifier).resetTrip();
+  }
+}
+
+/// Cabecera superior en **RS Moderno** con reloj, viaje, selector de tema y acceso a Apps.
+class _ModernCockpitTopHeader extends ConsumerWidget {
+  final CockpitSectionTab activeTab;
+  final VoidCallback onOpenAppsDrawer;
+
+  const _ModernCockpitTopHeader({
+    required this.activeTab,
+    required this.onOpenAppsDrawer,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final tripDuration = ref.watch(
+      tripSessionProvider.select((s) => s.formattedDuration),
+    );
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final onSurface = theme.colorScheme.onSurface;
+    final title = activeTab == CockpitSectionTab.cockpitHud
+        ? l10n.pick('RS MODERNO', 'RS MODERN')
+        : activeTab.localizedLabel(l10n);
+
+    return Container(
+      padding: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: theme.dividerColor, width: 1.2),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'RS DIGITAL COCKPIT',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                    color: RenaultSportPalette.subtleText(context),
+                  ),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title.toUpperCase(),
+                    style: AppTheme.renaultSportHeaderStyle(
+                      fontSize: 22,
+                      color: onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          StreamBuilder<int>(
+            stream: Stream<int>.periodic(const Duration(seconds: 15), (i) => i),
+            builder: (ctx, _) {
+              if (MediaQuery.sizeOf(ctx).width < 700) {
+                return const SizedBox.shrink();
+              }
+              final now = DateTime.now();
+              final text =
+                  '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Text(
+                  text,
+                  style: AppTheme.telemetryNumericStyle(
+                    fontSize: 20,
+                    color: onSurface,
+                  ),
+                ),
+              );
+            },
+          ),
+          SizedBox(
+            height: 48,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ModernHeaderActionButton(
+                  label: l10n.pick('VIAJE', 'RESET TRIP'),
+                  sublabel: tripDuration,
+                  borderColor: primary.withValues(alpha: 0.45),
+                  onPressed: () => _confirmResetTripDialog(context, ref, l10n),
+                ),
+                const SizedBox(width: 6),
+                _ModernHeaderActionButton(
+                  label: l10n.pick('TEMA', 'THEME'),
+                  borderColor: theme.dividerColor,
+                  onPressed: () => showRsStylePickerDialog(context, ref),
+                ),
+                const SizedBox(width: 6),
+                _ModernHeaderActionButton(
+                  label: 'APPS ↗',
+                  borderColor: theme.dividerColor,
+                  onPressed: onOpenAppsDrawer,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModernHeaderActionButton extends ConsumerWidget {
+  final String label;
+  final String? sublabel;
+  final Color borderColor;
+  final VoidCallback onPressed;
+
+  const _ModernHeaderActionButton({
+    required this.label,
+    this.sublabel,
+    required this.borderColor,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          ref.read(tactileSoundProvider.notifier).playTap();
+          onPressed();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor, width: 1.3),
+          ),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.05,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: onSurface,
+                  ),
+                ),
+              ),
+              if (sublabel != null && sublabel!.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    sublabel!,
+                    maxLines: 1,
+                    style: AppTheme.telemetryNumericStyle(
+                      fontSize: 11,
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shell completo estilo **R.S. Monitor** (oscuro negro/naranja o claro naranja invertido), conservando los 7 botones inferiores.
 class _RsRetroCockpitShell extends ConsumerWidget {
   final CockpitSectionTab activeTab;
   final VoidCallback onOpenAppsDrawer;
@@ -269,49 +508,11 @@ class _RsRetroCockpitShell extends ConsumerWidget {
     required this.onOpenAppsDrawer,
   });
 
-  String _headerTitle(CockpitSectionTab tab, AppL10n l10n, RsRetroPalette r) {
+  String _headerTitle(CockpitSectionTab tab, AppL10n l10n) {
     if (tab == CockpitSectionTab.cockpitHud) {
-      return r.style == CockpitUiStyle.renaultLcd
-          ? 'R.S. MONITOR'
-          : 'R.S. MONITOR';
+      return 'R.S. MONITOR';
     }
     return tab.localizedLabel(l10n);
-  }
-
-  Future<void> _confirmResetTrip(
-    BuildContext context,
-    WidgetRef ref,
-    AppL10n l10n,
-  ) async {
-    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          l10n.pick('¿REINICIAR VIAJE?', 'RESET TRIP?'),
-          style: AppTheme.rsMatrixStyle(fontSize: 18, color: retro.ink),
-        ),
-        content: Text(
-          l10n.pick(
-            'Reinicia el cronómetro, promedios y picos de viaje (Vehículo y Fuerzas G). Mantiene tu calibración y grabaciones.',
-            'Start a new average and peak session for Vehicle and G forces. Calibration and recordings stay intact.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.pick('CANCELAR', 'KEEP TRIP')),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.pick('REINICIAR', 'RESET TRIP')),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      ref.read(tripSessionProvider.notifier).resetTrip();
-    }
   }
 
   @override
@@ -335,26 +536,10 @@ class _RsRetroCockpitShell extends ConsumerWidget {
     final imuShort = gState.usingHardwareSensor ? 'IMU OK' : 'IMU --';
     final gpsShort = hasGps ? 'GPS OK' : 'GPS --';
 
-    final BoxDecoration mainFrameDecoration;
-    if (retro.useBezel) {
-      mainFrameDecoration = BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            Color(0xFFEFA43A),
-            Color(0xFFEC982D),
-            Color(0xFFE79125),
-          ],
-        ),
-        border: Border.all(color: const Color(0xFF10110F), width: 3.5),
-      );
-    } else {
-      mainFrameDecoration = BoxDecoration(
-        color: retro.bg,
-        border: Border.all(color: retro.ink, width: 2.0),
-      );
-    }
+    final mainFrameDecoration = BoxDecoration(
+      color: retro.bg,
+      border: Border.all(color: retro.ink, width: 2.0),
+    );
 
     return Scaffold(
       backgroundColor: retro.chromeBg,
@@ -364,7 +549,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Cabecera fija R.S. Monitor / Renault LCD
+              // 1. Cabecera fija R.S. Monitor (oscuro o claro invertido naranja)
               Container(
                 padding: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
@@ -385,16 +570,14 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                             style: AppTheme.rsMatrixStyle(
                               fontSize: 10.5,
                               letterSpacing: 1.6,
-                              color: retro.useBezel
-                                  ? const Color(0xFFB8B9AB)
-                                  : retro.chromeInk,
+                              color: retro.chromeInk,
                             ),
                           ),
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
                             child: Text(
-                              _headerTitle(activeTab, l10n, retro),
+                              _headerTitle(activeTab, l10n),
                               style: AppTheme.rsMatrixStyle(
                                 fontSize: 28,
                                 color: retro.chromeInk,
@@ -405,10 +588,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _RetroHeaderClock(
-                      color: retro.chromeInk,
-                      useSegments: retro.useBezel,
-                    ),
+                    _RetroHeaderClock(color: retro.chromeInk),
                     const SizedBox(width: 8),
                     SizedBox(
                       height: 50,
@@ -425,7 +605,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                               vertical: 3,
                             ),
                             onPressed: () =>
-                                _confirmResetTrip(context, ref, l10n),
+                                _confirmResetTripDialog(context, ref, l10n),
                           ),
                           const SizedBox(width: 6),
                           RsActionButton(
@@ -533,9 +713,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    retro.style == CockpitUiStyle.rsMonitor
-                        ? 'R.S. MONITOR'
-                        : 'RENAULT LCD',
+                    'R.S. MONITOR',
                     style: AppTheme.rsMatrixStyle(
                       fontSize: 11,
                       color: retro.chromeInk,
@@ -559,11 +737,9 @@ class _RsRetroCockpitShell extends ConsumerWidget {
 
 class _RetroHeaderClock extends StatelessWidget {
   final Color color;
-  final bool useSegments;
 
   const _RetroHeaderClock({
     required this.color,
-    required this.useSegments,
   });
 
   @override
@@ -581,9 +757,7 @@ class _RetroHeaderClock extends StatelessWidget {
             }
             return Text(
               text,
-              style: useSegments
-                  ? AppTheme.rsSegmentStyle(fontSize: 26, color: color)
-                  : AppTheme.rsMatrixStyle(fontSize: 24, color: color),
+              style: AppTheme.rsMatrixStyle(fontSize: 24, color: color),
             );
           },
         );

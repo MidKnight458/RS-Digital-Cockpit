@@ -826,14 +826,29 @@ void main() {
   });
 
   group(
-      '8. R.S. Monitor / Renault LCD, TripSession, Hold-3s Slots, Sonidos Táctiles y Drag Splits',
+      '8. R.S. Monitor, TripSession, Hold-3s Slots, Sonidos Táctiles y Drag Splits',
       () {
     test(
-        'CockpitUiStyleNotifier persiste y alterna Moderno / R.S. Monitor / Renault LCD',
+        'CockpitUiStyleNotifier alterna Moderno / R.S. Monitor, migra legacy renaultLcd y paletas están invertidas',
         () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final container = ProviderContainer();
       addTearDown(container.dispose);
+
+      expect(
+          CockpitUiStyle.values,
+          equals(<CockpitUiStyle>[
+            CockpitUiStyle.modern,
+            CockpitUiStyle.rsMonitor
+          ]));
+      expect(CockpitUiStyle.fromName('renaultLcd'),
+          equals(CockpitUiStyle.rsMonitor));
+
+      expect(RsRetroPalette.rsMonitorLight.bg,
+          equals(RsRetroPalette.rsMonitor.ink));
+      expect(RsRetroPalette.rsMonitorLight.ink,
+          equals(RsRetroPalette.rsMonitor.bg));
+      expect(RsRetroPalette.rsMonitorLight.useBezel, isFalse);
 
       expect(container.read(cockpitUiStyleProvider),
           equals(CockpitUiStyle.modern));
@@ -841,10 +856,6 @@ void main() {
       expect(container.read(cockpitUiStyleProvider),
           equals(CockpitUiStyle.rsMonitor));
       expect(container.read(cockpitUiStyleProvider).isRetroRs, isTrue);
-
-      await container.read(cockpitUiStyleProvider.notifier).cycleStyle();
-      expect(container.read(cockpitUiStyleProvider),
-          equals(CockpitUiStyle.renaultLcd));
 
       await container.read(cockpitUiStyleProvider.notifier).cycleStyle();
       expect(container.read(cockpitUiStyleProvider),

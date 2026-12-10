@@ -349,8 +349,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         l10n.pick(
-                          'ESTILO DE INTERFAZ (R.S. MONITOR / LCD)',
-                          'INTERFACE STYLE (R.S. MONITOR / LCD)',
+                          'ESTILO DE INTERFAZ (RS MODERNO / R.S. MONITOR)',
+                          'INTERFACE STYLE (RS MODERN / R.S. MONITOR)',
                         ),
                         style: AppTheme.renaultSportHeaderStyle(
                           fontSize: 15,
@@ -363,8 +363,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   l10n.pick(
-                    'Alterna entre el panel moderno con tacómetro Sagem, la réplica naranja matriz R.S. Monitor o el tablero diurno Renault LCD conservando todas tus funciones y dock inferior.',
-                    'Switch between the modern Sagem dashboard, classic orange dot-matrix R.S. Monitor, or daylight backlit Renault LCD while keeping your bottom dock and all tools.',
+                    'Alterna entre el panel moderno con tacómetro Sagem o la interfaz clásica R.S. Monitor, ambos compatibles con tema Claro, Oscuro y Auto.',
+                    'Switch between the modern Sagem dashboard and classic R.S. Monitor interface, both supporting Light, Dark and Auto themes.',
                   ),
                   style: const TextStyle(fontSize: 12),
                 ),
@@ -592,8 +592,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   children: [
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_system'),
-                      selected: uiStyle != CockpitUiStyle.renaultLcd &&
-                          themeMode == ThemeMode.system,
+                      selected: themeMode == ThemeMode.system,
                       showCheckmark: false,
                       avatar:
                           const Icon(Icons.brightness_auto_rounded, size: 17),
@@ -601,8 +600,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(l10n.pick('Auto (Android)', 'Auto (Android)')),
-                          if (uiStyle != CockpitUiStyle.renaultLcd &&
-                              themeMode == ThemeMode.system) ...[
+                          if (themeMode == ThemeMode.system) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -610,22 +608,16 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: uiStyle != CockpitUiStyle.renaultLcd &&
-                                themeMode == ThemeMode.system
+                        color: themeMode == ThemeMode.system
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
-                      onSelected: (_) {
-                        if (uiStyle == CockpitUiStyle.renaultLcd) {
-                          uiStyleNotifier.setStyle(CockpitUiStyle.rsMonitor);
-                        }
-                        themeNotifier.setThemeMode(ThemeMode.system);
-                      },
+                      onSelected: (_) =>
+                          themeNotifier.setThemeMode(ThemeMode.system),
                     ),
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_dark'),
-                      selected: uiStyle != CockpitUiStyle.renaultLcd &&
-                          themeMode == ThemeMode.dark,
+                      selected: themeMode == ThemeMode.dark,
                       showCheckmark: false,
                       avatar: const Icon(Icons.nightlight_round, size: 17),
                       label: Row(
@@ -640,8 +632,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                                   'Oscuro (Night Stage)',
                                   'Dark (Night Stage)',
                                 )),
-                          if (uiStyle != CockpitUiStyle.renaultLcd &&
-                              themeMode == ThemeMode.dark) ...[
+                          if (themeMode == ThemeMode.dark) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -649,22 +640,16 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: uiStyle != CockpitUiStyle.renaultLcd &&
-                                themeMode == ThemeMode.dark
+                        color: themeMode == ThemeMode.dark
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
-                      onSelected: (_) {
-                        if (uiStyle == CockpitUiStyle.renaultLcd) {
-                          uiStyleNotifier.setStyle(CockpitUiStyle.rsMonitor);
-                        }
-                        themeNotifier.setThemeMode(ThemeMode.dark);
-                      },
+                      onSelected: (_) =>
+                          themeNotifier.setThemeMode(ThemeMode.dark),
                     ),
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_light'),
-                      selected: uiStyle == CockpitUiStyle.renaultLcd ||
-                          themeMode == ThemeMode.light,
+                      selected: themeMode == ThemeMode.light,
                       showCheckmark: false,
                       avatar: const Icon(Icons.wb_sunny_rounded, size: 17),
                       label: Row(
@@ -672,15 +657,14 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         children: [
                           Text(uiStyle.isRetroRs
                               ? l10n.pick(
-                                  'Claro (Renault LCD)',
-                                  'Light (Renault LCD)',
+                                  'Claro (R.S. Monitor Naranja)',
+                                  'Light (R.S. Monitor Orange)',
                                 )
                               : l10n.pick(
                                   'Claro (Daylight Cup)',
                                   'Light (Daylight Cup)',
                                 )),
-                          if (uiStyle == CockpitUiStyle.renaultLcd ||
-                              themeMode == ThemeMode.light) ...[
+                          if (themeMode == ThemeMode.light) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -688,8 +672,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: (uiStyle == CockpitUiStyle.renaultLcd ||
-                                themeMode == ThemeMode.light)
+                        color: themeMode == ThemeMode.light
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),

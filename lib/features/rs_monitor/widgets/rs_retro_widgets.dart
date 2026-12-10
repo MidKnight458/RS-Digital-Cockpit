@@ -12,18 +12,16 @@ import '../providers/rs_readout_slots_provider.dart';
 import '../providers/rs_trip_session_provider.dart';
 import '../services/tactile_sound_service.dart';
 
-/// Devuelve el estilo numérico adecuado según el preset retro activo
-/// (Matriz 5x7 en R.S. Monitor o 7 Segmentos con fallback Matriz en Renault LCD).
+/// Devuelve el estilo matricial 5x7 numérico del tema retro activo.
 TextStyle rsReadingTextStyle(
   RsRetroPalette retro, {
   required double fontSize,
   Color? color,
 }) {
-  final c = color ?? retro.ink;
-  if (retro.style == CockpitUiStyle.renaultLcd) {
-    return AppTheme.rsSegmentStyle(fontSize: fontSize, color: c);
-  }
-  return AppTheme.rsMatrixStyle(fontSize: fontSize, color: c);
+  return AppTheme.rsMatrixStyle(
+    fontSize: fontSize,
+    color: color ?? retro.ink,
+  );
 }
 
 /// Botón rectangular retro (`0 px`, borde 2 px, inversión total al presionar/activar).
@@ -1113,25 +1111,67 @@ Future<void> showRsStylePickerDialog(
                           if (entry.$1 != ThemeMode.system)
                             const SizedBox(width: 6),
                           Expanded(
-                            child: RsActionButton(
-                              label: entry.$2,
-                              active: currentStyle == CockpitUiStyle.renaultLcd
-                                  ? entry.$1 == ThemeMode.light
-                                  : currentTheme == entry.$1,
-                              fontSize: 12.5,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              onPressed: () async {
-                                if (currentStyle == CockpitUiStyle.renaultLcd &&
-                                    entry.$1 != ThemeMode.light) {
-                                  await dialogRef
-                                      .read(cockpitUiStyleProvider.notifier)
-                                      .setStyle(CockpitUiStyle.rsMonitor);
-                                }
-                                await dialogRef
-                                    .read(themeModeProvider.notifier)
-                                    .setThemeMode(entry.$1);
-                              },
-                            ),
+                            child: dialogRetro != null
+                                ? RsActionButton(
+                                    label: entry.$2,
+                                    active: currentTheme == entry.$1,
+                                    fontSize: 12.5,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    onPressed: () => dialogRef
+                                        .read(themeModeProvider.notifier)
+                                        .setThemeMode(entry.$1),
+                                  )
+                                : InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () {
+                                      dialogRef
+                                          .read(tactileSoundProvider.notifier)
+                                          .playTap();
+                                      dialogRef
+                                          .read(themeModeProvider.notifier)
+                                          .setThemeMode(entry.$1);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                        horizontal: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: currentTheme == entry.$1
+                                            ? Theme.of(ctx).colorScheme.primary
+                                            : Theme.of(ctx).colorScheme.surface,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: currentTheme == entry.$1
+                                              ? Theme.of(ctx)
+                                                  .colorScheme
+                                                  .primary
+                                              : Theme.of(ctx).dividerColor,
+                                          width: currentTheme == entry.$1
+                                              ? 2.0
+                                              : 1.2,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        entry.$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTheme.telemetryNumericStyle(
+                                          fontSize: 12.5,
+                                          color: currentTheme == entry.$1
+                                              ? Theme.of(ctx)
+                                                  .colorScheme
+                                                  .onPrimary
+                                              : Theme.of(ctx)
+                                                  .colorScheme
+                                                  .onSurface,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ],
                       ],
