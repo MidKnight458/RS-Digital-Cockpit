@@ -13,6 +13,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/wid
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_readout_slots_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_trip_session_provider.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/screens/rs_monitor_workspace.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/services/tactile_sound_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/sensors/g_force_sensor_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
@@ -26,6 +27,13 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models
 class _TestGForceNotifier extends GForceSensorNotifier {
   @override
   GForceTelemetryState build() => const GForceTelemetryState();
+}
+
+class _TestTrackMapNotifier extends TrackMapTelemetryNotifier {
+  @override
+  TrackMapTelemetryState build() => const TrackMapTelemetryState(
+        currentGpsPosition: LatLng(20.6597, -103.3496),
+      );
 }
 
 void main() {
@@ -870,6 +878,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
           obdTelemetryStreamProvider.overrideWith(
             (_) => const Stream<ObdTelemetryFrame>.empty(),
           ),
@@ -975,6 +984,134 @@ void main() {
       expect(state.eighthMileSec, isNotNull);
       expect(state.quarterMileSec, isNotNull);
       expect(state.quarterMileSec!, greaterThan(state.eighthMileSec!));
+    });
+
+    test(
+        'RsMetricCatalog usa velocidad GPS cuando OBD reporta 0 km/h y estima marcha JC5-129',
+        () {
+      const l10n = AppL10n(Locale('es'));
+      const track = TrackMapTelemetryState(
+        currentGpsPosition: LatLng(20.6597, -103.3496),
+        hasRealGpsFix: true,
+        currentSpeedMps: 20.0, // 72.0 km/h GPS real
+      );
+      final frameNoObdSpeed = ObdTelemetryFrame.initial().copyWith(
+        rpm: 3730.0,
+        speedKmh: 0,
+        estimatedGear: 0,
+      );
+
+      final speedEval = RsMetricCatalog.evaluate(
+        metric: RsMetricId.speedKmh,
+        frame: frameNoObdSpeed,
+        obdActive: true,
+        gState: const GForceTelemetryState(),
+        sprint: const ZeroToHundredSprintState(),
+        trip: TripSessionState.initial(),
+        track: track,
+        l10n: l10n,
+      );
+      expect(speedEval.available, isTrue);
+      expect(speedEval.numericValue, closeTo(72.0, 0.1));
+      expect(speedEval.valueText, equals('72'));
+      expect(speedEval.sourceLabel, equals('GPS'));
+
+      // 72 km/h / 3.73 = 19.3 km/h per 1000 RPM -> 3ra marcha JC5-129
+      final gearEval = RsMetricCatalog.evaluate(
+        metric: RsMetricId.gear,
+        frame: frameNoObdSpeed,
+        obdActive: true,
+        gState: const GForceTelemetryState(),
+        sprint: const ZeroToHundredSprintState(),
+        trip: TripSessionState.initial(),
+        track: track,
+        l10n: l10n,
+      );
+      expect(gearEval.available, isTrue);
+      expect(gearEval.valueText, equals('3'));
+      expect(gearEval.numericValue, equals(3.0));
+      expect(Sirius34KwpParser.estimateGearJc5129(3500.0, 48), equals(2));
+    });
+
+    test(
+        'TripSessionNotifier.ingestGpsSpeedKmh acumula sin OBD 010D y cede ante velocidad OBD real',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+          obdTelemetryStreamProvider.overrideWith(
+            (_) => const Stream<ObdTelemetryFrame>.empty(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tripNotifier = container.read(tripSessionProvider.notifier);
+      final t0 = DateTime(2026, 12, 10, 12, 0, 0);
+
+      tripNotifier.ingestGpsSpeedKmh(64.0, now: t0);
+      // Frame con PID 010D en cero no debe borrar la media GPS reciente (< 3s)
+      tripNotifier.ingestVehicleSample(
+        ObdTelemetryFrame.initial().copyWith(rpm: 2800.0, speedKmh: 0),
+        now: t0.add(const Duration(seconds: 1)),
+      );
+      tripNotifier.ingestGpsSpeedKmh(84.0,
+          now: t0.add(const Duration(seconds: 2)));
+
+      final gpsStat =
+          container.read(tripSessionProvider).vehicleStats['speedKmh']!;
+      expect(gpsStat.max, closeTo(84.0, 0.1));
+      expect(gpsStat.average, greaterThan(64.0));
+
+      // Al llegar velocidad OBD real > 0, GPS cede temporalmente
+      tripNotifier.ingestVehicleSample(
+        ObdTelemetryFrame.initial().copyWith(rpm: 4000.0, speedKmh: 110),
+        now: t0.add(const Duration(seconds: 3)),
+      );
+      tripNotifier.ingestGpsSpeedKmh(40.0,
+          now: t0.add(const Duration(seconds: 4)));
+      final obdStat =
+          container.read(tripSessionProvider).vehicleStats['speedKmh']!;
+      expect(obdStat.max, equals(110.0));
+      expect(obdStat.min, closeTo(64.0, 0.1));
+    });
+
+    test(
+        'AppTheme adopta fuente VehicleLcdMatrix en estilos retro y proveedores de overlay/página funcionan',
+        () {
+      addTearDown(() => AppTheme.activeUiStyle = CockpitUiStyle.modern);
+      AppTheme.activeUiStyle = CockpitUiStyle.rsMonitor;
+
+      expect(
+        AppTheme.telemetryNumericStyle(fontSize: 20, color: Colors.orange)
+            .fontFamily,
+        equals('VehicleLcdMatrix'),
+      );
+      expect(
+        AppTheme.digitalDisplayStyle(fontSize: 20, color: Colors.orange)
+            .fontFamily,
+        equals('VehicleLcdMatrix'),
+      );
+      expect(
+        AppTheme.renaultSportHeaderStyle(fontSize: 20, color: Colors.orange)
+            .fontFamily,
+        equals('VehicleLcdMatrix'),
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(rsGForcesOverlayOpenProvider), isFalse);
+      container.read(rsGForcesOverlayOpenProvider.notifier).open();
+      expect(container.read(rsGForcesOverlayOpenProvider), isTrue);
+      container.read(rsGForcesOverlayOpenProvider.notifier).close();
+      expect(container.read(rsGForcesOverlayOpenProvider), isFalse);
+
+      expect(container.read(rsCockpitPageProvider), equals(0));
+      container.read(rsCockpitPageProvider.notifier).selectPage(1);
+      expect(container.read(rsCockpitPageProvider), equals(1));
     });
   });
 }

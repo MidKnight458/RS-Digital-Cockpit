@@ -44,6 +44,7 @@ class BlackboxHubScreen extends ConsumerWidget {
     final primary = Theme.of(context).colorScheme.primary;
     final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final accentGold = RenaultSportPalette.accentGold(context);
+    final retro = RsRetroPalette.maybeOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final firebaseCount = sessions.where((s) => s.syncedToFirebase).length;
@@ -58,7 +59,7 @@ class BlackboxHubScreen extends ConsumerWidget {
       syncIcon = Icons.sync_rounded;
     } else if (syncMeta.errorMessage != null) {
       syncLabel = l10n.pick('SOLO LOCAL', 'LOCAL ONLY');
-      syncColor = RenaultSportPalette.coldEngineAmber;
+      syncColor = accentGold;
       syncIcon = Icons.cloud_off_rounded;
     } else {
       syncLabel = l10n.pick('FIREBASE EN VIVO', 'FIREBASE LIVE');
@@ -194,19 +195,21 @@ class BlackboxHubScreen extends ConsumerWidget {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: RenaultSportPalette.coldEngineAmber
-                                .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
+                            color: accentGold.withValues(alpha: 0.14),
+                            borderRadius: retro != null
+                                ? BorderRadius.zero
+                                : BorderRadius.circular(10),
                             border: Border.all(
-                              color: RenaultSportPalette.coldEngineAmber
-                                  .withValues(alpha: 0.6),
+                              color: retro != null
+                                  ? retro.ink
+                                  : accentGold.withValues(alpha: 0.6),
                             ),
                           ),
                           child: Text(
                             syncMeta.errorMessage!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: RenaultSportPalette.coldEngineAmber,
+                              color: retro != null ? retro.ink : accentGold,
                             ),
                           ),
                         ),
@@ -291,7 +294,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                             label: l10n.pick('TEMP MÁX', 'MAX TEMP'),
                             value:
                                 '${stats.maxCoolantTempC.toStringAsFixed(0)} °C',
-                            color: RenaultSportPalette.coldEngineAmber,
+                            color: accentGold,
                           ),
                           _LiveStatChip(
                             label: '0-100 KM/H',
@@ -310,7 +313,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                             value: '${dtcs.length}',
                             color: dtcs.isEmpty
                                 ? shiftGreen
-                                : RenaultSportPalette.revLimiterRed,
+                                : Theme.of(context).colorScheme.error,
                           ),
                         ],
                       ),
@@ -471,11 +474,17 @@ class BlackboxHubScreen extends ConsumerWidget {
                                         decoration: BoxDecoration(
                                           color: (rec.syncedToFirebase
                                                   ? shiftGreen
-                                                  : RenaultSportPalette
-                                                      .coldEngineAmber)
+                                                  : accentGold)
                                               .withValues(alpha: 0.16),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
+                                          borderRadius: retro != null
+                                              ? BorderRadius.zero
+                                              : BorderRadius.circular(6),
+                                          border: retro != null
+                                              ? Border.all(
+                                                  color: retro.line,
+                                                  width: 1.0,
+                                                )
+                                              : null,
                                         ),
                                         child: Text(
                                           rec.syncedToFirebase
@@ -485,8 +494,7 @@ class BlackboxHubScreen extends ConsumerWidget {
                                             fontSize: 9.5,
                                             color: rec.syncedToFirebase
                                                 ? shiftGreen
-                                                : RenaultSportPalette
-                                                    .coldEngineAmber,
+                                                : accentGold,
                                           ),
                                         ),
                                       ),
@@ -570,12 +578,17 @@ class _LiveStatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
+        color: retro != null ? retro.bg : color.withValues(alpha: 0.12),
+        borderRadius:
+            retro != null ? BorderRadius.zero : BorderRadius.circular(10),
+        border: Border.all(
+          color: retro != null ? retro.ink : color.withValues(alpha: 0.4),
+          width: retro != null ? 1.3 : 1.0,
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -583,15 +596,19 @@ class _LiveStatChip extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700),
+            style: retro != null
+                ? AppTheme.rsMatrixStyle(fontSize: 10, color: retro.muted)
+                : const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700),
           ),
           Text(
             value,
-            style: AppTheme.telemetryNumericStyle(
-              fontSize: 15,
-              color: color,
-              fontWeight: FontWeight.w800,
-            ),
+            style: retro != null
+                ? AppTheme.rsMatrixStyle(fontSize: 15.5, color: color)
+                : AppTheme.telemetryNumericStyle(
+                    fontSize: 15,
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                  ),
           ),
         ],
       ),
@@ -610,17 +627,25 @@ class _RecordStatColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 9)),
+        Text(
+          label,
+          style: retro != null
+              ? AppTheme.rsMatrixStyle(fontSize: 9.5, color: retro.muted)
+              : const TextStyle(fontSize: 9),
+        ),
         Text(
           value,
-          style: AppTheme.telemetryNumericStyle(
-            fontSize: 13.5,
-            color: RenaultSportPalette.shiftGreen(context),
-          ),
+          style: retro != null
+              ? AppTheme.rsMatrixStyle(fontSize: 13.5, color: retro.ink)
+              : AppTheme.telemetryNumericStyle(
+                  fontSize: 13.5,
+                  color: RenaultSportPalette.shiftGreen(context),
+                ),
         ),
       ],
     );

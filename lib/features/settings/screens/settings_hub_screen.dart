@@ -374,13 +374,16 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   runSpacing: 10,
                   children: CockpitUiStyle.values.map((style) {
                     final selected = style == uiStyle;
+                    final retro = RsRetroPalette.maybeOf(context);
                     return InkWell(
                       key: ValueKey<String>('ui_style_${style.name}'),
                       onTap: () {
                         tactileNotifier.playTap();
                         uiStyleNotifier.setStyle(style);
                       },
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: retro != null
+                          ? BorderRadius.zero
+                          : BorderRadius.circular(10),
                       child: Container(
                         width: 230,
                         padding: const EdgeInsets.all(12),
@@ -388,7 +391,9 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                           color: selected
                               ? primary.withValues(alpha: 0.16)
                               : RenaultSportPalette.cardInsetBg(context),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: retro != null
+                              ? BorderRadius.zero
+                              : BorderRadius.circular(10),
                           border: Border.all(
                             color: selected
                                 ? primary
@@ -587,7 +592,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   children: [
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_system'),
-                      selected: themeMode == ThemeMode.system,
+                      selected: uiStyle != CockpitUiStyle.renaultLcd &&
+                          themeMode == ThemeMode.system,
                       showCheckmark: false,
                       avatar:
                           const Icon(Icons.brightness_auto_rounded, size: 17),
@@ -595,7 +601,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(l10n.pick('Auto (Android)', 'Auto (Android)')),
-                          if (themeMode == ThemeMode.system) ...[
+                          if (uiStyle != CockpitUiStyle.renaultLcd &&
+                              themeMode == ThemeMode.system) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -603,24 +610,38 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.system
+                        color: uiStyle != CockpitUiStyle.renaultLcd &&
+                                themeMode == ThemeMode.system
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
-                      onSelected: (_) =>
-                          themeNotifier.setThemeMode(ThemeMode.system),
+                      onSelected: (_) {
+                        if (uiStyle == CockpitUiStyle.renaultLcd) {
+                          uiStyleNotifier.setStyle(CockpitUiStyle.rsMonitor);
+                        }
+                        themeNotifier.setThemeMode(ThemeMode.system);
+                      },
                     ),
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_dark'),
-                      selected: themeMode == ThemeMode.dark,
+                      selected: uiStyle != CockpitUiStyle.renaultLcd &&
+                          themeMode == ThemeMode.dark,
                       showCheckmark: false,
                       avatar: const Icon(Icons.nightlight_round, size: 17),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(l10n.pick(
-                              'Oscuro (Night Stage)', 'Dark (Night Stage)')),
-                          if (themeMode == ThemeMode.dark) ...[
+                          Text(uiStyle.isRetroRs
+                              ? l10n.pick(
+                                  'Oscuro (R.S. Monitor)',
+                                  'Dark (R.S. Monitor)',
+                                )
+                              : l10n.pick(
+                                  'Oscuro (Night Stage)',
+                                  'Dark (Night Stage)',
+                                )),
+                          if (uiStyle != CockpitUiStyle.renaultLcd &&
+                              themeMode == ThemeMode.dark) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -628,24 +649,38 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.dark
+                        color: uiStyle != CockpitUiStyle.renaultLcd &&
+                                themeMode == ThemeMode.dark
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
-                      onSelected: (_) =>
-                          themeNotifier.setThemeMode(ThemeMode.dark),
+                      onSelected: (_) {
+                        if (uiStyle == CockpitUiStyle.renaultLcd) {
+                          uiStyleNotifier.setStyle(CockpitUiStyle.rsMonitor);
+                        }
+                        themeNotifier.setThemeMode(ThemeMode.dark);
+                      },
                     ),
                     ChoiceChip(
                       key: const ValueKey<String>('theme_chip_light'),
-                      selected: themeMode == ThemeMode.light,
+                      selected: uiStyle == CockpitUiStyle.renaultLcd ||
+                          themeMode == ThemeMode.light,
                       showCheckmark: false,
                       avatar: const Icon(Icons.wb_sunny_rounded, size: 17),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(l10n.pick(
-                              'Claro (Daylight Cup)', 'Light (Daylight Cup)')),
-                          if (themeMode == ThemeMode.light) ...[
+                          Text(uiStyle.isRetroRs
+                              ? l10n.pick(
+                                  'Claro (Renault LCD)',
+                                  'Light (Renault LCD)',
+                                )
+                              : l10n.pick(
+                                  'Claro (Daylight Cup)',
+                                  'Light (Daylight Cup)',
+                                )),
+                          if (uiStyle == CockpitUiStyle.renaultLcd ||
+                              themeMode == ThemeMode.light) ...[
                             const SizedBox(width: 5),
                             Icon(Icons.check_rounded, size: 15, color: primary),
                           ],
@@ -653,7 +688,8 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                       selectedColor: primary.withValues(alpha: 0.22),
                       side: BorderSide(
-                        color: themeMode == ThemeMode.light
+                        color: (uiStyle == CockpitUiStyle.renaultLcd ||
+                                themeMode == ThemeMode.light)
                             ? primary
                             : (isDark ? Colors.white24 : Colors.black26),
                       ),
@@ -966,7 +1002,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   min: 60,
                   max: 85,
                   divisions: 25,
-                  accentColor: RenaultSportPalette.coldEngineAmber,
+                  accentColor: RenaultSportPalette.accentGold(context),
                   onChanged: (v) => garageNotifier.updateEngineConfig(
                     config.copyWith(coldTempThresholdC: v.roundToDouble()),
                   ),
@@ -981,7 +1017,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   min: 3500,
                   max: 6000,
                   divisions: 25,
-                  accentColor: RenaultSportPalette.coldEngineAmber,
+                  accentColor: RenaultSportPalette.accentGold(context),
                   onChanged: (v) => garageNotifier.updateEngineConfig(
                     config.copyWith(
                       coldRpmLimit: (v / 100).round() * 100.0,
@@ -1036,7 +1072,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   min: 6200,
                   max: 7800,
                   divisions: 32,
-                  accentColor: RenaultSportPalette.revLimiterRed,
+                  accentColor: Theme.of(context).colorScheme.error,
                   onChanged: (v) => garageNotifier.updateEngineConfig(
                     config.copyWith(
                       redlineRpm: (v / 50).round() * 50.0,
@@ -1160,7 +1196,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     min: 95,
                     max: 112,
                     divisions: 17,
-                    accentColor: RenaultSportPalette.revLimiterRed,
+                    accentColor: Theme.of(context).colorScheme.error,
                     onChanged: (v) => audioAlertsNotifier.updateSettings(
                       audioAlerts.copyWith(
                         overheatThresholdC: v.roundToDouble(),
@@ -1194,7 +1230,7 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     min: 11.0,
                     max: 12.6,
                     divisions: 16,
-                    accentColor: RenaultSportPalette.coldEngineAmber,
+                    accentColor: RenaultSportPalette.accentGold(context),
                     onChanged: (v) => audioAlertsNotifier.updateSettings(
                       audioAlerts.copyWith(
                         lowVoltageThresholdV:

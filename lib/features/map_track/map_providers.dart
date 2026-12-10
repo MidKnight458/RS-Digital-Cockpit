@@ -262,6 +262,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
   DateTime _lastGeocodeAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastFullTrackFollowAt = DateTime.fromMillisecondsSinceEpoch(0);
   LatLng? _previousGpsForOdometer;
+  DateTime? _previousGpsTimestamp;
   String? _activeFirebaseSessionKey;
 
   GoogleMapController? _miniMapController;
@@ -301,6 +302,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       _gpsSubscription?.cancel();
       _gpsSubscription = null;
       _lapStopwatchTimer?.cancel();
+      _previousGpsTimestamp = null;
     });
     return TrackMapTelemetryState(
       currentGpsPosition: const LatLng(20.6597, -103.3496),
@@ -489,14 +491,32 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
   }
 
   void _handleNewGpsPosition(Position pos, {bool isInitialFix = false}) {
+    final now = DateTime.now();
     final nextLatLng = LatLng(pos.latitude, pos.longitude);
-    final nextSpeedMps =
-        (!pos.speed.isNaN && pos.speed >= 0.0) ? pos.speed : 0.0;
+    var nextSpeedMps = (!pos.speed.isNaN && pos.speed >= 0.0) ? pos.speed : 0.0;
+    final isAccurateFix = pos.accuracy.isNaN || pos.accuracy <= 35.0;
+    if (nextSpeedMps <= 0.1 &&
+        isAccurateFix &&
+        _previousGpsForOdometer != null &&
+        _previousGpsTimestamp != null) {
+      final dtSec =
+          now.difference(_previousGpsTimestamp!).inMilliseconds / 1000.0;
+      if (dtSec >= 0.3 && dtSec <= 8.0) {
+        final meters = Geolocator.distanceBetween(
+          _previousGpsForOdometer!.latitude,
+          _previousGpsForOdometer!.longitude,
+          nextLatLng.latitude,
+          nextLatLng.longitude,
+        );
+        if (meters >= 2.0 && meters <= 350.0) {
+          nextSpeedMps = (meters / dtSec).clamp(0.0, 80.0);
+        }
+      }
+    }
     final nextSpeedKmh = nextSpeedMps * 3.6;
     final hasValidHeading =
         !pos.heading.isNaN && pos.heading >= 0.0 && nextSpeedMps >= 1.2;
     final nextHeading = hasValidHeading ? pos.heading : state.currentHeading;
-    final isAccurateFix = pos.accuracy.isNaN || pos.accuracy <= 35.0;
 
     // Alimentar cronómetro 0-100 km/h y velocidad máxima por GPS si OBD no está activo
     ref
@@ -524,6 +544,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
     }
     if (isAccurateFix || _previousGpsForOdometer == null) {
       _previousGpsForOdometer = nextLatLng;
+      _previousGpsTimestamp = now;
     }
 
     // 2. Actualizar trazado de ruta manteniendo los puntos más recientes (evita líneas rectas en vueltas en U)
@@ -585,7 +606,6 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       bearing: nextHeading,
       instant: isInitialFix,
     );
-    final now = DateTime.now();
     if (_fullTrackMapController != null &&
         state.followDriverOnTrackMap &&
         (isInitialFix ||

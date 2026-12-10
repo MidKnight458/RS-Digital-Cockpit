@@ -488,16 +488,15 @@ class _DockEcuStatusDot extends ConsumerWidget {
       obdConnectionModeProvider.select((s) => s.linkStatus),
     );
 
+    final retro = RsRetroPalette.maybeOf(context);
     final Color dotColor;
     if (!ecuEnabled) {
       dotColor = Colors.grey;
     } else if (mode == ObdConnectionMode.trackSimulator ||
         linkStatus == ObdLinkStatus.connectedEcuReady) {
-      dotColor = RenaultSportPalette.oemShiftGreen;
-    } else if (linkStatus == ObdLinkStatus.adapterConnectedEcuWaiting) {
-      dotColor = RenaultSportPalette.coldEngineAmber;
+      dotColor = RenaultSportPalette.shiftGreen(context);
     } else {
-      dotColor = RenaultSportPalette.siriusLiquidYellow;
+      dotColor = RenaultSportPalette.accentGold(context);
     }
 
     return Container(
@@ -505,7 +504,7 @@ class _DockEcuStatusDot extends ConsumerWidget {
       height: 8,
       decoration: BoxDecoration(
         color: dotColor,
-        shape: BoxShape.circle,
+        shape: retro != null ? BoxShape.rectangle : BoxShape.circle,
         border: Border.all(color: Colors.black54, width: 0.8),
       ),
     );

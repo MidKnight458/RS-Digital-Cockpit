@@ -146,7 +146,7 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                           border: Border.all(
                             color: canEditAvatar
                                 ? shiftGreen
-                                : RenaultSportPalette.coldEngineAmber,
+                                : RenaultSportPalette.accentGold(context),
                             width: 2.5,
                           ),
                         ),
@@ -595,17 +595,19 @@ class _ServiceMileageRow extends StatelessWidget {
     final usedRatio = ((intervalKm - remainingKm) / intervalKm).clamp(0.0, 1.0);
     final isDue = remainingKm <= 0;
     final isSoon = remainingKm > 0 && remainingKm <= 500;
+    final retro = RsRetroPalette.maybeOf(context);
     final statusColor = isDue
-        ? RenaultSportPalette.revLimiterRed
+        ? Theme.of(context).colorScheme.error
         : isSoon
-            ? RenaultSportPalette.coldEngineAmber
+            ? RenaultSportPalette.accentGold(context)
             : RenaultSportPalette.shiftGreen(context);
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: RenaultSportPalette.cardInsetBg(context),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius:
+            retro != null ? BorderRadius.zero : BorderRadius.circular(10),
         border: Border.all(
           color: isDue || isSoon
               ? statusColor

@@ -12,7 +12,6 @@ import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
 import '../rs_monitor/screens/rs_monitor_workspace.dart';
-import '../rs_monitor/screens/rs_navigation_view.dart';
 import '../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../sensors/g_force_sensor_service.dart';
 import '../settings/providers/app_settings_provider.dart';
@@ -115,12 +114,24 @@ class _CockpitDashboardScreenState
       return;
     }
 
-    // 2. Si está en modo R.S. Monitor en una sub-pestaña secundaria, regresar a Instruments
-    if (uiStyle.isRetroRs &&
-        activeTab == CockpitSectionTab.cockpitHud &&
-        ref.read(rsRaceSubTabProvider) != RsRaceSubTab.instruments) {
-      ref.read(rsRaceSubTabProvider.notifier).select(RsRaceSubTab.instruments);
-      return;
+    // 2. Si está en modo R.S. Monitor, cerrar Fuerzas G o volver a Instrumentos
+    if (uiStyle.isRetroRs && activeTab == CockpitSectionTab.cockpitHud) {
+      if (ref.read(rsGForcesOverlayOpenProvider)) {
+        ref.read(rsGForcesOverlayOpenProvider.notifier).close();
+        return;
+      }
+      if (ref.read(rsCockpitPageProvider) != 0) {
+        ref.read(rsCockpitPageProvider.notifier).selectPage(0);
+        final ctrl = ref.read(rsCockpitPageControllerProvider);
+        if (ctrl.hasClients) {
+          ctrl.animateToPage(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        }
+        return;
+      }
     }
 
     // 3. Si está en Cockpit moderno viendo parámetros de motor, regresar al tacómetro
@@ -368,13 +379,12 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'RS DIGITAL COCKPIT / F4R 736',
+                            'RS DIGITAL COCKPIT',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'monospace',
+                            style: AppTheme.rsMatrixStyle(
                               fontSize: 10.5,
-                              letterSpacing: 1.8,
+                              letterSpacing: 1.6,
                               color: retro.useBezel
                                   ? const Color(0xFFB8B9AB)
                                   : retro.chromeInk,
@@ -401,7 +411,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                     ),
                     const SizedBox(width: 8),
                     SizedBox(
-                      height: 44,
+                      height: 50,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -412,7 +422,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                             fontSize: 12.5,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 4,
+                              vertical: 3,
                             ),
                             onPressed: () =>
                                 _confirmResetTrip(context, ref, l10n),
@@ -423,7 +433,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                             fontSize: 13,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 4,
+                              vertical: 3,
                             ),
                             onPressed: () =>
                                 showRsStylePickerDialog(context, ref),
@@ -434,7 +444,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                             fontSize: 13,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 4,
+                              vertical: 3,
                             ),
                             onPressed: onOpenAppsDrawer,
                           ),
@@ -492,9 +502,9 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                           CockpitSectionTab.cockpitHud =>
                             const RsMonitorWorkspace(),
                           CockpitSectionTab.trackMapGps =>
-                            const RsNavigationView(),
+                            const TrackMapScreen(),
                           CockpitSectionTab.digitalGarage =>
-                            const _RsGarageTabbedHost(),
+                            const VehicleGarageScreen(),
                           CockpitSectionTab.multimediaHub =>
                             const MultimediaHubScreen(),
                           CockpitSectionTab.ecuDiagnostics =>
@@ -578,52 +588,6 @@ class _RetroHeaderClock extends StatelessWidget {
           },
         );
       },
-    );
-  }
-}
-
-/// Host del apartado GARAGE en modo R.S.: alterna entre cuadrícula 3x2 paginada
-/// estilo Vehicle Console y nuestro Garage completo (Combustible, Odómetro y Servicios).
-class _RsGarageTabbedHost extends StatefulWidget {
-  const _RsGarageTabbedHost();
-
-  @override
-  State<_RsGarageTabbedHost> createState() => _RsGarageTabbedHostState();
-}
-
-class _RsGarageTabbedHostState extends State<_RsGarageTabbedHost> {
-  int _mode = 0; // 0 = Instrumentos 3x2 paginados, 1 = Combustible & Servicios
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RsSubTabBar<int>(
-          items: <({int value, String label})>[
-            (
-              value: 0,
-              label: l10n.pick('INSTRUMENTOS VEHÍCULO', 'VEHICLE INSTRUMENTS'),
-            ),
-            (
-              value: 1,
-              label: l10n.pick(
-                'GARAGE, COMBUSTIBLE Y SERVICIOS',
-                'GARAGE, FUEL & SERVICE',
-              ),
-            ),
-          ],
-          selected: _mode,
-          onSelect: (m) => setState(() => _mode = m),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: _mode == 0
-              ? const RsVehicleInstrumentsPager()
-              : const VehicleGarageScreen(),
-        ),
-      ],
     );
   }
 }

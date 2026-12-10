@@ -100,6 +100,8 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
       ref.watch(trackMapTelemetryProvider.select((s) => s.hasRealGpsFix));
     }
 
+    AppTheme.activeUiStyle = uiStyle;
+
     final ThemeMode effectiveThemeMode;
     final ThemeData effectiveLightTheme;
     final ThemeData effectiveDarkTheme;
@@ -109,8 +111,8 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
         effectiveLightTheme = AppTheme.daylightCupTheme;
         effectiveDarkTheme = AppTheme.nightStageTheme;
       case CockpitUiStyle.rsMonitor:
-        effectiveThemeMode = ThemeMode.dark;
-        effectiveLightTheme = AppTheme.rsMonitorTheme;
+        effectiveThemeMode = themeMode;
+        effectiveLightTheme = AppTheme.renaultLcdTheme;
         effectiveDarkTheme = AppTheme.rsMonitorTheme;
       case CockpitUiStyle.renaultLcd:
         effectiveThemeMode = ThemeMode.light;

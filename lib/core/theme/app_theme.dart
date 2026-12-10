@@ -289,6 +289,12 @@ enum ClusterSkinEdition {
 class AppTheme {
   const AppTheme._();
 
+  /// Estilo activo sincronizado por `RsDigitalCockpitApp.build` para que los helpers
+  /// estáticos de tipografía adopten la fuente matricial en modo R.S. Monitor / LCD.
+  static CockpitUiStyle activeUiStyle = CockpitUiStyle.modern;
+
+  static bool get isRetroActive => activeUiStyle != CockpitUiStyle.modern;
+
   /// Estilo numérico tabular obligatorio (`FontFeature.tabularFigures()`)
   /// Evita que los dígitos del tacómetro y telemetría tiemblen a 120 FPS.
   static TextStyle telemetryNumericStyle({
@@ -297,6 +303,14 @@ class AppTheme {
     FontWeight fontWeight = FontWeight.w700,
     double letterSpacing = 0.8,
   }) {
+    if (isRetroActive) {
+      return rsMatrixStyle(
+        fontSize: fontSize,
+        color: color,
+        letterSpacing: letterSpacing,
+        fontWeight: fontWeight,
+      );
+    }
     return GoogleFonts.chakraPetch(
       fontSize: fontSize,
       fontWeight: fontWeight,
@@ -314,6 +328,13 @@ class AppTheme {
     required Color color,
     FontWeight fontWeight = FontWeight.w800,
   }) {
+    if (isRetroActive) {
+      return rsMatrixStyle(
+        fontSize: fontSize,
+        color: color,
+        fontWeight: fontWeight,
+      );
+    }
     return GoogleFonts.orbitron(
       fontSize: fontSize,
       fontWeight: fontWeight,
@@ -371,6 +392,13 @@ class AppTheme {
     required double fontSize,
     required Color color,
   }) {
+    if (isRetroActive) {
+      return rsMatrixStyle(
+        fontSize: fontSize,
+        color: color,
+        letterSpacing: 1.0,
+      );
+    }
     return GoogleFonts.exo2(
       fontSize: fontSize,
       fontWeight: FontWeight.w800,
@@ -602,6 +630,8 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: 'VehicleLcdMatrix',
+      fontFamilyFallback: const <String>['monospace'],
       scaffoldBackgroundColor: p.chromeBg,
       extensions: <ThemeExtension<dynamic>>[p],
       colorScheme: ColorScheme(
@@ -636,27 +666,41 @@ class AppTheme {
       ),
       dividerColor: p.line,
       dividerTheme: DividerThemeData(color: p.line, thickness: 1.0),
-      textTheme: baseTheme.textTheme.copyWith(
-        displayLarge: isRsMonitor
-            ? rsMatrixStyle(fontSize: 52, color: p.ink)
-            : rsSegmentStyle(fontSize: 52, color: p.ink),
-        headlineMedium: rsMatrixStyle(fontSize: 24, color: p.ink),
-        titleLarge: rsMatrixStyle(fontSize: 19, color: p.ink),
-        titleMedium: rsMatrixStyle(fontSize: 16, color: p.ink),
-        bodyLarge: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 14.5,
-          color: p.ink,
-          fontWeight: FontWeight.w600,
-        ),
-        bodyMedium: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 13,
-          color: p.muted,
-          fontWeight: FontWeight.w500,
-        ),
-        labelLarge: rsMatrixStyle(fontSize: 15, color: p.ink),
-      ),
+      textTheme: baseTheme.textTheme
+          .apply(
+            fontFamily: 'VehicleLcdMatrix',
+            fontFamilyFallback: const <String>['monospace'],
+            bodyColor: p.ink,
+            displayColor: p.ink,
+          )
+          .copyWith(
+            displayLarge: isRsMonitor
+                ? rsMatrixStyle(fontSize: 52, color: p.ink)
+                : rsSegmentStyle(fontSize: 52, color: p.ink),
+            headlineMedium: rsMatrixStyle(fontSize: 22, color: p.ink),
+            headlineSmall: rsMatrixStyle(fontSize: 18, color: p.ink),
+            titleLarge: rsMatrixStyle(fontSize: 18, color: p.ink),
+            titleMedium: rsMatrixStyle(fontSize: 15, color: p.ink),
+            titleSmall: rsMatrixStyle(fontSize: 13.5, color: p.ink),
+            bodyLarge: rsMatrixStyle(
+              fontSize: 14,
+              color: p.ink,
+              letterSpacing: 0.4,
+            ),
+            bodyMedium: rsMatrixStyle(
+              fontSize: 12.5,
+              color: p.muted,
+              letterSpacing: 0.4,
+            ),
+            bodySmall: rsMatrixStyle(
+              fontSize: 11,
+              color: p.muted,
+              letterSpacing: 0.3,
+            ),
+            labelLarge: rsMatrixStyle(fontSize: 14, color: p.ink),
+            labelMedium: rsMatrixStyle(fontSize: 12, color: p.ink),
+            labelSmall: rsMatrixStyle(fontSize: 10.5, color: p.muted),
+          ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: p.panel,
@@ -690,17 +734,15 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: p.panel,
         selectedColor: p.ink,
-        labelStyle: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 12,
+        labelStyle: rsMatrixStyle(
+          fontSize: 11.5,
           color: p.ink,
-          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
-        secondaryLabelStyle: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 12,
+        secondaryLabelStyle: rsMatrixStyle(
+          fontSize: 11.5,
           color: p.bg,
-          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
         side: BorderSide(color: borderColor, width: 1.2),
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
@@ -732,7 +774,7 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.bg,
-        labelStyle: TextStyle(fontFamily: 'monospace', color: p.muted),
+        labelStyle: rsMatrixStyle(fontSize: 13, color: p.muted),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.zero,
           borderSide: BorderSide(color: borderColor, width: 1.4),

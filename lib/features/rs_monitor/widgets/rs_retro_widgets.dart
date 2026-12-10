@@ -90,20 +90,22 @@ class RsActionButton extends ConsumerWidget {
                   style: AppTheme.rsMatrixStyle(
                     fontSize: fontSize ?? 16,
                     color: fgColor,
+                    height: 1.0,
                   ),
                 ),
               ),
               if (sublabel != null && sublabel!.isNotEmpty) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     sublabel!.toUpperCase(),
                     maxLines: 1,
-                    style: AppTheme.telemetryNumericStyle(
-                      fontSize: 10.5,
+                    textAlign: TextAlign.center,
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: 11,
                       color: fgColor,
-                      fontWeight: FontWeight.w700,
+                      height: 1.0,
                     ),
                   ),
                 ),
@@ -966,118 +968,186 @@ Future<void> showRsStylePickerDialog(
   WidgetRef ref,
 ) async {
   final l10n = context.l10n;
-  final currentStyle = ref.read(cockpitUiStyleProvider);
   final retro = RsRetroPalette.maybeOf(context);
   final ink = retro?.ink ?? Theme.of(context).colorScheme.primary;
 
   await showDialog<void>(
     context: context,
     builder: (ctx) {
-      return AlertDialog(
-        title: Text(
-          l10n.pick('ESTILO DE INTERFAZ', 'INTERFACE STYLE'),
-          style: retro != null
-              ? AppTheme.rsMatrixStyle(fontSize: 18, color: ink)
-              : null,
-        ),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: CockpitUiStyle.values.map((style) {
-              final selected = style == currentStyle;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
-                  onTap: () async {
-                    ref.read(tactileSoundProvider.notifier).playTap();
-                    await ref
-                        .read(cockpitUiStyleProvider.notifier)
-                        .setStyle(style);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: selected && retro != null
-                          ? retro.inverseBg
-                          : Theme.of(ctx).colorScheme.surface,
-                      borderRadius: retro != null
-                          ? BorderRadius.zero
-                          : BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected ? ink : Theme.of(ctx).dividerColor,
-                        width: selected ? 2.2 : 1.2,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            ...style.swatchColors.map(
-                              (c) => Container(
-                                width: 18,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: c,
-                                  border: Border.all(
-                                    color: Colors.black26,
-                                    width: 0.6,
-                                  ),
+      return Consumer(
+        builder: (ctx, dialogRef, _) {
+          final currentStyle = dialogRef.watch(cockpitUiStyleProvider);
+          final currentTheme = dialogRef.watch(themeModeProvider);
+          final dialogRetro = RsRetroPalette.maybeOf(ctx);
+          final dialogInk =
+              dialogRetro?.ink ?? Theme.of(ctx).colorScheme.primary;
+
+          return AlertDialog(
+            title: Text(
+              l10n.pick('ESTILO Y TEMA', 'STYLE & THEME'),
+              style: dialogRetro != null
+                  ? AppTheme.rsMatrixStyle(fontSize: 18, color: dialogInk)
+                  : null,
+            ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...CockpitUiStyle.values.map((style) {
+                      final selected = style == currentStyle;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
+                          onTap: () async {
+                            dialogRef
+                                .read(tactileSoundProvider.notifier)
+                                .playTap();
+                            await dialogRef
+                                .read(cockpitUiStyleProvider.notifier)
+                                .setStyle(style);
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: selected && dialogRetro != null
+                                  ? dialogRetro.inverseBg
+                                  : Theme.of(ctx).colorScheme.surface,
+                              borderRadius: dialogRetro != null
+                                  ? BorderRadius.zero
+                                  : BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? dialogInk
+                                    : Theme.of(ctx).dividerColor,
+                                width: selected ? 2.2 : 1.2,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    ...style.swatchColors.map(
+                                      (c) => Container(
+                                        width: 18,
+                                        height: 14,
+                                        decoration: BoxDecoration(
+                                          color: c,
+                                          border: Border.all(
+                                            color: Colors.black26,
+                                            width: 0.6,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        style.localizedLabel(l10n),
+                                        style: dialogRetro != null
+                                            ? AppTheme.rsMatrixStyle(
+                                                fontSize: 16,
+                                                color: selected
+                                                    ? dialogRetro.inverseFg
+                                                    : dialogInk,
+                                              )
+                                            : AppTheme.renaultSportHeaderStyle(
+                                                fontSize: 15,
+                                                color: ink,
+                                              ),
+                                      ),
+                                    ),
+                                    if (selected)
+                                      Icon(
+                                        Icons.check_rounded,
+                                        size: 18,
+                                        color: selected && dialogRetro != null
+                                            ? dialogRetro.inverseFg
+                                            : dialogInk,
+                                      ),
+                                  ],
                                 ),
-                              ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  style.localizedDetail(l10n),
+                                  style: (dialogRetro != null
+                                      ? AppTheme.rsMatrixStyle(
+                                          fontSize: 11,
+                                          color: selected
+                                              ? dialogRetro.inverseFg
+                                              : dialogRetro.muted,
+                                        )
+                                      : TextStyle(
+                                          fontSize: 12,
+                                          color: RenaultSportPalette.subtleText(
+                                              ctx),
+                                        )),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                style.localizedLabel(l10n),
-                                style: (retro != null
-                                    ? AppTheme.rsMatrixStyle(
-                                        fontSize: 16,
-                                        color: selected ? retro.inverseFg : ink,
-                                      )
-                                    : AppTheme.renaultSportHeaderStyle(
-                                        fontSize: 15,
-                                        color: ink,
-                                      )),
-                              ),
-                            ),
-                            if (selected)
-                              Icon(
-                                Icons.check_rounded,
-                                size: 18,
-                                color: selected && retro != null
-                                    ? retro.inverseFg
-                                    : ink,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          style.localizedDetail(l10n),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: selected && retro != null
-                                ? retro.inverseFg
-                                : RenaultSportPalette.subtleText(ctx),
                           ),
                         ),
+                      );
+                    }),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.pick('TEMA DE ILUMINACIÓN', 'LIGHTING THEME'),
+                      style: dialogRetro != null
+                          ? AppTheme.rsMatrixStyle(
+                              fontSize: 12, color: dialogRetro.muted)
+                          : AppTheme.renaultSportHeaderStyle(
+                              fontSize: 12, color: ink),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final entry in <(ThemeMode, String)>[
+                          (ThemeMode.system, 'AUTO'),
+                          (ThemeMode.dark, l10n.pick('OSCURO', 'DARK')),
+                          (ThemeMode.light, l10n.pick('CLARO', 'LIGHT')),
+                        ]) ...[
+                          if (entry.$1 != ThemeMode.system)
+                            const SizedBox(width: 6),
+                          Expanded(
+                            child: RsActionButton(
+                              label: entry.$2,
+                              active: currentStyle == CockpitUiStyle.renaultLcd
+                                  ? entry.$1 == ThemeMode.light
+                                  : currentTheme == entry.$1,
+                              fontSize: 12.5,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              onPressed: () async {
+                                if (currentStyle == CockpitUiStyle.renaultLcd &&
+                                    entry.$1 != ThemeMode.light) {
+                                  await dialogRef
+                                      .read(cockpitUiStyleProvider.notifier)
+                                      .setStyle(CockpitUiStyle.rsMonitor);
+                                }
+                                await dialogRef
+                                    .read(themeModeProvider.notifier)
+                                    .setThemeMode(entry.$1);
+                              },
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                  ),
+                  ],
                 ),
-              );
-            }).toList(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.pick('CERRAR', 'CLOSE')),
-          ),
-        ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l10n.pick('CERRAR', 'CLOSE')),
+              ),
+            ],
+          );
+        },
       );
     },
   );

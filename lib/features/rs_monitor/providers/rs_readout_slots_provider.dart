@@ -6,6 +6,7 @@ import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/services/elm327_service.dart';
 import 'rs_trip_session_provider.dart';
 
 /// Catálogo completo de métricas asignables a cualquier tarjeta mediante hold de 3s.
@@ -154,31 +155,40 @@ class RsMetricCatalog {
     final obdSourceText = f?.isSimulator == true
         ? l10n.pick('SIMULADOR F4R', 'F4R SIMULATOR')
         : l10n.pick('BLUETOOTH OBD2', 'BLUETOOTH OBD2');
+    final gpsSpeedKmh = track.hasRealGpsFix
+        ? (track.currentSpeedMps * 3.6).clamp(0.0, 320.0)
+        : null;
+    final obdSpeedKmh =
+        (liveSignal && f.speedKmh > 0) ? f.speedKmh.toDouble() : null;
+    final effectiveSpeedKmh = obdSpeedKmh ??
+        gpsSpeedKmh ??
+        (liveSignal ? f.speedKmh.toDouble() : null);
 
     String numText(double? v, int digits) =>
         v != null && v.isFinite ? v.toStringAsFixed(digits) : '--';
 
     switch (metric) {
       case RsMetricId.speedKmh:
-        final useGpsSpeed = !liveSignal && track.hasRealGpsFix;
-        final val = liveSignal
-            ? f.speedKmh.toDouble()
-            : (track.hasRealGpsFix ? sprint.liveSpeedKmh : null);
+        final speedSource = obdSpeedKmh != null
+            ? obdSourceText
+            : (gpsSpeedKmh != null
+                ? 'GPS'
+                : (liveSignal
+                    ? obdSourceText
+                    : l10n.pick('SIN SEÑAL', 'NO SIGNAL')));
         return RsEvaluatedMetric(
           id: metric,
-          valueText: numText(val, 0),
+          valueText: numText(effectiveSpeedKmh, 0),
           unitText: metric.unit,
-          numericValue: val,
+          numericValue: effectiveSpeedKmh,
           tripAverage: tripStat?.samples != null && tripStat!.samples > 0
               ? tripStat.average
               : null,
           tripPeak: tripStat?.samples != null && tripStat!.samples > 0
               ? tripStat.max
               : null,
-          available: val != null,
-          sourceLabel: liveSignal
-              ? obdSourceText
-              : (useGpsSpeed ? 'GPS' : l10n.pick('SIN SEÑAL', 'NO SIGNAL')),
+          available: effectiveSpeedKmh != null,
+          sourceLabel: speedSource,
         );
       case RsMetricId.rpm:
         final val = liveSignal ? f.rpm : null;
@@ -220,7 +230,12 @@ class RsMetricCatalog {
           useMinPeak: true,
         );
       case RsMetricId.gear:
-        final g = liveSignal ? f.estimatedGear : 0;
+        final speedForGear = effectiveSpeedKmh?.round() ?? 0;
+        final g = liveSignal
+            ? (f.estimatedGear > 0
+                ? f.estimatedGear
+                : Sirius34KwpParser.estimateGearJc5129(f.rpm, speedForGear))
+            : 0;
         return RsEvaluatedMetric(
           id: metric,
           valueText: g > 0 ? '$g' : '--',

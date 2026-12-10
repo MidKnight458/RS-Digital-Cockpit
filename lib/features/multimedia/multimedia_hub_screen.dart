@@ -594,11 +594,13 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final primary = Theme.of(context).colorScheme.primary;
+    final retro = RsRetroPalette.maybeOf(context);
+    final primary = retro?.accent ?? Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final inkColor = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedInkColor =
-        isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+    final inkColor = retro?.ink ??
+        (isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A));
+    final mutedInkColor = retro?.muted ??
+        (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155));
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -618,14 +620,21 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
             CachedNetworkImage(
               imageUrl: state.albumArtUri!,
               fit: BoxFit.cover,
-              errorWidget: (_, __, ___) =>
-                  _FallbackBackdrop(primary: primary, isDark: isDark),
+              errorWidget: (_, __, ___) => _FallbackBackdrop(
+                primary: primary,
+                isDark: isDark,
+                retro: retro,
+              ),
             )
           else
-            _FallbackBackdrop(primary: primary, isDark: isDark),
+            _FallbackBackdrop(
+              primary: primary,
+              isDark: isDark,
+              retro: retro,
+            ),
 
-          // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento)
-          _buildScrimLayer(isDark),
+          // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento / Retro)
+          _buildScrimLayer(isDark, retro),
 
           // 3. Interfaz Centrada de Metadatos, Progreso y Controles
           LayoutBuilder(
@@ -652,20 +661,30 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                           children: [
                             InkWell(
                               onTap: notifier.openActivePlayerApp,
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: retro != null
+                                  ? BorderRadius.zero
+                                  : BorderRadius.circular(20),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 15,
                                   vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF1C2026)
-                                          .withValues(alpha: 0.74)
-                                      : Colors.white.withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(20),
+                                  color: retro != null
+                                      ? retro.panel
+                                      : (isDark
+                                          ? const Color(0xFF1C2026)
+                                              .withValues(alpha: 0.74)
+                                          : Colors.white
+                                              .withValues(alpha: 0.72)),
+                                  borderRadius: retro != null
+                                      ? BorderRadius.zero
+                                      : BorderRadius.circular(20),
                                   border: Border.all(
-                                    color: inkColor.withValues(alpha: 0.16),
+                                    color: retro != null
+                                        ? retro.ink
+                                        : inkColor.withValues(alpha: 0.16),
+                                    width: retro != null ? 1.5 : 1.0,
                                   ),
                                 ),
                                 child: Row(
@@ -674,15 +693,20 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                     Icon(
                                       Icons.graphic_eq_rounded,
                                       size: 18,
-                                      color: primary,
+                                      color: retro?.ink ?? primary,
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
                                       state.sourceAppName.toUpperCase(),
-                                      style: AppTheme.telemetryNumericStyle(
-                                        fontSize: 12,
-                                        color: inkColor,
-                                      ),
+                                      style: retro != null
+                                          ? AppTheme.rsMatrixStyle(
+                                              fontSize: 12,
+                                              color: retro.ink,
+                                            )
+                                          : AppTheme.telemetryNumericStyle(
+                                              fontSize: 12,
+                                              color: inkColor,
+                                            ),
                                     ),
                                     const SizedBox(width: 5),
                                     Icon(
@@ -696,12 +720,28 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                             ),
                             if (!state.hasMediaPermission)
                               ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isDark ? primary : inkColor,
-                                  foregroundColor:
-                                      isDark ? Colors.black : Colors.white,
-                                  visualDensity: VisualDensity.compact,
-                                ),
+                                style: retro != null
+                                    ? ElevatedButton.styleFrom(
+                                        backgroundColor: retro.panel,
+                                        foregroundColor: retro.ink,
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.zero,
+                                          side: BorderSide.none,
+                                        ),
+                                        side: BorderSide(
+                                          color: retro.ink,
+                                          width: 1.5,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      )
+                                    : ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            isDark ? primary : inkColor,
+                                        foregroundColor: isDark
+                                            ? Colors.black
+                                            : Colors.white,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
                                 onPressed: notifier.openMediaPermissionSettings,
                                 icon: const Icon(Icons.art_track_rounded,
                                     size: 17),
@@ -710,7 +750,12 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                     'HABILITAR CARÁTULAS',
                                     'ENABLE ARTWORK',
                                   ),
-                                  style: const TextStyle(fontSize: 12),
+                                  style: retro != null
+                                      ? AppTheme.rsMatrixStyle(
+                                          fontSize: 12,
+                                          color: retro.ink,
+                                        )
+                                      : const TextStyle(fontSize: 12),
                                 ),
                               ),
                           ],
@@ -720,14 +765,21 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
 
                         // Título de la canción centrado
                         Text(
-                          state.title,
+                          retro != null
+                              ? state.title.toUpperCase()
+                              : state.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: AppTheme.renaultSportHeaderStyle(
-                            fontSize: isNarrow ? 25 : 33,
-                            color: inkColor,
-                          ),
+                          style: retro != null
+                              ? AppTheme.rsMatrixStyle(
+                                  fontSize: isNarrow ? 24 : 30,
+                                  color: inkColor,
+                                )
+                              : AppTheme.renaultSportHeaderStyle(
+                                  fontSize: isNarrow ? 25 : 33,
+                                  color: inkColor,
+                                ),
                         ),
                         const SizedBox(height: 6),
 
@@ -739,11 +791,16 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: isNarrow ? 15 : 17,
-                            fontWeight: FontWeight.w600,
-                            color: mutedInkColor,
-                          ),
+                          style: retro != null
+                              ? AppTheme.rsMatrixStyle(
+                                  fontSize: isNarrow ? 13 : 15,
+                                  color: mutedInkColor,
+                                )
+                              : TextStyle(
+                                  fontSize: isNarrow ? 15 : 17,
+                                  fontWeight: FontWeight.w600,
+                                  color: mutedInkColor,
+                                ),
                         ),
 
                         SizedBox(height: isNarrow ? 16 : 24),
@@ -751,14 +808,23 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                         // Barra de progreso interactiva centrada
                         SliderTheme(
                           data: SliderTheme.of(context).copyWith(
-                            activeTrackColor: inkColor,
-                            inactiveTrackColor:
-                                inkColor.withValues(alpha: 0.22),
-                            thumbColor: primary,
+                            activeTrackColor: retro?.ink ?? inkColor,
+                            inactiveTrackColor: retro != null
+                                ? retro.line
+                                : inkColor.withValues(alpha: 0.22),
+                            thumbColor: retro?.accent ?? primary,
                             trackHeight: 8,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 10,
-                            ),
+                            trackShape: retro != null
+                                ? const RectangularSliderTrackShape()
+                                : null,
+                            thumbShape: retro != null
+                                ? const _RsBlockSliderThumbShape(
+                                    width: 10,
+                                    height: 20,
+                                  )
+                                : const RoundSliderThumbShape(
+                                    enabledThumbRadius: 10,
+                                  ),
                             overlayShape: const RoundSliderOverlayShape(
                               overlayRadius: 18,
                             ),
@@ -902,7 +968,12 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
     );
   }
 
-  Widget _buildScrimLayer(bool isDark) {
+  Widget _buildScrimLayer(bool isDark, RsRetroPalette? retro) {
+    if (retro != null) {
+      return Container(
+        color: retro.bg.withValues(alpha: 0.88),
+      );
+    }
     final container = Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -943,14 +1014,28 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
 class _FallbackBackdrop extends StatelessWidget {
   final Color primary;
   final bool isDark;
+  final RsRetroPalette? retro;
 
   const _FallbackBackdrop({
     required this.primary,
     required this.isDark,
+    this.retro,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (retro != null) {
+      return Container(
+        color: retro!.bg,
+        child: Center(
+          child: Icon(
+            Icons.album_rounded,
+            size: 200,
+            color: retro!.line.withValues(alpha: 0.35),
+          ),
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1009,6 +1094,35 @@ class _CenteredMediaButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final retro = RsRetroPalette.maybeOf(context);
+    if (retro != null) {
+      final filled = isPrimaryFocal || active;
+      final bgColor = filled ? retro.inverseBg : retro.panel;
+      final fgColor = filled ? retro.inverseFg : retro.ink;
+      return Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.zero,
+          ),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.rectangle,
+              color: bgColor,
+              border: Border.all(
+                color: retro.ink,
+                width: isPrimaryFocal ? 2.5 : 1.8,
+              ),
+            ),
+            child: Icon(icon, size: iconSize, color: fgColor),
+          ),
+        ),
+      );
+    }
+
     final bgColor = isPrimaryFocal
         ? inkColor
         : active
@@ -1058,6 +1172,47 @@ class _CenteredMediaButton extends StatelessWidget {
   }
 }
 
+class _RsBlockSliderThumbShape extends SliderComponentShape {
+  final double width;
+  final double height;
+
+  const _RsBlockSliderThumbShape({
+    this.width = 10,
+    this.height = 20,
+  });
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => Size(width, height);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final canvas = context.canvas;
+    final rect = Rect.fromCenter(center: center, width: width, height: height);
+    final fill = Paint()
+      ..color = sliderTheme.thumbColor ?? const Color(0xFFFF651A)
+      ..style = PaintingStyle.fill;
+    final border = Paint()
+      ..color = sliderTheme.activeTrackColor ?? const Color(0xFFFF651A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRect(rect, fill);
+    canvas.drawRect(rect, border);
+  }
+}
+
 /// Barra inferior de Volumen con **ATT** en el lado izquierdo y control adaptativo según dispositivo.
 class _VolumeBarWithLeftAtt extends StatelessWidget {
   final MultimediaHubState state;
@@ -1075,7 +1230,8 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final primary = Theme.of(context).colorScheme.primary;
+    final retro = RsRetroPalette.maybeOf(context);
+    final primary = retro?.ink ?? Theme.of(context).colorScheme.primary;
     final pctInt = (state.volumePercent * 100).round();
     final isPortrait =
         MediaQuery.orientationOf(context) == Orientation.portrait;
@@ -1095,7 +1251,9 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                 // 1. Botón ATT al lado IZQUIERDO (-75% con 1 toque / restaurar con otro)
                 InkWell(
                   onTap: notifier.toggleAttenuation,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: retro != null
+                      ? BorderRadius.zero
+                      : BorderRadius.circular(12),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     padding: EdgeInsets.symmetric(
@@ -1103,16 +1261,23 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                       vertical: isCompact ? 8 : 10,
                     ),
                     decoration: BoxDecoration(
-                      color: state.isAttenuated
-                          ? RenaultSportPalette.siriusLiquidYellow
-                          : RenaultSportPalette.siriusLiquidYellow
-                              .withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
+                      color: retro != null
+                          ? (state.isAttenuated ? retro.inverseBg : retro.panel)
+                          : (state.isAttenuated
+                              ? RenaultSportPalette.siriusLiquidYellow
+                              : RenaultSportPalette.siriusLiquidYellow
+                                  .withValues(alpha: 0.14)),
+                      borderRadius: retro != null
+                          ? BorderRadius.zero
+                          : BorderRadius.circular(12),
                       border: Border.all(
-                        color: RenaultSportPalette.siriusLiquidYellow,
-                        width: 1.8,
+                        color: retro?.ink ??
+                            RenaultSportPalette.siriusLiquidYellow,
+                        width: retro != null ? 2.0 : 1.8,
                       ),
-                      boxShadow: (state.isAttenuated && !reduceGpuEffects)
+                      boxShadow: (retro == null &&
+                              state.isAttenuated &&
+                              !reduceGpuEffects)
                           ? <BoxShadow>[
                               BoxShadow(
                                 color: RenaultSportPalette.siriusLiquidYellow
@@ -1128,19 +1293,30 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                         Icon(
                           Icons.graphic_eq_rounded,
                           size: isCompact ? 15 : 17,
-                          color: state.isAttenuated
-                              ? Colors.black
-                              : RenaultSportPalette.siriusLiquidYellow,
+                          color: retro != null
+                              ? (state.isAttenuated
+                                  ? retro.inverseFg
+                                  : retro.ink)
+                              : (state.isAttenuated
+                                  ? Colors.black
+                                  : RenaultSportPalette.siriusLiquidYellow),
                         ),
                         const SizedBox(width: 5),
                         Text(
                           'ATT',
-                          style: AppTheme.renaultSportHeaderStyle(
-                            fontSize: isCompact ? 12 : 13,
-                            color: state.isAttenuated
-                                ? Colors.black
-                                : RenaultSportPalette.siriusLiquidYellow,
-                          ),
+                          style: retro != null
+                              ? AppTheme.rsMatrixStyle(
+                                  fontSize: isCompact ? 12 : 13,
+                                  color: state.isAttenuated
+                                      ? retro.inverseFg
+                                      : retro.ink,
+                                )
+                              : AppTheme.renaultSportHeaderStyle(
+                                  fontSize: isCompact ? 12 : 13,
+                                  color: state.isAttenuated
+                                      ? Colors.black
+                                      : RenaultSportPalette.siriusLiquidYellow,
+                                ),
                         ),
                       ],
                     ),
@@ -1152,6 +1328,14 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                 // 2. Botón Bajar Volumen (-)
                 IconButton(
                   tooltip: l10n.pick('Bajar Volumen', 'Volume Down'),
+                  color: retro?.ink,
+                  style: retro != null
+                      ? IconButton.styleFrom(
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.zero,
+                          ),
+                        )
+                      : null,
                   visualDensity: isCompact
                       ? VisualDensity.compact
                       : VisualDensity.standard,
@@ -1168,9 +1352,20 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                   child: SliderTheme(
                     data: SliderTheme.of(context).copyWith(
                       trackHeight: 10,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 12,
-                      ),
+                      trackShape: retro != null
+                          ? const RectangularSliderTrackShape()
+                          : null,
+                      activeTrackColor: retro?.ink,
+                      inactiveTrackColor: retro?.line,
+                      thumbColor: retro?.accent,
+                      thumbShape: retro != null
+                          ? const _RsBlockSliderThumbShape(
+                              width: 12,
+                              height: 24,
+                            )
+                          : const RoundSliderThumbShape(
+                              enabledThumbRadius: 12,
+                            ),
                     ),
                     child: Slider(
                       value: state.volumePercent,
@@ -1185,6 +1380,14 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                 // 4. Botón Subir Volumen (+)
                 IconButton(
                   tooltip: l10n.pick('Subir Volumen', 'Volume Up'),
+                  color: retro?.ink,
+                  style: retro != null
+                      ? IconButton.styleFrom(
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.zero,
+                          ),
+                        )
+                      : null,
                   visualDensity: isCompact
                       ? VisualDensity.compact
                       : VisualDensity.standard,
@@ -1205,6 +1408,13 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                       'Panel de volumen del sistema / MCU',
                       'System / MCU volume panel',
                     ),
+                    style: retro != null
+                        ? IconButton.styleFrom(
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.zero,
+                            ),
+                          )
+                        : null,
                     visualDensity: isCompact
                         ? VisualDensity.compact
                         : VisualDensity.standard,
@@ -1230,7 +1440,8 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                             ? Icons.volume_off_rounded
                             : Icons.volume_up_rounded),
                     color: state.isAttenuated
-                        ? RenaultSportPalette.siriusLiquidYellow
+                        ? (retro?.accent ??
+                            RenaultSportPalette.siriusLiquidYellow)
                         : primary,
                     size: 22,
                   ),
@@ -1240,12 +1451,18 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                     child: Text(
                       '$pctInt%',
                       textAlign: TextAlign.right,
-                      style: AppTheme.telemetryNumericStyle(
-                        fontSize: 14.5,
-                        color: state.isAttenuated
-                            ? RenaultSportPalette.siriusLiquidYellow
-                            : primary,
-                      ),
+                      style: retro != null
+                          ? AppTheme.rsMatrixStyle(
+                              fontSize: 14.5,
+                              color:
+                                  state.isAttenuated ? retro.accent : retro.ink,
+                            )
+                          : AppTheme.telemetryNumericStyle(
+                              fontSize: 14.5,
+                              color: state.isAttenuated
+                                  ? RenaultSportPalette.siriusLiquidYellow
+                                  : primary,
+                            ),
                     ),
                   ),
                 ],

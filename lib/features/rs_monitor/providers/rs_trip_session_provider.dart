@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
@@ -158,6 +159,8 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
   Timer? _clockTimer;
   DateTime? _lastVehicleSampleAt;
   DateTime? _lastGSampleAt;
+  DateTime? _lastNonZeroObdSpeedAt;
+  DateTime? _lastGpsSpeedSampleAt;
 
   @override
   TripSessionState build() {
@@ -174,6 +177,14 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       final frame = next.valueOrNull;
       if (frame != null) {
         ingestVehicleSample(frame);
+      }
+    });
+
+    ref.listen<TrackMapTelemetryState>(trackMapTelemetryProvider, (_, next) {
+      if (next.hasRealGpsFix) {
+        ingestGpsSpeedKmh(
+          (next.currentSpeedMps * 3.6).clamp(0.0, 320.0),
+        );
       }
     });
 
@@ -211,7 +222,13 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       );
     }
 
-    acc('speedKmh', frame.speedKmh.toDouble());
+    if (frame.speedKmh > 0) {
+      _lastNonZeroObdSpeedAt = ts;
+      acc('speedKmh', frame.speedKmh.toDouble());
+    } else if (_lastGpsSpeedSampleAt == null ||
+        ts.difference(_lastGpsSpeedSampleAt!).inSeconds >= 3) {
+      acc('speedKmh', 0.0);
+    }
     acc('rpm', frame.rpm);
     acc('throttleTps', frame.throttleTps);
     acc('coolantTempC', frame.coolantTempC);
@@ -223,6 +240,32 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       acc('batteryVolts', frame.batteryVolts);
     }
 
+    state = state.copyWith(
+      vehicleStats: Map<String, MetricTripStats>.unmodifiable(nextMap),
+    );
+  }
+
+  /// Complementa la estadística de velocidad de viaje con GPS cuando la ECU
+  /// no reporta el PID `010D` (p. ej. Sirius 34 / vehículos sin señal VSS OBD).
+  void ingestGpsSpeedKmh(double speedKmh, {DateTime? now}) {
+    if (!speedKmh.isFinite || speedKmh < 0) return;
+    final ts = now ?? DateTime.now();
+    if (_lastNonZeroObdSpeedAt != null &&
+        ts.difference(_lastNonZeroObdSpeedAt!).inSeconds < 3) {
+      return;
+    }
+    final dtSec = _lastGpsSpeedSampleAt == null
+        ? 0.5
+        : ts.difference(_lastGpsSpeedSampleAt!).inMilliseconds / 1000.0;
+    if (dtSec < 0) return;
+    _lastGpsSpeedSampleAt = ts;
+
+    final nextMap = Map<String, MetricTripStats>.from(state.vehicleStats);
+    nextMap['speedKmh'] =
+        (nextMap['speedKmh'] ?? const MetricTripStats()).accumulate(
+      speedKmh.clamp(0.0, 320.0),
+      dtSec,
+    );
     state = state.copyWith(
       vehicleStats: Map<String, MetricTripStats>.unmodifiable(nextMap),
     );
@@ -248,6 +291,8 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
   void resetTrip({DateTime? now}) {
     _lastVehicleSampleAt = null;
     _lastGSampleAt = null;
+    _lastNonZeroObdSpeedAt = null;
+    _lastGpsSpeedSampleAt = null;
     state = TripSessionState.initial(now: now);
   }
 }

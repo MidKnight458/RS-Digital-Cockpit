@@ -88,7 +88,7 @@ class Sirius34KwpParser {
   static int estimateGearJc5129(double rpm, int speedKmh) {
     if (speedKmh <= 2 || rpm < 800) return 0;
     final kmhPer1k = speedKmh / (rpm / 1000.0);
-    const ratios = <double>[9.4, 15.1, 21.4, 28.1, 35.8];
+    const ratios = <double>[8.3, 13.7, 19.3, 24.8, 31.8];
     var bestGear = 1;
     var bestDiff = (kmhPer1k - ratios[0]).abs();
     for (var i = 1; i < ratios.length; i++) {
@@ -695,6 +695,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var lastOdometerRefresh = DateTime.fromMillisecondsSinceEpoch(0);
     var pidA6Supported = true;
     var pid31Supported = true;
+    var pid0DSupportedInRs = true;
+    var pid0DUnsupportedCount = 0;
     var paramSlotIndex = 0;
     var cycleCount = 0;
     var consecutiveTimeouts = 0;
@@ -1009,10 +1011,15 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             'ATRV',
           ];
           final pollRpmThisTurn = cycleCount.isEven;
-          final nextCmd = pollRpmThisTurn
+          var nextCmd = pollRpmThisTurn
               ? '010C'
               : rsSecondary[paramSlotIndex % rsSecondary.length];
-          if (!pollRpmThisTurn) paramSlotIndex++;
+          if (!pollRpmThisTurn) {
+            paramSlotIndex++;
+            if (nextCmd == '010D' && !pid0DSupportedInRs) {
+              nextCmd = '0111';
+            }
+          }
 
           final isAt = nextCmd.startsWith('AT');
           final rawResp = await _sendCommandSerialized(
@@ -1070,8 +1077,17 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             case '010D':
               final spd = Sirius34KwpParser.parseSpeedKmh(rawResp);
               if (spd != null) {
+                pid0DUnsupportedCount = 0;
                 speed = spd;
                 gear = Sirius34KwpParser.estimateGearJc5129(rpmVal, spd);
+              } else if (_isPidUnsupportedReply(rawResp)) {
+                pid0DUnsupportedCount++;
+                if (pid0DUnsupportedCount >= 3) {
+                  pid0DSupportedInRs = false;
+                  _appendLog(
+                    'ECU sin PID 010D; velocidad usará respaldo GPS.',
+                  );
+                }
               }
             case '0111':
               tps = Sirius34KwpParser.parseThrottleTps(rawResp) ?? tps;

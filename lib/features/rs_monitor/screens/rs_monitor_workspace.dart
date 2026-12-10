@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
-import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
@@ -11,69 +10,158 @@ import '../../telemetry/services/elm327_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../providers/rs_readout_slots_provider.dart';
 import '../providers/rs_trip_session_provider.dart';
+import '../services/tactile_sound_service.dart';
 import '../widgets/rs_retro_widgets.dart';
 
-/// Sub-pestañas fijas del espacio principal R.S. Monitor.
-enum RsRaceSubTab {
-  instruments,
-  gForces,
-  performance,
-  laps;
-
-  String localizedLabel(AppL10n l10n) => switch (this) {
-        RsRaceSubTab.instruments => l10n.pick('INSTRUMENTOS', 'INSTRUMENTS'),
-        RsRaceSubTab.gForces => l10n.pick('FUERZAS G', 'G FORCES'),
-        RsRaceSubTab.performance => l10n.pick('RENDIMIENTO', 'PERFORMANCE'),
-        RsRaceSubTab.laps => l10n.pick('VUELTAS', 'LAPS'),
-      };
-}
-
-class RsRaceSubTabNotifier extends Notifier<RsRaceSubTab> {
+/// Página horizontal del Cockpit en modo R.S. Monitor:
+/// - `0`: Instrumentos principales (Velocidad, Marcha, RPM, TPS, Coolant, G).
+/// - `1`: Performance (0-100, ¼ milla, medias y picos de viaje).
+class RsCockpitPageNotifier extends Notifier<int> {
   @override
-  RsRaceSubTab build() => RsRaceSubTab.instruments;
+  int build() => 0;
 
-  void select(RsRaceSubTab tab) => state = tab;
+  void selectPage(int page) => state = page.clamp(0, 1);
 }
 
-final rsRaceSubTabProvider =
-    NotifierProvider<RsRaceSubTabNotifier, RsRaceSubTab>(
-  RsRaceSubTabNotifier.new,
+final rsCockpitPageProvider =
+    NotifierProvider<RsCockpitPageNotifier, int>(RsCockpitPageNotifier.new);
+
+final rsCockpitPageControllerProvider =
+    Provider.autoDispose<PageController>((ref) {
+  final controller = PageController(
+    initialPage: ref.read(rsCockpitPageProvider).clamp(0, 1),
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
+/// Controla si la vista detallada **G FORCES** está abierta mediante el botón
+/// `OPEN G FORCES` dentro del espacio principal R.S. Monitor.
+class RsGForcesOverlayNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void open() => state = true;
+  void close() => state = false;
+}
+
+final rsGForcesOverlayOpenProvider =
+    NotifierProvider<RsGForcesOverlayNotifier, bool>(
+  RsGForcesOverlayNotifier.new,
 );
 
-/// Espacio completo **R.S. MONITOR / RENAULT LCD** con las 4 vistas sin scroll:
-/// 1) INSTRUMENTS (Speed + Gear inverso + 3 barras horizontales + G plot)
-/// 2) G FORCES (gráfica ±1G grande + 3 ejes Forward/Lateral/Vertical + calibrar)
-/// 3) PERFORMANCE (6 tarjetas hold-3s 0-60 / 0-100 / ¼ milla / promedio / máxima / Pico G)
-/// 4) LAPS (Vuelta actual gigante + Última / Mejor + Start / Mark / Stop)
+/// Espacio principal **R.S. MONITOR / RENAULT LCD** sin menú superior de sub-pestañas:
+/// - Deslizamiento horizontal entre `INSTRUMENTS` (pág. 0) y `PERFORMANCE` (pág. 1).
+/// - Botón `OPEN G FORCES` abre la telemetría G detallada con botón de regreso.
+/// - `LAPS` vive únicamente en la pestaña `TRACK` del dock inferior.
 class RsMonitorWorkspace extends ConsumerWidget {
   const RsMonitorWorkspace({super.key});
+
+  void _animateToPage(WidgetRef ref, int page) {
+    final target = page.clamp(0, 1);
+    ref.read(rsCockpitPageProvider.notifier).selectPage(target);
+    final ctrl = ref.read(rsCockpitPageControllerProvider);
+    if (ctrl.hasClients) {
+      ctrl.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final subTab = ref.watch(rsRaceSubTabProvider);
-    final subTabNotifier = ref.read(rsRaceSubTabProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
+    final gOverlayOpen = ref.watch(rsGForcesOverlayOpenProvider);
+    final activePage = ref.watch(rsCockpitPageProvider);
+    final pageController = ref.watch(rsCockpitPageControllerProvider);
+
+    if (gOverlayOpen) {
+      return const _RsGForcesTab();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RsSubTabBar<RsRaceSubTab>(
-          items: RsRaceSubTab.values
-              .map((t) => (value: t, label: t.localizedLabel(l10n)))
-              .toList(),
-          selected: subTab,
-          onSelect: subTabNotifier.select,
-        ),
-        const SizedBox(height: 10),
         Expanded(
-          child: switch (subTab) {
-            RsRaceSubTab.instruments => const _RsInstrumentsTab(),
-            RsRaceSubTab.gForces => const _RsGForcesTab(),
-            RsRaceSubTab.performance => const _RsPerformanceTab(),
-            RsRaceSubTab.laps => const _RsLapsTab(),
-          },
+          child: PageView(
+            controller: pageController,
+            onPageChanged: (idx) =>
+                ref.read(rsCockpitPageProvider.notifier).selectPage(idx),
+            children: const <Widget>[
+              _RsInstrumentsTab(),
+              _RsPerformanceTab(),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _PagePillIndicator(
+              label: l10n.pick('INSTRUMENTOS', 'INSTRUMENTS'),
+              selected: activePage == 0,
+              retro: retro,
+              onTap: () => _animateToPage(ref, 0),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '◀  ▶',
+              style: AppTheme.rsMatrixStyle(fontSize: 10, color: retro.muted),
+            ),
+            const SizedBox(width: 8),
+            _PagePillIndicator(
+              label: l10n.pick('RENDIMIENTO', 'PERFORMANCE'),
+              selected: activePage == 1,
+              retro: retro,
+              onTap: () => _animateToPage(ref, 1),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _PagePillIndicator extends ConsumerWidget {
+  final String label;
+  final bool selected;
+  final RsRetroPalette retro;
+  final VoidCallback onTap;
+
+  const _PagePillIndicator({
+    required this.label,
+    required this.selected,
+    required this.retro,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return InkWell(
+      onTap: () {
+        ref.read(tactileSoundProvider.notifier).playTap();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration: BoxDecoration(
+          color: selected ? retro.inverseBg : retro.panel,
+          border: Border.all(
+            color: selected ? retro.ink : retro.line,
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.rsMatrixStyle(
+            fontSize: 10.5,
+            color: selected ? retro.inverseFg : retro.muted,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -171,8 +259,7 @@ class _RsInstrumentsTab extends ConsumerWidget {
                           '${eval.sourceLabel} · $tripText',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
+                          style: AppTheme.rsMatrixStyle(
                             fontSize: 11,
                             color: r.muted,
                           ),
@@ -327,9 +414,8 @@ class _RsInstrumentsTab extends ConsumerWidget {
               label: l10n.pick('ABRIR FUERZAS G', 'OPEN G FORCES'),
               fontSize: 15,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              onPressed: () => ref
-                  .read(rsRaceSubTabProvider.notifier)
-                  .select(RsRaceSubTab.gForces),
+              onPressed: () =>
+                  ref.read(rsGForcesOverlayOpenProvider.notifier).open(),
             ),
           ),
         ],
@@ -631,26 +717,61 @@ class _RsGForcesTab extends ConsumerWidget {
       ],
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 640) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(flex: 42, child: plotCard),
-              const SizedBox(width: 12),
-              Expanded(flex: 58, child: rightSide),
-            ],
-          );
-        }
-        return Column(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Expanded(flex: 48, child: plotCard),
-            const SizedBox(height: 8),
-            Expanded(flex: 52, child: rightSide),
+            SizedBox(
+              height: 36,
+              child: RsActionButton(
+                label: l10n.pick('← INSTRUMENTOS', '← BACK'),
+                fontSize: 13,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                onPressed: () =>
+                    ref.read(rsGForcesOverlayOpenProvider.notifier).close(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                l10n.pick(
+                  'FUERZAS G · SENSORES INERCIALES',
+                  'G FORCES · INERTIAL SENSORS',
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
+              ),
+            ),
           ],
-        );
-      },
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 640) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 42, child: plotCard),
+                    const SizedBox(width: 12),
+                    Expanded(flex: 58, child: rightSide),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  Expanded(flex: 48, child: plotCard),
+                  const SizedBox(height: 8),
+                  Expanded(flex: 52, child: rightSide),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1021,407 +1142,6 @@ class _RsPerformanceTab extends ConsumerWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _RsLapsTab extends ConsumerWidget {
-  const _RsLapsTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
-    final track = ref.watch(trackMapTelemetryProvider);
-    final trackNotifier = ref.read(trackMapTelemetryProvider.notifier);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: retro.line)),
-          ),
-          child: Text(
-            track.isLapSessionActive
-                ? l10n.pick(
-                    'SESIÓN ACTIVA (${track.startStreetName}) · TOCA MARCAR VUELTA EN META',
-                    'LAP SESSION ACTIVE · TAP MARK LAP AT FINISH LINE',
-                  )
-                : l10n.pick(
-                    'INICIA LA SESIÓN Y MARCA CADA VUELTA MANUAL O POR META GPS.',
-                    'START SESSION AND MARK EACH FINISH-LINE CROSSING.',
-                  ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.rsMatrixStyle(fontSize: 13.5, color: retro.ink),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 65,
-                child: RsHoldableReadingCard(
-                  slotId: 'lap_main',
-                  defaultMetric: RsMetricId.lapCurrent,
-                  padding: const EdgeInsets.all(14),
-                  builder: (_, r, metric, eval) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        metric.localizedLabel(l10n).toUpperCase(),
-                        style:
-                            AppTheme.rsMatrixStyle(fontSize: 17, color: r.ink),
-                      ),
-                      Expanded(
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              eval.valueText,
-                              style: rsReadingTextStyle(r, fontSize: 68),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Text(
-                        l10n.pick('MINUTOS : SEGUNDOS', 'MINUTES : SECONDS'),
-                        style: AppTheme.rsMatrixStyle(
-                          fontSize: 14,
-                          color: r.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 35,
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: RsHoldableReadingCard(
-                        slotId: 'lap_last',
-                        defaultMetric: RsMetricId.lapLast,
-                        builder: (_, r, metric, eval) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              metric.localizedLabel(l10n).toUpperCase(),
-                              style: AppTheme.rsMatrixStyle(
-                                fontSize: 15,
-                                color: r.ink,
-                              ),
-                            ),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    eval.valueText,
-                                    style: rsReadingTextStyle(r, fontSize: 34),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${track.completedLaps.length} ${l10n.pick('VUELTAS', 'LAPS')}',
-                              style: AppTheme.rsMatrixStyle(
-                                fontSize: 12,
-                                color: r.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: RsHoldableReadingCard(
-                        slotId: 'lap_best',
-                        defaultMetric: RsMetricId.lapBest,
-                        builder: (_, r, metric, eval) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              metric.localizedLabel(l10n).toUpperCase(),
-                              style: AppTheme.rsMatrixStyle(
-                                fontSize: 15,
-                                color: r.ink,
-                              ),
-                            ),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    eval.valueText,
-                                    style: rsReadingTextStyle(r, fontSize: 34),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              track.startFinishPoint != null
-                                  ? l10n.pick(
-                                      'META GPS FIJADA',
-                                      'GPS FINISH SET',
-                                    )
-                                  : l10n.pick('CRONO MANUAL', 'MANUAL TIMER'),
-                              style: AppTheme.rsMatrixStyle(
-                                fontSize: 12,
-                                color: r.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 56,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: RsActionButton(
-                  label: l10n.pick('INICIAR', 'START LAPS'),
-                  fontSize: 17,
-                  onPressed: track.isLapSessionActive
-                      ? null
-                      : trackNotifier.setStartFinishPointAtCurrentLocation,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: RsActionButton(
-                  label: l10n.pick('MARCAR VUELTA', 'MARK LAP'),
-                  fontSize: 17,
-                  emphasizedBorder: true,
-                  onPressed: track.isLapSessionActive
-                      ? trackNotifier.recordManualLapMarker
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: RsActionButton(
-                  label: l10n.pick('DETENER', 'STOP LAPS'),
-                  fontSize: 17,
-                  onPressed: track.isLapSessionActive
-                      ? trackNotifier.stopLapSession
-                      : null,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Vista paginada de Vehículo (instrumentos 3x2 con hold de 3s y trip-graph) accesible desde el modo R.S. Monitor.
-class RsVehicleInstrumentsPager extends ConsumerStatefulWidget {
-  const RsVehicleInstrumentsPager({super.key});
-
-  @override
-  ConsumerState<RsVehicleInstrumentsPager> createState() =>
-      _RsVehicleInstrumentsPagerState();
-}
-
-class _RsVehicleInstrumentsPagerState
-    extends ConsumerState<RsVehicleInstrumentsPager> {
-  static const List<List<RsMetricId>> _pages = <List<RsMetricId>>[
-    <RsMetricId>[
-      RsMetricId.speedKmh,
-      RsMetricId.rpm,
-      RsMetricId.coolantTempC,
-      RsMetricId.intakeAirTempC,
-      RsMetricId.throttleTps,
-      RsMetricId.engineLoad,
-    ],
-    <RsMetricId>[
-      RsMetricId.intakeMapKpa,
-      RsMetricId.timingAdvance,
-      RsMetricId.batteryVolts,
-      RsMetricId.gear,
-      RsMetricId.forwardG,
-      RsMetricId.lateralG,
-    ],
-  ];
-
-  int _pageIndex = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
-    final fields = _pages[_pageIndex];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                l10n.pick(
-                  'INSTRUMENTOS ECU (${_pageIndex + 1} / ${_pages.length}) · MANTÉN 3S PARA CAMBIAR',
-                  'VEHICLE INSTRUMENTS (${_pageIndex + 1} / ${_pages.length}) · HOLD 3S TO SWAP',
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTheme.rsMatrixStyle(fontSize: 13.5, color: retro.ink),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 48,
-              height: 40,
-              child: RsActionButton(
-                label: '←',
-                fontSize: 18,
-                padding: EdgeInsets.zero,
-                onPressed:
-                    _pageIndex > 0 ? () => setState(() => _pageIndex--) : null,
-              ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 48,
-              height: 40,
-              child: RsActionButton(
-                label: '→',
-                fontSize: 18,
-                padding: EdgeInsets.zero,
-                onPressed: _pageIndex < _pages.length - 1
-                    ? () => setState(() => _pageIndex++)
-                    : null,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 620 ? 3 : 2;
-              final rows = (fields.length / cols).ceil();
-              return Column(
-                children: List<Widget>.generate(rows, (rIdx) {
-                  return Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        bottom: rIdx == rows - 1 ? 0 : 8,
-                      ),
-                      child: Row(
-                        children: List<Widget>.generate(cols, (cIdx) {
-                          final idx = rIdx * cols + cIdx;
-                          if (idx >= fields.length) {
-                            return const Expanded(child: SizedBox.shrink());
-                          }
-                          final defMetric = fields[idx];
-                          return Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                right: cIdx == cols - 1 ? 0 : 8,
-                              ),
-                              child: RsHoldableReadingCard(
-                                slotId: 'veh_p${_pageIndex}_$idx',
-                                defaultMetric: defMetric,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                builder: (_, r, metric, eval) => Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        metric
-                                            .localizedLabel(l10n)
-                                            .toUpperCase(),
-                                        style: AppTheme.rsMatrixStyle(
-                                          fontSize: 14,
-                                          color: r.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.baseline,
-                                            textBaseline:
-                                                TextBaseline.alphabetic,
-                                            children: [
-                                              Text(
-                                                eval.valueText,
-                                                style: rsReadingTextStyle(
-                                                  r,
-                                                  fontSize: 40,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                eval.unitText,
-                                                style: AppTheme.rsMatrixStyle(
-                                                  fontSize: 13,
-                                                  color: r.ink,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    RsHorizontalBarGauge(
-                                      value: eval.numericValue,
-                                      minScale: metric.minScale,
-                                      maxScale: metric.maxScale,
-                                      tripAverage: eval.tripAverage,
-                                      tripPeak: eval.tripPeak,
-                                      available: eval.available,
-                                      height: 14,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                  );
-                }),
-              );
-            },
-          ),
-        ),
-      ],
     );
   }
 }

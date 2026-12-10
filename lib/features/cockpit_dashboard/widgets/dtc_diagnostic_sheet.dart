@@ -272,7 +272,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: RenaultSportPalette.coldEngineAmber
+                                      color: RenaultSportPalette.accentGold(
+                                              context)
                                           .withValues(alpha: 0.16),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
@@ -285,8 +286,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                           : l10n.pick('REINTENTO', 'RETRY'),
                                       style: AppTheme.telemetryNumericStyle(
                                         fontSize: 10,
-                                        color:
-                                            RenaultSportPalette.coldEngineAmber,
+                                        color: RenaultSportPalette.accentGold(
+                                            context),
                                       ),
                                     ),
                                   )
@@ -320,7 +321,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: RenaultSportPalette.coldEngineAmber
+                                      color: RenaultSportPalette.accentGold(
+                                              context)
                                           .withValues(alpha: 0.16),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
@@ -328,8 +330,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       l10n.pick('ESPERANDO ECU', 'WAITING ECU'),
                                       style: AppTheme.telemetryNumericStyle(
                                         fontSize: 10,
-                                        color:
-                                            RenaultSportPalette.coldEngineAmber,
+                                        color: RenaultSportPalette.accentGold(
+                                            context),
                                       ),
                                     ),
                                   )
@@ -612,20 +614,24 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: RenaultSportPalette.revLimiterRed
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error
                                             .withValues(alpha: 0.18),
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
-                                          color:
-                                              RenaultSportPalette.revLimiterRed,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .error,
                                         ),
                                       ),
                                       child: Text(
                                         fault.code,
                                         style: AppTheme.telemetryNumericStyle(
                                           fontSize: 12,
-                                          color:
-                                              RenaultSportPalette.revLimiterRed,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .error,
                                         ),
                                       ),
                                     ),
@@ -675,7 +681,7 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                           ),
                           style: AppTheme.telemetryNumericStyle(
                             fontSize: 11.5,
-                            color: RenaultSportPalette.oemShiftGreen,
+                            color: RenaultSportPalette.shiftGreen(context),
                           ),
                         ),
                         const Divider(color: Colors.white24),

@@ -69,6 +69,7 @@ class TrackMapScreen extends ConsumerWidget {
     final overlayBg = RenaultSportPalette.mapOverlayBg(context);
     final overlayFg = RenaultSportPalette.mapOverlayFg(context);
     final overlayBorder = RenaultSportPalette.mapOverlayBorder(context);
+    final retro = RsRetroPalette.maybeOf(context);
 
     // =========================================================================
     // MODO 1: MINI GOOGLE MAPS EN COCKPIT (ESTILO VIDEOJUEGO CENTRADO)
@@ -301,8 +302,8 @@ class TrackMapScreen extends ConsumerWidget {
           circleId: const CircleId('start_finish_zone'),
           center: mapState.startFinishPoint!,
           radius: 25.0,
-          fillColor: RenaultSportPalette.oemShiftGreen.withValues(alpha: 0.22),
-          strokeColor: RenaultSportPalette.oemShiftGreen,
+          fillColor: shiftGreen.withValues(alpha: 0.22),
+          strokeColor: shiftGreen,
           strokeWidth: 2,
         ),
     };
@@ -382,9 +383,7 @@ class TrackMapScreen extends ConsumerWidget {
                           size: 16,
                           color: selected
                               ? onPrimary
-                              : (isDark
-                                  ? RenaultSportPalette.accentBlue(context)
-                                  : RenaultSportPalette.mondialBlue),
+                              : RenaultSportPalette.accentBlue(context),
                         ),
                         label: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -419,7 +418,9 @@ class TrackMapScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: overlayBg,
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: retro != null
+                            ? BorderRadius.zero
+                            : BorderRadius.circular(20),
                         border: Border.all(color: overlayBorder),
                       ),
                       child: const SizedBox(
@@ -436,7 +437,9 @@ class TrackMapScreen extends ConsumerWidget {
                       ),
                       decoration: BoxDecoration(
                         color: overlayBg,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: retro != null
+                            ? BorderRadius.zero
+                            : BorderRadius.circular(18),
                         border: Border.all(
                           color: shiftGreen.withValues(alpha: 0.7),
                         ),
@@ -1196,8 +1199,9 @@ class _CenteredVehicleBeacon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final beaconColor =
-        hasFix ? const Color(0xFF2563EB) : RenaultSportPalette.sagemAmberOrange;
+    final beaconColor = hasFix
+        ? const Color(0xFF2563EB)
+        : Theme.of(context).colorScheme.primary;
 
     return SizedBox(
       width: 46,
