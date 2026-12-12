@@ -10,7 +10,9 @@ import '../../cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
 import '../../cockpit_dashboard/widgets/cockpit_modular_cards.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
+import '../../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../../rs_monitor/services/tactile_sound_service.dart';
+import '../../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
@@ -328,6 +330,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
     final themeNotifier = ref.read(themeModeProvider.notifier);
     final uiStyle = ref.watch(cockpitUiStyleProvider);
     final uiStyleNotifier = ref.read(cockpitUiStyleProvider.notifier);
+    final rsColors = ref.watch(rsMonitorColorsProvider);
     final tactile = ref.watch(tactileSoundProvider);
     final tactileNotifier = ref.read(tactileSoundProvider.notifier);
     final retro = RsRetroPalette.maybeOf(context);
@@ -407,7 +410,14 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                           children: [
                             Row(
                               children: [
-                                ...style.swatchColors.map(
+                                ...((style == CockpitUiStyle.rsMonitor
+                                        ? <Color>[
+                                            rsColors.darkBg,
+                                            rsColors.darkInk,
+                                            rsColors.lightBg,
+                                          ]
+                                        : style.swatchColors)
+                                    .map(
                                   (c) => Container(
                                     width: 14,
                                     height: 12,
@@ -419,7 +429,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                ),
+                                )),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -453,6 +463,158 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                       ),
                     );
                   }).toList(),
+                ),
+                const Divider(height: 22),
+                Text(
+                  l10n.pick(
+                    'COLORES R.S. MONITOR (RGB)',
+                    'R.S. MONITOR COLORS (RGB)',
+                  ),
+                  style: AppTheme.renaultSportHeaderStyle(
+                    fontSize: 13.5,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final pair in <(String, Color, Color)>[
+                      (
+                        l10n.pick('Oscuro', 'Dark'),
+                        rsColors.darkBg,
+                        rsColors.darkInk,
+                      ),
+                      (
+                        l10n.pick('Claro', 'Light'),
+                        rsColors.lightBg,
+                        rsColors.lightInk,
+                      ),
+                    ])
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: pair.$2,
+                          borderRadius: retro != null
+                              ? BorderRadius.zero
+                              : BorderRadius.circular(8),
+                          border: Border.all(color: pair.$3, width: 1.5),
+                        ),
+                        child: Text(
+                          '${pair.$1}: ${RsMonitorCustomColors.toHexRgb(pair.$3)}',
+                          style: AppTheme.rsMatrixStyle(
+                            fontSize: 11,
+                            color: pair.$3,
+                          ),
+                        ),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        tactileNotifier.playTap();
+                        showRsMonitorColorCustomizerDialog(context, ref);
+                      },
+                      icon: const Icon(Icons.palette_outlined, size: 16),
+                      label: Text(
+                        l10n.pick('PERSONALIZAR RGB', 'CUSTOMIZE RGB'),
+                      ),
+                    ),
+                    if (!rsColors.isDefault)
+                      TextButton.icon(
+                        onPressed: () {
+                          tactileNotifier.playTap();
+                          ref
+                              .read(rsMonitorColorsProvider.notifier)
+                              .resetDefaults();
+                        },
+                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                        label: Text(l10n.pick('RESTAURAR', 'RESET')),
+                      ),
+                  ],
+                ),
+                const Divider(height: 22),
+                Text(
+                  l10n.pick(
+                    'PANEL DERECHO EN R.S. MONITOR',
+                    'R.S. MONITOR RIGHT PANEL',
+                  ),
+                  style: AppTheme.renaultSportHeaderStyle(
+                    fontSize: 13.5,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (ctx) {
+                    final rightPanel =
+                        ref.watch(rsInstrumentsRightPanelProvider);
+                    final rightNotifier =
+                        ref.read(rsInstrumentsRightPanelProvider.notifier);
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in <(
+                          RsInstrumentsRightPanel,
+                          String,
+                          IconData,
+                        )>[
+                          (
+                            RsInstrumentsRightPanel.gForces,
+                            l10n.pick('Fuerzas G', 'G Forces'),
+                            Icons.radar_rounded,
+                          ),
+                          (
+                            RsInstrumentsRightPanel.miniMap,
+                            l10n.pick('Mini Mapa GPS', 'GPS Mini Map'),
+                            Icons.map_rounded,
+                          ),
+                        ])
+                          ChoiceChip(
+                            showCheckmark: false,
+                            selected: rightPanel == entry.$1,
+                            selectedColor: retro != null
+                                ? retro.inverseBg
+                                : primary.withValues(alpha: 0.22),
+                            side: BorderSide(
+                              color: retro != null
+                                  ? (rightPanel == entry.$1
+                                      ? retro.ink
+                                      : retro.line)
+                                  : (rightPanel == entry.$1
+                                      ? primary
+                                      : (isDark
+                                          ? Colors.white24
+                                          : Colors.black26)),
+                            ),
+                            avatar: Icon(
+                              entry.$3,
+                              size: 16,
+                              color: retro != null
+                                  ? (rightPanel == entry.$1
+                                      ? retro.inverseFg
+                                      : retro.ink)
+                                  : (rightPanel == entry.$1 ? primary : null),
+                            ),
+                            label: Text(
+                              entry.$2,
+                              style: retro != null
+                                  ? TextStyle(
+                                      color: rightPanel == entry.$1
+                                          ? retro.inverseFg
+                                          : retro.ink,
+                                    )
+                                  : null,
+                            ),
+                            onSelected: (_) => rightNotifier.setPanel(entry.$1),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),

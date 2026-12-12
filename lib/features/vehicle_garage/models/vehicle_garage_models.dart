@@ -216,6 +216,7 @@ class FuelLogEntry {
   final String id;
   final DateTime date;
   final double odometerKm;
+  final double? tripDistanceKm;
   final double liters;
   final double? totalCostMxn;
   final bool fullTank;
@@ -226,7 +227,8 @@ class FuelLogEntry {
   const FuelLogEntry({
     required this.id,
     required this.date,
-    required this.odometerKm,
+    this.odometerKm = 0.0,
+    this.tripDistanceKm,
     required this.liters,
     this.totalCostMxn,
     this.fullTank = true,
@@ -235,6 +237,11 @@ class FuelLogEntry {
     this.notes = '',
   });
 
+  double? get directKmPerLiter =>
+      (tripDistanceKm != null && tripDistanceKm! > 0 && liters > 0)
+          ? tripDistanceKm! / liters
+          : null;
+
   double? get pricePerLiter =>
       (totalCostMxn != null && liters > 0) ? totalCostMxn! / liters : null;
 
@@ -242,6 +249,7 @@ class FuelLogEntry {
     String? id,
     DateTime? date,
     double? odometerKm,
+    double? tripDistanceKm,
     double? liters,
     double? totalCostMxn,
     bool? fullTank,
@@ -253,6 +261,7 @@ class FuelLogEntry {
       id: id ?? this.id,
       date: date ?? this.date,
       odometerKm: odometerKm ?? this.odometerKm,
+      tripDistanceKm: tripDistanceKm ?? this.tripDistanceKm,
       liters: liters ?? this.liters,
       totalCostMxn: totalCostMxn ?? this.totalCostMxn,
       fullTank: fullTank ?? this.fullTank,
@@ -266,6 +275,7 @@ class FuelLogEntry {
         'id': id,
         'date': date.toIso8601String(),
         'odometerKm': odometerKm,
+        'tripDistanceKm': tripDistanceKm,
         'liters': liters,
         'totalCostMxn': totalCostMxn,
         'fullTank': fullTank,
@@ -279,6 +289,7 @@ class FuelLogEntry {
       id: json['id'] as String? ?? '',
       date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
       odometerKm: (json['odometerKm'] as num?)?.toDouble() ?? 0.0,
+      tripDistanceKm: (json['tripDistanceKm'] as num?)?.toDouble(),
       liters: (json['liters'] as num?)?.toDouble() ?? 0.0,
       totalCostMxn: (json['totalCostMxn'] as num?)?.toDouble(),
       fullTank: json['fullTank'] as bool? ?? true,
@@ -311,6 +322,7 @@ class FuelEfficiencySummary {
   final double? bestKmPerLiter;
   final double? worstKmPerLiter;
   final double totalLiters;
+  final double totalDistanceLoggedKm;
   final double totalFuelSpentMxn;
   final double? costPerKmMxn;
   final double? averagePricePerLiter;
@@ -329,6 +341,7 @@ class FuelEfficiencySummary {
     this.bestKmPerLiter,
     this.worstKmPerLiter,
     this.totalLiters = 0.0,
+    this.totalDistanceLoggedKm = 0.0,
     this.totalFuelSpentMxn = 0.0,
     this.costPerKmMxn,
     this.averagePricePerLiter,
@@ -354,9 +367,16 @@ class FuelEfficiencySummary {
 
     final refNow = now ?? DateTime.now();
     final safeTank = tankCapacityLiters.clamp(20.0, 120.0);
+    final hasManualTrips =
+        logs.any((e) => e.tripDistanceKm != null && e.tripDistanceKm! > 0);
 
     final asc = List<FuelLogEntry>.from(logs)
       ..sort((a, b) {
+        if (hasManualTrips) {
+          final dateCmp = a.date.compareTo(b.date);
+          if (dateCmp != 0) return dateCmp;
+          return a.odometerKm.compareTo(b.odometerKm);
+        }
         final odoCmp = a.odometerKm.compareTo(b.odometerKm);
         if (odoCmp != 0) return odoCmp;
         return a.date.compareTo(b.date);
@@ -401,6 +421,31 @@ class FuelEfficiencySummary {
     var pendingCost = 0.0;
 
     for (final curr in asc) {
+      if (curr.tripDistanceKm != null &&
+          curr.tripDistanceKm! > 0 &&
+          curr.liters > 0) {
+        final deltaKm = curr.tripDistanceKm!;
+        final kml = deltaKm / curr.liters;
+        perEntry[curr.id] = kml;
+        lastKml = kml;
+        if (bestKml == null || kml > bestKml) bestKml = kml;
+        if (worstKml == null || kml < worstKml) worstKml = kml;
+        trendPoints.add(
+          FuelTrendPoint(
+            date: curr.date,
+            kmPerLiter: kml,
+            odometerKm: curr.odometerKm > 0 ? curr.odometerKm : deltaKm,
+            pricePerLiter: curr.pricePerLiter,
+          ),
+        );
+        sumDeltaKm += deltaKm;
+        sumLitersForAvg += curr.liters;
+        sumCostForAvg += curr.totalCostMxn ?? 0.0;
+        pendingLiters = 0.0;
+        pendingCost = 0.0;
+        continue;
+      }
+
       if (anchorFull == null) {
         if (curr.fullTank) {
           anchorFull = curr;
@@ -450,7 +495,11 @@ class FuelEfficiencySummary {
     double? remainingRangeKm;
     double? remainingRatio;
 
-    if (refKml != null && currentOdometerKm != null && anchorFull != null) {
+    if (refKml != null &&
+        currentOdometerKm != null &&
+        anchorFull != null &&
+        anchorFull.odometerKm > 0 &&
+        currentOdometerKm >= anchorFull.odometerKm) {
       final drivenSinceLastFull = (currentOdometerKm - anchorFull.odometerKm)
           .clamp(0.0, double.infinity);
       final litersConsumed = drivenSinceLastFull / refKml;
@@ -466,6 +515,7 @@ class FuelEfficiencySummary {
       bestKmPerLiter: bestKml,
       worstKmPerLiter: worstKml,
       totalLiters: totalLiters,
+      totalDistanceLoggedKm: sumDeltaKm,
       totalFuelSpentMxn: totalSpent,
       costPerKmMxn: costPerKm,
       averagePricePerLiter: avgPricePerLiter,

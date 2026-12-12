@@ -128,7 +128,7 @@ class VehicleGarageNotifier extends Notifier<VehicleGarageState> {
 
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
     final currentOdo = ref.read(fcmTopicsProvider).vehicleOdometerKm;
-    if (entry.odometerKm > currentOdo) {
+    if (entry.odometerKm > 0 && entry.odometerKm > currentOdo) {
       await fcmNotifier.updateVehicleOdometerKm(entry.odometerKm);
     }
     if (syncServiceTracker && entry.category.syncsWithServiceTracker) {
@@ -157,7 +157,7 @@ class VehicleGarageNotifier extends Notifier<VehicleGarageState> {
 
     final fcmNotifier = ref.read(fcmTopicsProvider.notifier);
     final currentOdo = ref.read(fcmTopicsProvider).vehicleOdometerKm;
-    if (entry.odometerKm > currentOdo) {
+    if (entry.odometerKm > 0 && entry.odometerKm > currentOdo) {
       await fcmNotifier.updateVehicleOdometerKm(entry.odometerKm);
     }
   }

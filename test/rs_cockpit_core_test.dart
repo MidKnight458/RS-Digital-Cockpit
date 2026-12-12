@@ -1195,5 +1195,102 @@ void main() {
         );
       }
     });
+
+    test(
+        'RsMonitorColorsNotifier persiste colores RGB, genera paletas derivadas, invierte y restaura',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(rsMonitorColorsProvider.notifier);
+      expect(
+        container.read(rsMonitorColorsProvider),
+        equals(RsMonitorCustomColors.defaults),
+      );
+
+      const customDarkBg = Color(0xFF041008);
+      const customDarkInk = Color(0xFF00FF66);
+      await notifier.setDarkBg(customDarkBg);
+      await notifier.setDarkInk(customDarkInk);
+
+      final darkPal = container.read(rsMonitorColorsProvider).toDarkPalette();
+      expect(darkPal.bg, equals(customDarkBg));
+      expect(darkPal.ink, equals(customDarkInk));
+      expect(darkPal.inverseBg, equals(customDarkInk));
+      expect(darkPal.inverseFg, equals(customDarkBg));
+      expect(
+          darkPal.line, equals(Color.lerp(customDarkBg, customDarkInk, 0.52)));
+      expect(
+          darkPal.muted, equals(Color.lerp(customDarkBg, customDarkInk, 0.78)));
+
+      await notifier.applyInvertedFromDark();
+      final lightPal = container.read(rsMonitorColorsProvider).toLightPalette();
+      expect(lightPal.bg, equals(customDarkInk));
+      expect(lightPal.ink, equals(customDarkBg));
+
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('rs_monitor_custom_colors_v1');
+      expect(saved, isNotNull);
+
+      await notifier.resetDefaults();
+      expect(
+        container.read(rsMonitorColorsProvider),
+        equals(RsMonitorCustomColors.defaults),
+      );
+    });
+
+    test(
+        'rsInstrumentsRightPanelProvider alterna y persiste gForces <-> miniMap',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(
+        container.read(rsInstrumentsRightPanelProvider),
+        equals(RsInstrumentsRightPanel.gForces),
+      );
+      await container.read(rsInstrumentsRightPanelProvider.notifier).toggle();
+      expect(
+        container.read(rsInstrumentsRightPanelProvider),
+        equals(RsInstrumentsRightPanel.miniMap),
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('rs_monitor_right_panel_v1'), equals('miniMap'));
+
+      await container.read(rsInstrumentsRightPanelProvider.notifier).toggle();
+      expect(
+        container.read(rsInstrumentsRightPanelProvider),
+        equals(RsInstrumentsRightPanel.gForces),
+      );
+    });
+
+    test(
+        'FuelEfficiencySummary calcula rendimiento manual por km recorridos + litros desde la 1ra carga',
+        () {
+      final manual1 = FuelLogEntry(
+        id: 'MAN-1',
+        date: DateTime(2026, 12, 10),
+        tripDistanceKm: 420.0,
+        liters: 35.0,
+        totalCostMxn: 875.0,
+      );
+      final restoredManual1 = FuelLogEntry.fromJson(manual1.toJson());
+      expect(restoredManual1.tripDistanceKm, equals(420.0));
+      expect(restoredManual1.directKmPerLiter, closeTo(12.0, 0.01));
+
+      final summarySingle = FuelEfficiencySummary.fromLogs(
+        <FuelLogEntry>[manual1],
+        tankCapacityLiters: 50.0,
+      );
+      expect(summarySingle.lastKmPerLiter, closeTo(12.0, 0.01));
+      expect(summarySingle.averageKmPerLiter, closeTo(12.0, 0.01));
+      expect(summarySingle.bestKmPerLiter, closeTo(12.0, 0.01));
+      expect(summarySingle.costPerKmMxn, closeTo(875.0 / 420.0, 0.01));
+      expect(summarySingle.totalDistanceLoggedKm, equals(420.0));
+      expect(summarySingle.estimatedFullTankRangeKm, closeTo(600.0, 0.1));
+    });
   });
 }

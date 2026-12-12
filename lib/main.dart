@@ -35,6 +35,7 @@ Future<void> main() async {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   } catch (_) {}
 
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -65,6 +66,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     super.initState();
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
         ref.read(obdConnectionModeProvider.notifier).onAppResumed();
         ref.read(appUpdateProvider.notifier).refreshInstallPermissionOnResume();
       },
@@ -90,6 +92,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final uiStyle = ref.watch(cockpitUiStyleProvider);
+    final rsColors = ref.watch(rsMonitorColorsProvider);
     final splashBoot = ref.watch(splashBootProvider);
     final onboarding = ref.watch(onboardingProvider);
     final pilotProfile = ref.watch(pilotAuthProvider);
@@ -112,8 +115,14 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
         effectiveDarkTheme = AppTheme.nightStageTheme;
       case CockpitUiStyle.rsMonitor:
         effectiveThemeMode = themeMode;
-        effectiveLightTheme = AppTheme.rsMonitorLightTheme;
-        effectiveDarkTheme = AppTheme.rsMonitorTheme;
+        effectiveLightTheme = AppTheme.buildRsMonitorTheme(
+          rsColors.toLightPalette(),
+          Brightness.light,
+        );
+        effectiveDarkTheme = AppTheme.buildRsMonitorTheme(
+          rsColors.toDarkPalette(),
+          Brightness.dark,
+        );
     }
 
     return MaterialApp(

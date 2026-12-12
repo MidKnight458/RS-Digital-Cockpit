@@ -976,6 +976,7 @@ Future<void> showRsStylePickerDialog(
         builder: (ctx, dialogRef, _) {
           final currentStyle = dialogRef.watch(cockpitUiStyleProvider);
           final currentTheme = dialogRef.watch(themeModeProvider);
+          final rsColors = dialogRef.watch(rsMonitorColorsProvider);
           final dialogRetro = RsRetroPalette.maybeOf(ctx);
           final dialogInk =
               dialogRetro?.ink ?? Theme.of(ctx).colorScheme.primary;
@@ -996,6 +997,13 @@ Future<void> showRsStylePickerDialog(
                   children: [
                     ...CockpitUiStyle.values.map((style) {
                       final selected = style == currentStyle;
+                      final swatches = style == CockpitUiStyle.rsMonitor
+                          ? <Color>[
+                              rsColors.darkBg,
+                              rsColors.darkInk,
+                              rsColors.lightBg,
+                            ]
+                          : style.swatchColors;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: InkWell(
@@ -1029,7 +1037,7 @@ Future<void> showRsStylePickerDialog(
                               children: [
                                 Row(
                                   children: [
-                                    ...style.swatchColors.map(
+                                    ...swatches.map(
                                       (c) => Container(
                                         width: 18,
                                         height: 14,
@@ -1176,6 +1184,39 @@ Future<void> showRsStylePickerDialog(
                         ],
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    if (dialogRetro != null)
+                      RsActionButton(
+                        label: l10n.pick(
+                          'PERSONALIZAR COLORES RGB',
+                          'CUSTOMIZE RGB COLORS',
+                        ),
+                        fontSize: 12.5,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          if (context.mounted) {
+                            showRsMonitorColorCustomizerDialog(context, ref);
+                          }
+                        },
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          ref.read(tactileSoundProvider.notifier).playTap();
+                          Navigator.of(ctx).pop();
+                          if (context.mounted) {
+                            showRsMonitorColorCustomizerDialog(context, ref);
+                          }
+                        },
+                        icon: const Icon(Icons.palette_outlined, size: 17),
+                        label: Text(
+                          l10n.pick(
+                            'PERSONALIZAR COLORES R.S. MONITOR (RGB)',
+                            'CUSTOMIZE R.S. MONITOR COLORS (RGB)',
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1186,6 +1227,518 @@ Future<void> showRsStylePickerDialog(
                 child: Text(l10n.pick('CERRAR', 'CLOSE')),
               ),
             ],
+          );
+        },
+      );
+    },
+  );
+}
+
+/// Diálogo interactivo RGB para personalizar los colores de **R.S. Monitor** (Oscuro y Claro).
+Future<void> showRsMonitorColorCustomizerDialog(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final l10n = context.l10n;
+  var editingDark = Theme.of(context).brightness == Brightness.dark;
+  var editingInk = true;
+
+  const presets = <({String label, Color darkBg, Color darkInk})>[
+    (
+      label: 'NARANJA OEM',
+      darkBg: Color(0xFF090604),
+      darkInk: Color(0xFFFF651A),
+    ),
+    (
+      label: 'VERDE R.S.',
+      darkBg: Color(0xFF040B06),
+      darkInk: Color(0xFF00FF66),
+    ),
+    (
+      label: 'ROJO TROPHY',
+      darkBg: Color(0xFF0C0405),
+      darkInk: Color(0xFFFF2A44),
+    ),
+    (
+      label: 'AZUL CUP',
+      darkBg: Color(0xFF040812),
+      darkInk: Color(0xFF38BDF8),
+    ),
+    (
+      label: 'ÁMBAR VDO',
+      darkBg: Color(0xFF0D0902),
+      darkInk: Color(0xFFFFB000),
+    ),
+    (
+      label: 'BLANCO / NEGRO',
+      darkBg: Color(0xFF050505),
+      darkInk: Color(0xFFF8FAFC),
+    ),
+  ];
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          return Consumer(
+            builder: (ctx, dialogRef, _) {
+              final colors = dialogRef.watch(rsMonitorColorsProvider);
+              final notifier = dialogRef.read(rsMonitorColorsProvider.notifier);
+              final dialogRetro = RsRetroPalette.maybeOf(ctx);
+              final primary =
+                  dialogRetro?.ink ?? Theme.of(ctx).colorScheme.primary;
+              final onSurface = Theme.of(ctx).colorScheme.onSurface;
+
+              final activeBg = editingDark ? colors.darkBg : colors.lightBg;
+              final activeInk = editingDark ? colors.darkInk : colors.lightInk;
+              final activeColor = editingInk ? activeInk : activeBg;
+
+              final r = (activeColor.r * 255).round().clamp(0, 255);
+              final g = (activeColor.g * 255).round().clamp(0, 255);
+              final b = (activeColor.b * 255).round().clamp(0, 255);
+              final lowContrast =
+                  (activeBg.computeLuminance() - activeInk.computeLuminance())
+                          .abs() <
+                      0.16;
+
+              void applyColor(Color next) {
+                if (editingDark) {
+                  if (editingInk) {
+                    notifier.setDarkInk(next);
+                  } else {
+                    notifier.setDarkBg(next);
+                  }
+                } else {
+                  if (editingInk) {
+                    notifier.setLightInk(next);
+                  } else {
+                    notifier.setLightBg(next);
+                  }
+                }
+              }
+
+              Widget selectorBtn({
+                required String label,
+                required bool selected,
+                required VoidCallback onTap,
+                Color? swatch,
+              }) {
+                if (dialogRetro != null) {
+                  return Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        dialogRef.read(tactileSoundProvider.notifier).playTap();
+                        onTap();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? dialogRetro.inverseBg
+                              : dialogRetro.panel,
+                          border: Border.all(
+                            color:
+                                selected ? dialogRetro.ink : dialogRetro.line,
+                            width: selected ? 2.0 : 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (swatch != null) ...[
+                              Container(
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: swatch,
+                                  border: Border.all(
+                                    color: selected
+                                        ? dialogRetro.inverseFg
+                                        : dialogRetro.ink,
+                                    width: 1.0,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.rsMatrixStyle(
+                                  fontSize: 11.5,
+                                  color: selected
+                                      ? dialogRetro.inverseFg
+                                      : dialogRetro.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                return Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      dialogRef.read(tactileSoundProvider.notifier).playTap();
+                      onTap();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? primary
+                            : Theme.of(ctx).colorScheme.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color:
+                              selected ? primary : Theme.of(ctx).dividerColor,
+                          width: selected ? 1.8 : 1.1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (swatch != null) ...[
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: swatch,
+                                borderRadius: BorderRadius.circular(3),
+                                border: Border.all(
+                                  color: Colors.black26,
+                                  width: 0.8,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: selected
+                                    ? Theme.of(ctx).colorScheme.onPrimary
+                                    : onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              Widget rgbSliderRow(
+                String channel,
+                int val,
+                Color sliderAccent,
+                ValueChanged<int> onChanged,
+              ) {
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      child: Text(
+                        channel,
+                        style: dialogRetro != null
+                            ? AppTheme.rsMatrixStyle(
+                                fontSize: 13, color: dialogRetro.ink)
+                            : AppTheme.telemetryNumericStyle(
+                                fontSize: 13,
+                                color: sliderAccent,
+                              ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(ctx).copyWith(
+                          activeTrackColor: dialogRetro?.ink ?? sliderAccent,
+                          inactiveTrackColor: dialogRetro?.line,
+                          thumbColor: dialogRetro?.ink ?? sliderAccent,
+                          trackHeight: 6,
+                        ),
+                        child: Slider(
+                          value: val.toDouble(),
+                          min: 0,
+                          max: 255,
+                          divisions: 255,
+                          onChanged: (v) => onChanged(v.round().clamp(0, 255)),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 34,
+                      child: Text(
+                        '$val',
+                        textAlign: TextAlign.right,
+                        style: dialogRetro != null
+                            ? AppTheme.rsMatrixStyle(
+                                fontSize: 12, color: dialogRetro.ink)
+                            : AppTheme.telemetryNumericStyle(
+                                fontSize: 12,
+                                color: onSurface,
+                              ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return AlertDialog(
+                title: Text(
+                  l10n.pick(
+                    'COLORES R.S. MONITOR (RGB)',
+                    'R.S. MONITOR COLORS (RGB)',
+                  ),
+                  style: dialogRetro != null
+                      ? AppTheme.rsMatrixStyle(
+                          fontSize: 16, color: dialogRetro.ink)
+                      : null,
+                ),
+                content: SizedBox(
+                  width: 500,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            selectorBtn(
+                              label: l10n.pick('MODO OSCURO', 'DARK MODE'),
+                              selected: editingDark,
+                              onTap: () => setState(() => editingDark = true),
+                            ),
+                            const SizedBox(width: 8),
+                            selectorBtn(
+                              label: l10n.pick('MODO CLARO', 'LIGHT MODE'),
+                              selected: !editingDark,
+                              onTap: () => setState(() => editingDark = false),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            selectorBtn(
+                              label:
+                                  '${l10n.pick('TINTA', 'INK')} ${RsMonitorCustomColors.toHexRgb(activeInk)}',
+                              swatch: activeInk,
+                              selected: editingInk,
+                              onTap: () => setState(() => editingInk = true),
+                            ),
+                            const SizedBox(width: 8),
+                            selectorBtn(
+                              label:
+                                  '${l10n.pick('FONDO', 'BG')} ${RsMonitorCustomColors.toHexRgb(activeBg)}',
+                              swatch: activeBg,
+                              selected: !editingInk,
+                              onTap: () => setState(() => editingInk = false),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: activeBg,
+                            border: Border.all(color: activeInk, width: 2.0),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      editingDark
+                                          ? 'R.S. MONITOR (${l10n.pick('OSCURO', 'DARK')})'
+                                          : 'R.S. MONITOR (${l10n.pick('CLARO', 'LIGHT')})',
+                                      style: AppTheme.rsMatrixStyle(
+                                        fontSize: 13.5,
+                                        color: activeInk,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '6750 RPM · 90 °C · ${RsMonitorCustomColors.toHexRgb(activeInk)}',
+                                      style: AppTheme.rsMatrixStyle(
+                                        fontSize: 11,
+                                        color: Color.lerp(
+                                              activeBg,
+                                              activeInk,
+                                              0.78,
+                                            ) ??
+                                            activeInk,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                width: 32,
+                                height: 32,
+                                color: activeInk,
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '3',
+                                  style: AppTheme.rsMatrixStyle(
+                                    fontSize: 18,
+                                    color: activeBg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (lowContrast) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            l10n.pick(
+                              'Contraste bajo entre fondo y tinta; ajusta RGB para mejor lectura.',
+                              'Low contrast between background and ink; adjust RGB for legibility.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: dialogRetro?.accent ??
+                                  RenaultSportPalette.accentGold(ctx),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        rgbSliderRow(
+                          'R',
+                          r,
+                          const Color(0xFFEF4444),
+                          (nextR) =>
+                              applyColor(Color.fromARGB(255, nextR, g, b)),
+                        ),
+                        rgbSliderRow(
+                          'G',
+                          g,
+                          const Color(0xFF22C55E),
+                          (nextG) =>
+                              applyColor(Color.fromARGB(255, r, nextG, b)),
+                        ),
+                        rgbSliderRow(
+                          'B',
+                          b,
+                          const Color(0xFF38BDF8),
+                          (nextB) =>
+                              applyColor(Color.fromARGB(255, r, g, nextB)),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: presets.map((p) {
+                            final pBg = editingDark ? p.darkBg : p.darkInk;
+                            final pInk = editingDark ? p.darkInk : p.darkBg;
+                            return InkWell(
+                              onTap: () {
+                                dialogRef
+                                    .read(tactileSoundProvider.notifier)
+                                    .playTap();
+                                if (editingDark) {
+                                  notifier.setDarkBg(pBg);
+                                  notifier.setDarkInk(pInk);
+                                } else {
+                                  notifier.setLightBg(pBg);
+                                  notifier.setLightInk(pInk);
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: pBg,
+                                  border: Border.all(color: pInk, width: 1.4),
+                                ),
+                                child: Text(
+                                  p.label,
+                                  style: AppTheme.rsMatrixStyle(
+                                    fontSize: 10.5,
+                                    color: pInk,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  dialogRef
+                                      .read(tactileSoundProvider.notifier)
+                                      .playTap();
+                                  notifier.applyInvertedFromDark();
+                                },
+                                child: Text(
+                                  l10n.pick(
+                                    'INVERTIR A CLARO',
+                                    'INVERT TO LIGHT',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  dialogRef
+                                      .read(tactileSoundProvider.notifier)
+                                      .playTap();
+                                  notifier.resetDefaults();
+                                },
+                                child: Text(
+                                  l10n.pick('RESTAURAR', 'RESET'),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: Text(l10n.pick('LISTO', 'DONE')),
+                  ),
+                ],
+              );
+            },
           );
         },
       );

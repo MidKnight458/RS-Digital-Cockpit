@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
+import '../../map_track/track_map_screen.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
@@ -48,6 +50,59 @@ class RsGForcesOverlayNotifier extends Notifier<bool> {
 final rsGForcesOverlayOpenProvider =
     NotifierProvider<RsGForcesOverlayNotifier, bool>(
   RsGForcesOverlayNotifier.new,
+);
+
+/// Modo del panel derecho en **R.S. Monitor Instrumentos**: `Fuerzas G` o `Mini Mapa GPS`.
+enum RsInstrumentsRightPanel {
+  gForces,
+  miniMap;
+
+  static RsInstrumentsRightPanel fromName(String? raw) {
+    return RsInstrumentsRightPanel.values.firstWhere(
+      (v) => v.name == raw,
+      orElse: () => RsInstrumentsRightPanel.gForces,
+    );
+  }
+}
+
+class RsInstrumentsRightPanelNotifier
+    extends Notifier<RsInstrumentsRightPanel> {
+  static const String _prefKey = 'rs_monitor_right_panel_v1';
+
+  @override
+  RsInstrumentsRightPanel build() {
+    _loadSaved();
+    return RsInstrumentsRightPanel.gForces;
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      if (raw != null) {
+        state = RsInstrumentsRightPanel.fromName(raw);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setPanel(RsInstrumentsRightPanel panel) async {
+    state = panel;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefKey, panel.name);
+    } catch (_) {}
+  }
+
+  Future<void> toggle() => setPanel(
+        state == RsInstrumentsRightPanel.gForces
+            ? RsInstrumentsRightPanel.miniMap
+            : RsInstrumentsRightPanel.gForces,
+      );
+}
+
+final rsInstrumentsRightPanelProvider =
+    NotifierProvider<RsInstrumentsRightPanelNotifier, RsInstrumentsRightPanel>(
+  RsInstrumentsRightPanelNotifier.new,
 );
 
 /// Espacio principal **R.S. MONITOR / RENAULT LCD** sin menú superior de sub-pestañas:
@@ -106,12 +161,10 @@ class RsMonitorWorkspace extends ConsumerWidget {
               retro: retro,
               onTap: () => _animateToPage(ref, 0),
             ),
-            const SizedBox(width: 8),
-            Text(
-              '◀  ▶',
-              style: AppTheme.rsMatrixStyle(fontSize: 10, color: retro.muted),
-            ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_left_rounded, size: 16, color: retro.muted),
+            Icon(Icons.chevron_right_rounded, size: 16, color: retro.muted),
+            const SizedBox(width: 6),
             _PagePillIndicator(
               label: l10n.pick('RENDIMIENTO', 'PERFORMANCE'),
               selected: activePage == 1,
@@ -349,6 +402,7 @@ class _RsInstrumentsTab extends ConsumerWidget {
       ],
     );
 
+    final rightPanelMode = ref.watch(rsInstrumentsRightPanelProvider);
     final rightGPanel = Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -362,62 +416,102 @@ class _RsInstrumentsTab extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Text(
-              l10n.pick('FUERZAS G', 'G FORCES'),
-              style: AppTheme.rsMatrixStyle(fontSize: 18, color: retro.ink),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: missingImu
-                ? Center(
-                    child: Text(
-                      l10n.pick(
-                        'SIN SENSOR IMU EN EQUIPO\nMANTÉN 3S UNA BARRA PARA CAMBIAR',
-                        'NO IMU SENSOR ON DEVICE\nHOLD AN INSTRUMENT 3S TO SWAP',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: AppTheme.rsMatrixStyle(
-                        fontSize: 12.5,
-                        color: retro.muted,
-                      ),
-                    ),
-                  )
-                : RsDottedGForcePlot(gState: gState, trip: trip),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              'F ${gState.longitudinalG.toStringAsFixed(2)} / L ${gState.lateralG.toStringAsFixed(2)} G · ${gState.isCalibrated ? 'CAL' : 'RAW'}',
-              textAlign: TextAlign.center,
-              style: AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
-            ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              l10n.pick(
-                'MANTÉN UN INSTRUMENTO 3 S PARA CAMBIAR',
-                'HOLD AN INSTRUMENT 3 S TO CHANGE',
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  rightPanelMode == RsInstrumentsRightPanel.miniMap
+                      ? l10n.pick('MINI MAPA GPS', 'GPS MINI MAP')
+                      : l10n.pick('FUERZAS G', 'G FORCES'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.rsMatrixStyle(fontSize: 16, color: retro.ink),
+                ),
               ),
-              textAlign: TextAlign.center,
-              style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.muted),
-            ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () {
+                  ref.read(tactileSoundProvider.notifier).playTap();
+                  ref.read(rsInstrumentsRightPanelProvider.notifier).toggle();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: retro.inverseBg,
+                    border: Border.all(color: retro.ink, width: 1.2),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.swap_horiz_rounded,
+                        size: 14,
+                        color: retro.inverseFg,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        rightPanelMode == RsInstrumentsRightPanel.miniMap
+                            ? 'G'
+                            : l10n.pick('MAPA', 'MAP'),
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: 11,
+                          color: retro.inverseFg,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
-          SizedBox(
-            height: 44,
-            child: RsActionButton(
-              label: l10n.pick('ABRIR FUERZAS G', 'OPEN G FORCES'),
-              fontSize: 15,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              onPressed: () =>
-                  ref.read(rsGForcesOverlayOpenProvider.notifier).open(),
+          if (rightPanelMode == RsInstrumentsRightPanel.miniMap)
+            const Expanded(
+              child: TrackMapScreen(isMiniLiveMap: true),
+            )
+          else ...[
+            Expanded(
+              child: missingImu
+                  ? Center(
+                      child: Text(
+                        l10n.pick(
+                          'SIN SENSOR IMU EN EQUIPO\nMANTÉN 3S UNA BARRA PARA CAMBIAR',
+                          'NO IMU SENSOR ON DEVICE\nHOLD AN INSTRUMENT 3S TO SWAP',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: 12.5,
+                          color: retro.muted,
+                        ),
+                      ),
+                    )
+                  : RsDottedGForcePlot(gState: gState, trip: trip),
             ),
-          ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'F ${gState.longitudinalG.toStringAsFixed(2)} / L ${gState.lateralG.toStringAsFixed(2)} G · ${gState.isCalibrated ? 'CAL' : 'RAW'}',
+                textAlign: TextAlign.center,
+                style: AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
+              ),
+            ),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                l10n.pick(
+                  'MANTÉN UN INSTRUMENTO 3 S PARA CAMBIAR',
+                  'HOLD AN INSTRUMENT 3 S TO CHANGE',
+                ),
+                textAlign: TextAlign.center,
+                style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.muted),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1060,8 +1154,12 @@ class _RsPerformanceTab extends ConsumerWidget {
             children: [
               Expanded(
                 child: RsActionButton(
-                  label: l10n.pick('ARMAR EN REPOSO', 'ARM AT STANDSTILL'),
-                  fontSize: 15,
+                  label: l10n.pick('ARMAR', 'ARM'),
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
                   active: sprint.phase == ZeroToHundredPhase.armedReady,
                   onPressed: sprint.liveSpeedKmh <=
                           ZeroToHundredSprintNotifier.armStopThresholdKmh
@@ -1069,22 +1167,43 @@ class _RsPerformanceTab extends ConsumerWidget {
                       : null,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: RsActionButton(
-                  label: l10n.pick('REINICIAR', 'CANCEL RUN'),
-                  fontSize: 15,
+                  label: l10n.pick('REINICIAR', 'CANCEL'),
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
                   onPressed: sprint.phase == ZeroToHundredPhase.running ||
                           sprint.phase == ZeroToHundredPhase.completed
                       ? sprintNotifier.resetSprint
                       : null,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              Expanded(
+                child: RsActionButton(
+                  label: l10n.pick('ABRIR FUERZAS G', 'OPEN G FORCES'),
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  onPressed: () =>
+                      ref.read(rsGForcesOverlayOpenProvider.notifier).open(),
+                ),
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: RsActionButton(
                   label: l10n.pick('CONFIG. RACE', 'RACE SETUP'),
-                  fontSize: 15,
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
                   onPressed: () => _openRaceSetupDialog(context, ref),
                 ),
               ),

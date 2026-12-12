@@ -7,14 +7,12 @@ import '../../core/theme/theme_provider.dart';
 import '../app_update/widgets/app_update_widgets.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
-import '../map_track/map_providers.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
 import '../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../rs_monitor/services/tactile_sound_service.dart';
 import '../rs_monitor/widgets/rs_retro_widgets.dart';
-import '../sensors/g_force_sensor_service.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../settings/screens/settings_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
@@ -67,11 +65,6 @@ class CockpitBarsHiddenNotifier extends Notifier<bool> {
 
   void setHidden(bool hidden) {
     state = hidden;
-    try {
-      SystemChrome.setEnabledSystemUIMode(
-        hidden ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-      );
-    } catch (_) {}
   }
 
   void toggle() => setHidden(!state);
@@ -616,19 +609,6 @@ class _RsRetroCockpitShell extends ConsumerWidget {
     final tripDuration = ref.watch(
       tripSessionProvider.select((s) => s.formattedDuration),
     );
-    final obdAdapter = ref.watch(obdConnectionModeProvider);
-    final gState = ref.watch(gForceSensorProvider);
-    final hasGps = ref.watch(
-      trackMapTelemetryProvider.select((s) => s.hasRealGpsFix),
-    );
-
-    final obdStatusShort = obdAdapter.mode == ObdConnectionMode.trackSimulator
-        ? 'SIM'
-        : (obdAdapter.linkStatus == ObdLinkStatus.connectedEcuReady
-            ? 'ECU OK'
-            : (obdAdapter.isConnected ? 'ELM' : '--'));
-    final imuShort = gState.usingHardwareSensor ? 'IMU OK' : 'IMU --';
-    final gpsShort = hasGps ? 'GPS OK' : 'GPS --';
 
     final mainFrameDecoration = BoxDecoration(
       color: retro.bg,
@@ -772,89 +752,28 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                     child: Container(
                       padding: EdgeInsets.all(barsHidden ? 8 : 10),
                       decoration: mainFrameDecoration,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom:
-                                    BorderSide(color: retro.line, width: 1.0),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    obdAdapter.statusText.toUpperCase(),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTheme.rsMatrixStyle(
-                                      fontSize: 12,
-                                      color: retro.ink,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '$obdStatusShort · $imuShort · $gpsShort',
-                                  style: AppTheme.rsMatrixStyle(
-                                    fontSize: 12,
-                                    color: retro.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Expanded(
-                            child: switch (activeTab) {
-                              CockpitSectionTab.cockpitHud =>
-                                const RsMonitorWorkspace(),
-                              CockpitSectionTab.trackMapGps =>
-                                const TrackMapScreen(),
-                              CockpitSectionTab.digitalGarage =>
-                                const VehicleGarageScreen(),
-                              CockpitSectionTab.multimediaHub =>
-                                const MultimediaHubScreen(),
-                              CockpitSectionTab.ecuDiagnostics =>
-                                const DtcDiagnosticSheet(),
-                              CockpitSectionTab.blackboxCloud =>
-                                const BlackboxHubScreen(),
-                              CockpitSectionTab.settingsHub =>
-                                const SettingsHubScreen(),
-                            },
-                          ),
-                        ],
-                      ),
+                      child: switch (activeTab) {
+                        CockpitSectionTab.cockpitHud =>
+                          const RsMonitorWorkspace(),
+                        CockpitSectionTab.trackMapGps => const TrackMapScreen(),
+                        CockpitSectionTab.digitalGarage =>
+                          const VehicleGarageScreen(),
+                        CockpitSectionTab.multimediaHub =>
+                          const MultimediaHubScreen(),
+                        CockpitSectionTab.ecuDiagnostics =>
+                          const DtcDiagnosticSheet(),
+                        CockpitSectionTab.blackboxCloud =>
+                          const BlackboxHubScreen(),
+                        CockpitSectionTab.settingsHub =>
+                          const SettingsHubScreen(),
+                      },
                     ),
                   ),
 
                   if (!barsHidden) ...[
-                    const SizedBox(height: 4),
-                    // 3. Footer técnico fino
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'OBD $obdStatusShort / $imuShort / $gpsShort',
-                          style: AppTheme.rsMatrixStyle(
-                            fontSize: 11,
-                            color: retro.chromeInk,
-                          ),
-                        ),
-                        Text(
-                          'R.S. MONITOR',
-                          style: AppTheme.rsMatrixStyle(
-                            fontSize: 11,
-                            color: retro.chromeInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
 
-                    // 4. Barra inferior con tus botones originales + Apps en estilo R.S.
+                    // 3. Barra inferior con tus botones originales + Apps en estilo R.S.
                     LauncherDockWidget(
                       onOpenAppsDrawer: onOpenAppsDrawer,
                     ),

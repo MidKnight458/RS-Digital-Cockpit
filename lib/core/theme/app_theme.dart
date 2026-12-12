@@ -112,6 +112,40 @@ class RsRetroPalette extends ThemeExtension<RsRetroPalette> {
     useBezel: false,
   );
 
+  /// Construye una paleta R.S. Monitor coherente a partir de dos colores RGB (fondo y tinta).
+  factory RsRetroPalette.fromCustomColors({
+    required Color bg,
+    required Color ink,
+  }) {
+    final safeBg = Color.fromARGB(
+      255,
+      (bg.r * 255).round().clamp(0, 255),
+      (bg.g * 255).round().clamp(0, 255),
+      (bg.b * 255).round().clamp(0, 255),
+    );
+    final safeInk = Color.fromARGB(
+      255,
+      (ink.r * 255).round().clamp(0, 255),
+      (ink.g * 255).round().clamp(0, 255),
+      (ink.b * 255).round().clamp(0, 255),
+    );
+    return RsRetroPalette(
+      style: CockpitUiStyle.rsMonitor,
+      bg: safeBg,
+      ink: safeInk,
+      accent: safeInk,
+      line: Color.lerp(safeBg, safeInk, 0.52) ?? safeInk,
+      panel: safeBg,
+      muted: Color.lerp(safeBg, safeInk, 0.78) ?? safeInk,
+      chromeBg: safeBg,
+      chromeInk: safeInk,
+      chromeLine: Color.lerp(safeBg, safeInk, 0.58) ?? safeInk,
+      inverseBg: safeInk,
+      inverseFg: safeBg,
+      useBezel: false,
+    );
+  }
+
   static RsRetroPalette? maybeOf(BuildContext context) =>
       Theme.of(context).extension<RsRetroPalette>();
 
@@ -154,6 +188,102 @@ class RsRetroPalette extends ThemeExtension<RsRetroPalette> {
     if (other is! RsRetroPalette) return this;
     return t < 0.5 ? this : other;
   }
+}
+
+/// Configuración RGB persistente para **R.S. Monitor** (modo oscuro y modo claro).
+@immutable
+class RsMonitorCustomColors {
+  final Color darkBg;
+  final Color darkInk;
+  final Color lightBg;
+  final Color lightInk;
+
+  const RsMonitorCustomColors({
+    this.darkBg = const Color(0xFF090604),
+    this.darkInk = const Color(0xFFFF651A),
+    this.lightBg = const Color(0xFFFF651A),
+    this.lightInk = const Color(0xFF090604),
+  });
+
+  static const RsMonitorCustomColors defaults = RsMonitorCustomColors();
+
+  bool get isDefault => this == defaults;
+
+  RsRetroPalette toDarkPalette() {
+    if (darkBg.toARGB32() == defaults.darkBg.toARGB32() &&
+        darkInk.toARGB32() == defaults.darkInk.toARGB32()) {
+      return RsRetroPalette.rsMonitor;
+    }
+    return RsRetroPalette.fromCustomColors(bg: darkBg, ink: darkInk);
+  }
+
+  RsRetroPalette toLightPalette() {
+    if (lightBg.toARGB32() == defaults.lightBg.toARGB32() &&
+        lightInk.toARGB32() == defaults.lightInk.toARGB32()) {
+      return RsRetroPalette.rsMonitorLight;
+    }
+    return RsRetroPalette.fromCustomColors(bg: lightBg, ink: lightInk);
+  }
+
+  static String toHexRgb(Color c) {
+    String two(int v) =>
+        v.clamp(0, 255).toRadixString(16).padLeft(2, '0').toUpperCase();
+    return '#${two((c.r * 255).round())}${two((c.g * 255).round())}${two((c.b * 255).round())}';
+  }
+
+  RsMonitorCustomColors copyWith({
+    Color? darkBg,
+    Color? darkInk,
+    Color? lightBg,
+    Color? lightInk,
+  }) {
+    return RsMonitorCustomColors(
+      darkBg: darkBg ?? this.darkBg,
+      darkInk: darkInk ?? this.darkInk,
+      lightBg: lightBg ?? this.lightBg,
+      lightInk: lightInk ?? this.lightInk,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'darkBg': darkBg.toARGB32(),
+        'darkInk': darkInk.toARGB32(),
+        'lightBg': lightBg.toARGB32(),
+        'lightInk': lightInk.toARGB32(),
+      };
+
+  factory RsMonitorCustomColors.fromJson(Map<String, dynamic> json) {
+    Color parseColor(Object? raw, Color fallback) {
+      if (raw is int) return Color(0xFF000000 | raw);
+      if (raw is num) return Color(0xFF000000 | raw.toInt());
+      return fallback;
+    }
+
+    return RsMonitorCustomColors(
+      darkBg: parseColor(json['darkBg'], defaults.darkBg),
+      darkInk: parseColor(json['darkInk'], defaults.darkInk),
+      lightBg: parseColor(json['lightBg'], defaults.lightBg),
+      lightInk: parseColor(json['lightInk'], defaults.lightInk),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RsMonitorCustomColors &&
+        other.darkBg.toARGB32() == darkBg.toARGB32() &&
+        other.darkInk.toARGB32() == darkInk.toARGB32() &&
+        other.lightBg.toARGB32() == lightBg.toARGB32() &&
+        other.lightInk.toARGB32() == lightInk.toARGB32();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        darkBg.toARGB32(),
+        darkInk.toARGB32(),
+        lightBg.toARGB32(),
+        lightInk.toARGB32(),
+      );
 }
 
 /// Paleta cromática y tipográfica oficial:
@@ -607,6 +737,13 @@ class AppTheme {
   /// Tema diurno **R.S. Monitor Claro** (negro sobre naranja `#FF651A` invertido, 0 px).
   static ThemeData get rsMonitorLightTheme =>
       _buildRetroTheme(RsRetroPalette.rsMonitorLight, Brightness.light);
+
+  /// Construye un tema **R.S. Monitor** con paleta RGB personalizada (oscuro o claro).
+  static ThemeData buildRsMonitorTheme(
+    RsRetroPalette palette,
+    Brightness brightness,
+  ) =>
+      _buildRetroTheme(palette, brightness);
 
   static ThemeData _buildRetroTheme(
     RsRetroPalette p,

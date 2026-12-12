@@ -561,6 +561,13 @@ class VehicleGarageScreen extends ConsumerWidget {
                                     '${fuelSummary.totalLiters.toStringAsFixed(1)} L',
                                 color: accentGold,
                               ),
+                              if (fuelSummary.totalDistanceLoggedKm > 0)
+                                _GarageStatChip(
+                                  label: l10n.pick('KM REC.', 'KM DRIVEN'),
+                                  value:
+                                      '${fuelSummary.totalDistanceLoggedKm.toStringAsFixed(0)} km',
+                                  color: shiftGreen,
+                                ),
                               _GarageStatChip(
                                 label: l10n.pick('GASTO TOTAL', 'TOTAL COST'),
                                 value:
@@ -592,8 +599,8 @@ class VehicleGarageScreen extends ConsumerWidget {
                               child: Center(
                                 child: Text(
                                   l10n.pick(
-                                    'Registra al menos 2 cargas con tanque lleno para calcular tu consumo real en km/L (las cargas parciales intermedias se suman automáticamente).',
-                                    'Log at least 2 full-tank fill-ups to calculate your real km/L economy (intermediate partial fills are aggregated automatically).',
+                                    'Registra tus km recorridos y litros repostados para calcular al instante tu rendimiento en km/L, L/100km y costo por kilómetro sin depender de OBD2.',
+                                    'Log your trip km driven and liters refueled to instantly calculate km/L, L/100km and cost per km without relying on OBD2.',
                                   ),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(fontSize: 12.5),
@@ -624,8 +631,12 @@ class VehicleGarageScreen extends ConsumerWidget {
                                         WrapCrossAlignment.center,
                                     children: [
                                       Text(
-                                        '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
-                                        '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
+                                        entry.tripDistanceKm != null &&
+                                                entry.tripDistanceKm! > 0
+                                            ? '${entry.tripDistanceKm!.toStringAsFixed(1)} km • ${entry.liters.toStringAsFixed(2)} L'
+                                                '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}'
+                                            : '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
+                                                '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13.5,
@@ -663,7 +674,7 @@ class VehicleGarageScreen extends ConsumerWidget {
                                     '${_formatDate(entry.date)}'
                                     '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)}' : ''}'
                                     '${pricePerL != null ? ' (\$${pricePerL.toStringAsFixed(2)}/L)' : ''}'
-                                    '${entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}'}'
+                                    '${(entry.tripDistanceKm == null || entry.tripDistanceKm! <= 0) ? (entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}') : ''}'
                                     '${kml != null ? ' • ${(100.0 / kml).toStringAsFixed(1)} L/100' : ''}'
                                     '${entry.station.isNotEmpty ? ' • ${entry.station}' : ''}'
                                     '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
@@ -1070,10 +1081,9 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
     'E85',
   ];
 
-  late bool _fullTank;
   late DateTime _selectedDate;
   late String _selectedGrade;
-  late final TextEditingController _odoController;
+  late final TextEditingController _distanceController;
   late final TextEditingController _litersController;
   late final TextEditingController _pricePerLiterController;
   late final TextEditingController _costController;
@@ -1081,18 +1091,19 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
   late final TextEditingController _notesController;
   bool _isAutoUpdating = false;
   String? _lastManualField;
+  String? _validationError;
 
   @override
   void initState() {
     super.initState();
     final existing = widget.existing;
-    _fullTank = existing?.fullTank ?? true;
     _selectedDate = existing?.date ?? DateTime.now();
     _selectedGrade = existing?.fuelGrade ?? '';
 
-    _odoController = TextEditingController(
-      text:
-          (existing?.odometerKm ?? widget.initialOdometerKm).toStringAsFixed(0),
+    _distanceController = TextEditingController(
+      text: existing?.tripDistanceKm != null && existing!.tripDistanceKm! > 0
+          ? existing.tripDistanceKm!.toStringAsFixed(1)
+          : '',
     );
     _litersController = TextEditingController(
       text: existing != null ? existing.liters.toStringAsFixed(2) : '',
@@ -1113,7 +1124,7 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
 
   @override
   void dispose() {
-    _odoController.dispose();
+    _distanceController.dispose();
     _litersController.dispose();
     _pricePerLiterController.dispose();
     _costController.dispose();
@@ -1122,13 +1133,21 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
     super.dispose();
   }
 
+  double? _parseNum(TextEditingController ctrl) {
+    final normalized = ctrl.text.trim().replaceAll(',', '.');
+    return double.tryParse(normalized);
+  }
+
   void _onLitersChanged(String _) {
     if (_isAutoUpdating) return;
     _lastManualField = 'liters';
-    final liters = double.tryParse(_litersController.text.trim());
-    if (liters == null || liters <= 0) return;
-    final price = double.tryParse(_pricePerLiterController.text.trim());
-    final cost = double.tryParse(_costController.text.trim());
+    final liters = _parseNum(_litersController);
+    if (liters == null || liters <= 0) {
+      setState(() => _validationError = null);
+      return;
+    }
+    final price = _parseNum(_pricePerLiterController);
+    final cost = _parseNum(_costController);
 
     _isAutoUpdating = true;
     try {
@@ -1140,15 +1159,19 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
     } finally {
       _isAutoUpdating = false;
     }
+    setState(() => _validationError = null);
   }
 
   void _onPriceChanged(String _) {
     if (_isAutoUpdating) return;
     _lastManualField = 'price';
-    final price = double.tryParse(_pricePerLiterController.text.trim());
-    if (price == null || price <= 0) return;
-    final liters = double.tryParse(_litersController.text.trim());
-    final cost = double.tryParse(_costController.text.trim());
+    final price = _parseNum(_pricePerLiterController);
+    if (price == null || price <= 0) {
+      setState(() {});
+      return;
+    }
+    final liters = _parseNum(_litersController);
+    final cost = _parseNum(_costController);
 
     _isAutoUpdating = true;
     try {
@@ -1160,14 +1183,18 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
     } finally {
       _isAutoUpdating = false;
     }
+    setState(() {});
   }
 
   void _onCostChanged(String _) {
     if (_isAutoUpdating) return;
-    final cost = double.tryParse(_costController.text.trim());
-    if (cost == null || cost <= 0) return;
-    final liters = double.tryParse(_litersController.text.trim());
-    final price = double.tryParse(_pricePerLiterController.text.trim());
+    final cost = _parseNum(_costController);
+    if (cost == null || cost <= 0) {
+      setState(() {});
+      return;
+    }
+    final liters = _parseNum(_litersController);
+    final price = _parseNum(_pricePerLiterController);
 
     _isAutoUpdating = true;
     try {
@@ -1182,6 +1209,7 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
       _isAutoUpdating = false;
     }
     _lastManualField = 'cost';
+    setState(() {});
   }
 
   Future<void> _pickDate() async {
@@ -1212,7 +1240,34 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
+    final shiftGreen = RenaultSportPalette.shiftGreen(context);
+    final retro = RsRetroPalette.maybeOf(context);
     final isEdit = widget.existing != null;
+
+    final distanceVal = _parseNum(_distanceController);
+    final litersVal = _parseNum(_litersController);
+    final priceVal = _parseNum(_pricePerLiterController);
+    var costVal = _parseNum(_costController);
+    if (costVal == null &&
+        litersVal != null &&
+        litersVal > 0 &&
+        priceVal != null &&
+        priceVal > 0) {
+      costVal = litersVal * priceVal;
+    }
+    final liveKml = (distanceVal != null &&
+            distanceVal > 0 &&
+            litersVal != null &&
+            litersVal > 0)
+        ? distanceVal / litersVal
+        : null;
+    final liveCostPerKm = (distanceVal != null &&
+            distanceVal > 0 &&
+            costVal != null &&
+            costVal > 0)
+        ? costVal / distanceVal
+        : null;
+
     return AlertDialog(
       title: Text(
         isEdit
@@ -1228,11 +1283,13 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               children: [
                 Expanded(
                   child: TextField(
-                    controller: _odoController,
+                    controller: _distanceController,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() => _validationError = null),
                     decoration: InputDecoration(
-                      labelText: l10n.pick('Odómetro (km)', 'Odometer (km)'),
+                      labelText: l10n.pick('Km recorridos', 'Km driven'),
+                      hintText: '420.0',
                     ),
                   ),
                 ),
@@ -1254,7 +1311,10 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
                         const TextInputType.numberWithOptions(decimal: true),
                     onChanged: _onLitersChanged,
                     decoration: InputDecoration(
-                      labelText: l10n.pick('Litros (L)', 'Liters (L)'),
+                      labelText: l10n.pick(
+                        'Litros repostados (L)',
+                        'Liters refueled (L)',
+                      ),
                     ),
                   ),
                 ),
@@ -1272,6 +1332,43 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
                 ),
               ],
             ),
+            if (liveKml != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: retro != null
+                      ? retro.panel
+                      : shiftGreen.withValues(alpha: 0.14),
+                  borderRadius: retro != null
+                      ? BorderRadius.zero
+                      : BorderRadius.circular(10),
+                  border: Border.all(
+                    color: retro != null ? retro.ink : shiftGreen,
+                    width: 1.3,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.speed_rounded, size: 18, color: shiftGreen),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${liveKml.toStringAsFixed(1)} km/L  •  ${(100.0 / liveKml).toStringAsFixed(1)} L/100km'
+                        '${liveCostPerKm != null ? '  •  \$${liveCostPerKm.toStringAsFixed(2)}/km' : ''}',
+                        style: AppTheme.telemetryNumericStyle(
+                          fontSize: 12.5,
+                          color: retro != null ? retro.ink : shiftGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             TextField(
               controller: _costController,
@@ -1297,7 +1394,6 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               runSpacing: 6,
               children: _fuelGrades.map((grade) {
                 final selected = _selectedGrade == grade;
-                final retro = RsRetroPalette.maybeOf(context);
                 return ChoiceChip(
                   key: ValueKey<String>('fuel_grade_$grade'),
                   showCheckmark: false,
@@ -1335,19 +1431,7 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 6),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                l10n.pick(
-                  'Tanque lleno (calcula km/L)',
-                  'Full tank (calculates km/L)',
-                ),
-                style: const TextStyle(fontSize: 12.5),
-              ),
-              value: _fullTank,
-              onChanged: (v) => setState(() => _fullTank = v),
-            ),
+            const SizedBox(height: 10),
             TextField(
               controller: _stationController,
               decoration: InputDecoration(
@@ -1364,6 +1448,17 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
                 labelText: l10n.pick('Notas (opcional)', 'Notes (optional)'),
               ),
             ),
+            if (_validationError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _validationError!,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1374,12 +1469,28 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
         ),
         ElevatedButton(
           onPressed: () {
-            final liters = double.tryParse(_litersController.text.trim());
-            if (liters == null || liters <= 0) return;
-            final odo = double.tryParse(_odoController.text.trim()) ??
-                widget.initialOdometerKm;
-            var cost = double.tryParse(_costController.text.trim());
-            final price = double.tryParse(_pricePerLiterController.text.trim());
+            final distance = _parseNum(_distanceController);
+            final liters = _parseNum(_litersController);
+            if (distance == null || distance <= 0) {
+              setState(() {
+                _validationError = l10n.pick(
+                  'Ingresa los kilómetros recorridos (mayor a 0).',
+                  'Enter kilometers driven (greater than 0).',
+                );
+              });
+              return;
+            }
+            if (liters == null || liters <= 0) {
+              setState(() {
+                _validationError = l10n.pick(
+                  'Ingresa los litros repostados (mayor a 0).',
+                  'Enter liters refueled (greater than 0).',
+                );
+              });
+              return;
+            }
+            var cost = _parseNum(_costController);
+            final price = _parseNum(_pricePerLiterController);
             if (cost == null && price != null && price > 0) {
               cost = liters * price;
             }
@@ -1387,10 +1498,11 @@ class _AddFuelDialogState extends State<_AddFuelDialog> {
               id: widget.existing?.id ??
                   'FUEL-${DateTime.now().millisecondsSinceEpoch}',
               date: _selectedDate,
-              odometerKm: odo,
+              odometerKm: widget.existing?.odometerKm ?? 0.0,
+              tripDistanceKm: distance,
               liters: liters,
               totalCostMxn: cost,
-              fullTank: _fullTank,
+              fullTank: true,
               fuelGrade: _selectedGrade,
               station: _stationController.text.trim(),
               notes: _notesController.text.trim(),

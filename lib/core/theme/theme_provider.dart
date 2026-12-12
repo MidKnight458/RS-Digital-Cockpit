@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,4 +146,55 @@ class CockpitUiStyleNotifier extends Notifier<CockpitUiStyle> {
 final cockpitUiStyleProvider =
     NotifierProvider<CockpitUiStyleNotifier, CockpitUiStyle>(
   CockpitUiStyleNotifier.new,
+);
+
+/// Notifier persistente de colores RGB personalizados para **R.S. Monitor** (Oscuro y Claro).
+class RsMonitorColorsNotifier extends Notifier<RsMonitorCustomColors> {
+  static const String _prefColorsKey = 'rs_monitor_custom_colors_v1';
+
+  @override
+  RsMonitorCustomColors build() {
+    _loadSaved();
+    return RsMonitorCustomColors.defaults;
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefColorsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        state = RsMonitorCustomColors.fromJson(decoded);
+      } else if (decoded is Map) {
+        state = RsMonitorCustomColors.fromJson(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persist(RsMonitorCustomColors next) async {
+    state = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefColorsKey, jsonEncode(next.toJson()));
+    } catch (_) {}
+  }
+
+  Future<void> setDarkBg(Color c) => _persist(state.copyWith(darkBg: c));
+  Future<void> setDarkInk(Color c) => _persist(state.copyWith(darkInk: c));
+  Future<void> setLightBg(Color c) => _persist(state.copyWith(lightBg: c));
+  Future<void> setLightInk(Color c) => _persist(state.copyWith(lightInk: c));
+
+  Future<void> applyInvertedFromDark() => _persist(
+        state.copyWith(lightBg: state.darkInk, lightInk: state.darkBg),
+      );
+
+  Future<void> resetDefaults() => _persist(RsMonitorCustomColors.defaults);
+}
+
+final rsMonitorColorsProvider =
+    NotifierProvider<RsMonitorColorsNotifier, RsMonitorCustomColors>(
+  RsMonitorColorsNotifier.new,
 );
