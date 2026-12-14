@@ -1234,6 +1234,26 @@ Future<void> showRsStylePickerDialog(
   );
 }
 
+/// Presets cromáticos oficiales disponibles en el selector RGB de **R.S. Monitor**.
+const List<({String label, Color darkBg, Color darkInk})>
+    rsMonitorColorPresets = <({String label, Color darkBg, Color darkInk})>[
+  (
+    label: 'NARANJA OEM',
+    darkBg: Color(0xFF000000),
+    darkInk: Color(0xFFFF411A),
+  ),
+  (
+    label: 'ÁMBAR VDO',
+    darkBg: Color(0xFF0D0902),
+    darkInk: Color(0xFFFFB000),
+  ),
+  (
+    label: 'BLANCO / NEGRO',
+    darkBg: Color(0xFF050505),
+    darkInk: Color(0xFFF8FAFC),
+  ),
+];
+
 /// Diálogo interactivo RGB para personalizar los colores de **R.S. Monitor** (Oscuro y Claro).
 Future<void> showRsMonitorColorCustomizerDialog(
   BuildContext context,
@@ -1243,38 +1263,9 @@ Future<void> showRsMonitorColorCustomizerDialog(
   var editingDark = Theme.of(context).brightness == Brightness.dark;
   var editingInk = true;
 
-  const presets = <({String label, Color darkBg, Color darkInk})>[
-    (
-      label: 'NARANJA OEM',
-      darkBg: Color(0xFF090604),
-      darkInk: Color(0xFFFF651A),
-    ),
-    (
-      label: 'VERDE R.S.',
-      darkBg: Color(0xFF040B06),
-      darkInk: Color(0xFF00FF66),
-    ),
-    (
-      label: 'ROJO TROPHY',
-      darkBg: Color(0xFF0C0405),
-      darkInk: Color(0xFFFF2A44),
-    ),
-    (
-      label: 'AZUL CUP',
-      darkBg: Color(0xFF040812),
-      darkInk: Color(0xFF38BDF8),
-    ),
-    (
-      label: 'ÁMBAR VDO',
-      darkBg: Color(0xFF0D0902),
-      darkInk: Color(0xFFFFB000),
-    ),
-    (
-      label: 'BLANCO / NEGRO',
-      darkBg: Color(0xFF050505),
-      darkInk: Color(0xFFF8FAFC),
-    ),
-  ];
+  unawaited(ref.read(rsMonitorSyncedPresetProvider.notifier).syncNow());
+
+  const presets = rsMonitorColorPresets;
 
   await showDialog<void>(
     context: context,
@@ -1285,6 +1276,9 @@ Future<void> showRsMonitorColorCustomizerDialog(
             builder: (ctx, dialogRef, _) {
               final colors = dialogRef.watch(rsMonitorColorsProvider);
               final notifier = dialogRef.read(rsMonitorColorsProvider.notifier);
+              final syncedState =
+                  dialogRef.watch(rsMonitorSyncedPresetProvider);
+              final syncedPreset = syncedState.preset;
               final dialogRetro = RsRetroPalette.maybeOf(ctx);
               final primary =
                   dialogRetro?.ink ?? Theme.of(ctx).colorScheme.primary;
@@ -1482,6 +1476,7 @@ Future<void> showRsMonitorColorCustomizerDialog(
                           max: 255,
                           divisions: 255,
                           onChanged: (v) => onChanged(v.round().clamp(0, 255)),
+                          onChangeEnd: (_) => TactileSoundHook.playTap(),
                         ),
                       ),
                     ),
@@ -1653,41 +1648,138 @@ Future<void> showRsMonitorColorCustomizerDialog(
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: presets.map((p) {
-                            final pBg = editingDark ? p.darkBg : p.darkInk;
-                            final pInk = editingDark ? p.darkInk : p.darkBg;
-                            return InkWell(
-                              onTap: () {
-                                dialogRef
-                                    .read(tactileSoundProvider.notifier)
-                                    .playTap();
-                                if (editingDark) {
-                                  notifier.setDarkBg(pBg);
-                                  notifier.setDarkInk(pInk);
-                                } else {
-                                  notifier.setLightBg(pBg);
-                                  notifier.setLightInk(pInk);
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: pBg,
-                                  border: Border.all(color: pInk, width: 1.4),
-                                ),
-                                child: Text(
-                                  p.label,
-                                  style: AppTheme.rsMatrixStyle(
-                                    fontSize: 10.5,
-                                    color: pInk,
+                          children: [
+                            ...presets.map((p) {
+                              final pBg = editingDark ? p.darkBg : p.darkInk;
+                              final pInk = editingDark ? p.darkInk : p.darkBg;
+                              return InkWell(
+                                onTap: () {
+                                  dialogRef
+                                      .read(tactileSoundProvider.notifier)
+                                      .playTap();
+                                  if (editingDark) {
+                                    notifier.setDarkBg(pBg);
+                                    notifier.setDarkInk(pInk);
+                                  } else {
+                                    notifier.setLightBg(pBg);
+                                    notifier.setLightInk(pInk);
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: pBg,
+                                    border: Border.all(color: pInk, width: 1.4),
+                                  ),
+                                  child: Text(
+                                    p.label,
+                                    style: AppTheme.rsMatrixStyle(
+                                      fontSize: 10.5,
+                                      color: pInk,
+                                    ),
                                   ),
                                 ),
+                              );
+                            }),
+                            if (syncedPreset != null)
+                              Builder(
+                                builder: (_) {
+                                  final myBg = editingDark
+                                      ? syncedPreset.colors.darkBg
+                                      : syncedPreset.colors.lightBg;
+                                  final myInk = editingDark
+                                      ? syncedPreset.colors.darkInk
+                                      : syncedPreset.colors.lightInk;
+                                  return InkWell(
+                                    onTap: () {
+                                      dialogRef
+                                          .read(tactileSoundProvider.notifier)
+                                          .playTap();
+                                      notifier.applyColors(syncedPreset.colors);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: myBg,
+                                        border: Border.all(
+                                          color: myInk,
+                                          width: 1.8,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            syncedPreset.syncedToCloud
+                                                ? Icons.cloud_done_rounded
+                                                : Icons.cloud_off_rounded,
+                                            size: 12,
+                                            color: myInk,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            l10n.pick('MI PRESET', 'MY PRESET'),
+                                            style: AppTheme.rsMatrixStyle(
+                                              fontSize: 10.5,
+                                              color: myInk,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          }).toList(),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            dialogRef
+                                .read(tactileSoundProvider.notifier)
+                                .playTap();
+                            dialogRef
+                                .read(rsMonitorSyncedPresetProvider.notifier)
+                                .savePreset(colors);
+                          },
+                          icon: const Icon(
+                            Icons.bookmark_add_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            l10n.pick(
+                              'GUARDAR EN MI PRESET',
+                              'SAVE TO MY PRESET',
+                            ),
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          syncedState.isSyncing
+                              ? l10n.pick(
+                                  'Sincronizando preset con la nube...',
+                                  'Syncing preset with cloud...',
+                                )
+                              : (syncedState.statusMessage ??
+                                  l10n.pick(
+                                    'Guarda tus colores Oscuro y Claro actuales para sincronizarlos entre dispositivos.',
+                                    'Save your current Dark & Light colors to sync across devices.',
+                                  )),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: dialogRetro?.muted ??
+                                Theme.of(ctx)
+                                    .colorScheme
+                                    .onSurface
+                                    .withValues(alpha: 0.72),
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Row(

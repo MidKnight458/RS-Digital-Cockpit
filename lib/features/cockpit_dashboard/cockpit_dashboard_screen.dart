@@ -9,9 +9,11 @@ import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
+import '../rs_monitor/providers/rs_driving_eco_provider.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
 import '../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../rs_monitor/services/tactile_sound_service.dart';
+import '../rs_monitor/widgets/driving_eco_modern_panel.dart';
 import '../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../settings/screens/settings_hub_screen.dart';
@@ -28,9 +30,11 @@ import 'widgets/dtc_diagnostic_sheet.dart';
 import 'widgets/launcher_dock_widget.dart';
 
 /// Página activa dentro de la tarjeta deslizable de Cockpit:
-/// - `rpmOnly`: 100% ancho de banda K-Line al tacómetro de RPM.
-/// - `engineGauges`: 0% carga de RPM; 100% a mini-gauges de parámetros del motor.
+/// - `drivingEco`: Renault Driving Eco² (izquierda).
+/// - `rpmOnly`: Centro por defecto, 100% ancho de banda K-Line al tacómetro de RPM.
+/// - `engineGauges`: Derecha, 0% carga de RPM; 100% a mini-gauges de parámetros del motor.
 enum CockpitClusterPage {
+  drivingEco,
   rpmOnly,
   engineGauges,
 }
@@ -49,10 +53,7 @@ final cockpitClusterPageProvider =
 
 final cockpitPageControllerProvider =
     Provider.autoDispose<PageController>((ref) {
-  final initialPage =
-      ref.read(cockpitClusterPageProvider) == CockpitClusterPage.rpmOnly
-          ? 0
-          : 1;
+  final initialPage = ref.read(cockpitClusterPageProvider).index;
   final controller = PageController(initialPage: initialPage);
   ref.onDispose(controller.dispose);
   return controller;
@@ -90,9 +91,11 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
           activeTab == CockpitSectionTab.trackMapGps)) {
     nextProfile = ObdPollingProfile.rsMonitorFast;
   } else if (activeTab == CockpitSectionTab.cockpitHud) {
-    nextProfile = clusterPage == CockpitClusterPage.rpmOnly
-        ? ObdPollingProfile.rpmOnly
-        : ObdPollingProfile.engineParameters;
+    nextProfile = switch (clusterPage) {
+      CockpitClusterPage.drivingEco => ObdPollingProfile.rsMonitorFast,
+      CockpitClusterPage.rpmOnly => ObdPollingProfile.rpmOnly,
+      CockpitClusterPage.engineGauges => ObdPollingProfile.engineParameters,
+    };
   } else {
     nextProfile = ObdPollingProfile.backgroundMinimal;
   }
@@ -138,18 +141,21 @@ class _CockpitDashboardScreenState
       return;
     }
 
-    // 2. Si está en modo R.S. Monitor, cerrar Fuerzas G o volver a Instrumentos
+    // 2. Si está en modo R.S. Monitor, cerrar Fuerzas G o volver a Instrumentos (centro)
     if (uiStyle.isRetroRs && activeTab == CockpitSectionTab.cockpitHud) {
       if (ref.read(rsGForcesOverlayOpenProvider)) {
         ref.read(rsGForcesOverlayOpenProvider.notifier).close();
         return;
       }
-      if (ref.read(rsCockpitPageProvider) != 0) {
-        ref.read(rsCockpitPageProvider.notifier).selectPage(0);
+      if (ref.read(rsCockpitPageProvider) !=
+          RsCockpitPageNotifier.instrumentsPage) {
+        ref
+            .read(rsCockpitPageProvider.notifier)
+            .selectPage(RsCockpitPageNotifier.instrumentsPage);
         final ctrl = ref.read(rsCockpitPageControllerProvider);
         if (ctrl.hasClients) {
           ctrl.animateToPage(
-            0,
+            RsCockpitPageNotifier.instrumentsPage,
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
           );
@@ -158,17 +164,16 @@ class _CockpitDashboardScreenState
       }
     }
 
-    // 3. Si está en Cockpit moderno viendo parámetros de motor, regresar al tacómetro
+    // 3. Si está en Cockpit moderno viendo Eco o Parámetros de motor, regresar al tacómetro (centro)
     if (activeTab == CockpitSectionTab.cockpitHud &&
-        ref.read(cockpitClusterPageProvider) ==
-            CockpitClusterPage.engineGauges) {
+        ref.read(cockpitClusterPageProvider) != CockpitClusterPage.rpmOnly) {
       ref
           .read(cockpitClusterPageProvider.notifier)
           .selectPage(CockpitClusterPage.rpmOnly);
       final ctrl = ref.read(cockpitPageControllerProvider);
       if (ctrl.hasClients) {
         ctrl.animateToPage(
-          0,
+          CockpitClusterPage.rpmOnly.index,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
@@ -216,6 +221,7 @@ class _CockpitDashboardScreenState
     ref.watch(obdPollingProfileSyncProvider);
     ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
     ref.watch(tripSessionProvider.select((s) => s.startedAt));
+    ref.watch(drivingEcoProvider.select((s) => s.hasSamples));
 
     return PopScope(
       canPop: false,
@@ -887,7 +893,7 @@ class _LandscapeModularCockpitView extends ConsumerWidget {
     final ctrl = ref.read(cockpitPageControllerProvider);
     if (ctrl.hasClients) {
       ctrl.animateToPage(
-        1,
+        CockpitClusterPage.engineGauges.index,
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
@@ -961,7 +967,7 @@ class _CompactModularCockpitView extends ConsumerWidget {
     final ctrl = ref.read(cockpitPageControllerProvider);
     if (ctrl.hasClients) {
       ctrl.animateToPage(
-        1,
+        CockpitClusterPage.engineGauges.index,
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
@@ -1005,8 +1011,9 @@ class _CompactModularCockpitView extends ConsumerWidget {
 }
 
 /// Tarjeta ampliada y deslizable del Cockpit:
-/// - Página 0: Tacómetro 100% RPM (`010C1`), liberando carga Bluetooth.
-/// - Página 1: Mini-gauges radiales de parámetros del motor (0% carga de RPM).
+/// - Página 0 (izquierda): Renault Driving Eco².
+/// - Página 1 (centro por defecto): Tacómetro 100% RPM (`010C1`), liberando carga Bluetooth.
+/// - Página 2 (derecha): Mini-gauges radiales de parámetros del motor (0% carga de RPM).
 class _SwipeableTelemetryClusterCard extends ConsumerWidget {
   const _SwipeableTelemetryClusterCard();
 
@@ -1015,7 +1022,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
     final controller = ref.read(cockpitPageControllerProvider);
     if (controller.hasClients) {
       controller.animateToPage(
-        target == CockpitClusterPage.rpmOnly ? 0 : 1,
+        target.index,
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
@@ -1029,7 +1036,9 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
     final pageController = ref.watch(cockpitPageControllerProvider);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isEcoPage = activePage == CockpitClusterPage.drivingEco;
     final isRpmPage = activePage == CockpitClusterPage.rpmOnly;
+    final isGaugesPage = activePage == CockpitClusterPage.engineGauges;
 
     return Card(
       child: Padding(
@@ -1039,6 +1048,15 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
             // Barra compacta solo con iconos, editor de tarjetas e indicador de páginas (sin Hz)
             Row(
               children: [
+                _ClusterModeIconPill(
+                  icon: Icons.eco_rounded,
+                  tooltip: 'Renault Driving Eco²',
+                  selected: isEcoPage,
+                  primary: primary,
+                  isDark: isDark,
+                  onTap: () => _goToPage(ref, CockpitClusterPage.drivingEco),
+                ),
+                const SizedBox(width: 6),
                 _ClusterModeIconPill(
                   icon: Icons.speed_rounded,
                   tooltip: l10n.pick('Tacómetro RPM', 'RPM Tachometer'),
@@ -1052,7 +1070,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
                   icon: Icons.tune_rounded,
                   tooltip:
                       l10n.pick('Parámetros del motor', 'Engine parameters'),
-                  selected: !isRpmPage,
+                  selected: isGaugesPage,
                   primary: primary,
                   isDark: isDark,
                   onTap: () => _goToPage(ref, CockpitClusterPage.engineGauges),
@@ -1088,9 +1106,11 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    _PageDot(active: isEcoPage, primary: primary),
+                    const SizedBox(width: 4),
                     _PageDot(active: isRpmPage, primary: primary),
                     const SizedBox(width: 4),
-                    _PageDot(active: !isRpmPage, primary: primary),
+                    _PageDot(active: isGaugesPage, primary: primary),
                   ],
                 ),
               ],
@@ -1102,13 +1122,14 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
               child: PageView(
                 controller: pageController,
                 onPageChanged: (index) {
+                  final safeIndex =
+                      index.clamp(0, CockpitClusterPage.values.length - 1);
                   ref.read(cockpitClusterPageProvider.notifier).selectPage(
-                        index == 0
-                            ? CockpitClusterPage.rpmOnly
-                            : CockpitClusterPage.engineGauges,
+                        CockpitClusterPage.values[safeIndex],
                       );
                 },
                 children: const [
+                  DrivingEcoModernPanel(),
                   _LiveTachometerHost(),
                   _LiveEngineGaugesHost(),
                 ],

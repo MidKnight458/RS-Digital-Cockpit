@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../rs_monitor/services/tactile_sound_service.dart';
 import '../settings/models/app_settings_models.dart';
 import '../settings/providers/app_settings_provider.dart';
 
@@ -827,6 +828,9 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               onChanged: state.durationMs > 0
                                   ? (val) => notifier.seekToRatio(val)
                                   : null,
+                              onChangeEnd: state.durationMs > 0
+                                  ? (_) => TactileSoundHook.playTap()
+                                  : null,
                             ),
                           ),
                           Padding(
@@ -1358,6 +1362,7 @@ class _VolumeBarWithLeftAtt extends StatelessWidget {
                       max: 1.0,
                       divisions: state.maxStep > 0 ? state.maxStep : 15,
                       onChanged: (val) => notifier.setTabletVolume(val),
+                      onChangeEnd: (_) => TactileSoundHook.playTap(),
                     ),
                   ),
                 ),

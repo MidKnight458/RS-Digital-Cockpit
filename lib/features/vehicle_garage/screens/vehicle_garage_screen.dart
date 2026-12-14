@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth_profile/screens/pilot_profile_screen.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../models/vehicle_garage_models.dart';
 import '../providers/vehicle_garage_providers.dart';
@@ -118,661 +119,608 @@ class VehicleGarageScreen extends ConsumerWidget {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(14),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1180),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. Cabecera del vehículo
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1. Cabecera del vehículo
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.garage_rounded, color: primary, size: 28),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  config.vehicleName.toUpperCase(),
-                                  style: AppTheme.renaultSportHeaderStyle(
-                                    fontSize: 16,
-                                    color: primary,
-                                  ),
-                                ),
-                                Text(
-                                  '${config.plateOrVin} • ${currentOdoKm.toStringAsFixed(1)} km',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
+                      Icon(Icons.garage_rounded, color: primary, size: 28),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              config.vehicleName.toUpperCase(),
+                              style: AppTheme.renaultSportHeaderStyle(
+                                fontSize: 16,
+                                color: primary,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => ref
-                                .read(cockpitTabProvider.notifier)
-                                .openSettingsCategory(
-                                  SettingsCategory.vehicleEngine,
-                                ),
-                            icon: const Icon(Icons.tune_rounded, size: 16),
-                            label: Text(
-                              l10n.pick('AJUSTES MOTOR', 'ENGINE SETTINGS'),
+                            Text(
+                              '${config.plateOrVin} • ${currentOdoKm.toStringAsFixed(1)} km',
+                              style: const TextStyle(fontSize: 12),
                             ),
-                          ),
-                          ElevatedButton.icon(
-                            onPressed: () => _openEditVehicleIdentityDialog(
-                              context,
-                              garageNotifier,
-                              config,
-                            ),
-                            icon: const Icon(Icons.edit_rounded, size: 16),
-                            label: Text(
-                              l10n.pick('EDITAR VEHÍCULO', 'EDIT VEHICLE'),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => ref
+                            .read(cockpitTabProvider.notifier)
+                            .openSettingsCategory(
+                              SettingsCategory.vehicleEngine,
+                            ),
+                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        label: Text(
+                          l10n.pick('AJUSTES MOTOR', 'ENGINE SETTINGS'),
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () => _openEditVehicleIdentityDialog(
+                          context,
+                          garageNotifier,
+                          config,
+                        ),
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                        label: Text(
+                          l10n.pick('EDITAR VEHÍCULO', 'EDIT VEHICLE'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
+            ),
+          ),
 
-              const SizedBox(height: 12),
+          const SizedBox(height: 12),
 
-              // 2. Odómetro Automático e Intervalos de Servicio Programados
-              const OdometerMaintenanceCard(),
+          // 2. Odómetro Automático e Intervalos de Servicio Programados
+          const OdometerMaintenanceCard(),
 
-              const SizedBox(height: 12),
+          const SizedBox(height: 12),
 
-              // 3. Bitácora de Mantenimiento + Registro de Combustible (2 columnas en horizontal)
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 820;
+          // 3. Bitácora de Mantenimiento y Registro de Combustible en ancho completo (una debajo de otra)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        l10n.pick(
+                          'BITÁCORA DE MANTENIMIENTO (${garageState.maintenanceLogs.length})',
+                          'MAINTENANCE LOG (${garageState.maintenanceLogs.length})',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () => _openAddMaintenanceDialog(
+                          context,
+                          garageNotifier,
+                          currentOdoKm,
+                        ),
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: Text(
+                          l10n.pick('AGREGAR SERVICIO', 'ADD SERVICE'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (garageState.maintenanceLogs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          l10n.pick(
+                            'Sin servicios registrados aún. Registra cambios de aceite, bujías, distribución o frenos.',
+                            'No maintenance records yet. Log oil changes, spark plugs, timing belt or brakes.',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    )
+                  else
+                    Column(
+                      children: garageState.maintenanceLogs.map((entry) {
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            backgroundColor: primary.withValues(alpha: 0.16),
+                            child: Icon(
+                              entry.category.icon,
+                              size: 19,
+                              color: primary,
+                            ),
+                          ),
+                          title: Text(
+                            entry.title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${_formatDate(entry.date)} • ${entry.odometerKm.toStringAsFixed(0)} km'
+                            '${entry.costMxn != null ? ' • \$${entry.costMxn!.toStringAsFixed(0)}' : ''}'
+                            '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: IconButton(
+                            tooltip: l10n.pick(
+                              'Eliminar registro',
+                              'Delete entry',
+                            ),
+                            onPressed: () =>
+                                garageNotifier.deleteMaintenanceLog(
+                              entry.id,
+                            ),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                ],
+              ),
+            ),
+          ),
 
-                  final maintenanceCard = Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.spaceBetween,
+          const SizedBox(height: 12),
+
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        l10n.pick(
+                          'COMBUSTIBLE Y RENDIMIENTO',
+                          'FUEL & EFFICIENCY',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: shiftGreen,
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () => _openAddFuelDialog(
+                          context,
+                          garageNotifier,
+                          currentOdoKm,
+                          suggestedPricePerLiter: suggestedPrice,
+                        ),
+                        icon: const Icon(
+                          Icons.local_gas_station_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          l10n.pick('REGISTRAR CARGA', 'ADD FILL-UP'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Barra de autonomía estimada y capacidad configurable del tanque
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: insetBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: insetBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.local_gas_station_rounded,
+                              size: 16,
+                              color: shiftGreen,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                l10n.pick(
+                                  'AUTONOMÍA ESTIMADA',
+                                  'ESTIMATED RANGE',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: subtleText,
+                                  letterSpacing: 0.7,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _openEditTankCapacityDialog(
+                                context,
+                                garageNotifier,
+                                config,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: primary.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: primary.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${config.fuelTankCapacityLiters.toStringAsFixed(0)} L',
+                                      style: AppTheme.telemetryNumericStyle(
+                                        fontSize: 11,
+                                        color: primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.edit_rounded,
+                                      size: 12,
+                                      color: primary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        if (fuelSummary.estimatedRemainingRangeKm != null) ...[
+                          Builder(
+                            builder: (context) {
+                              final ratio =
+                                  fuelSummary.estimatedFuelRemainingRatio ??
+                                      1.0;
+                              final barColor = ratio < 0.2
+                                  ? Theme.of(context).colorScheme.error
+                                  : (ratio < 0.4 ? accentGold : shiftGreen);
+                              final pct = (ratio * 100).round();
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.baseline,
+                                    textBaseline: TextBaseline.alphabetic,
+                                    children: [
+                                      Text(
+                                        '~${fuelSummary.estimatedRemainingRangeKm!.toStringAsFixed(0)} km',
+                                        style: AppTheme.digitalDisplayStyle(
+                                          fontSize: 22,
+                                          color: barColor,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '/ ${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km (${l10n.pick('tanque', 'tank')} $pct%)',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: subtleText,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(5),
+                                    child: LinearProgressIndicator(
+                                      value: ratio,
+                                      minHeight: 7,
+                                      backgroundColor:
+                                          barColor.withValues(alpha: 0.14),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        barColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ] else if (fuelSummary.estimatedFullTankRangeKm != null)
+                          Text(
+                            '~${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km ${l10n.pick('por tanque lleno', 'per full tank')} (${config.fuelTankCapacityLiters.toStringAsFixed(0)} L)',
+                            style: AppTheme.telemetryNumericStyle(
+                              fontSize: 13,
+                              color: shiftGreen,
+                            ),
+                          )
+                        else
+                          Text(
+                            l10n.pick(
+                              'Registra 2 cargas llenas para calcular autonomía estimada del tanque.',
+                              'Log 2 full-tank fill-ups to estimate remaining tank range.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: subtleText,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _GarageStatChip(
+                        label: l10n.pick('ÚLTIMO', 'LAST'),
+                        value: fuelSummary.lastKmPerLiter != null
+                            ? '${fuelSummary.lastKmPerLiter!.toStringAsFixed(1)} km/L • ${(100.0 / fuelSummary.lastKmPerLiter!).toStringAsFixed(1)} L/100'
+                            : '--',
+                        color: shiftGreen,
+                      ),
+                      _GarageStatChip(
+                        label: l10n.pick('PROMEDIO', 'AVERAGE'),
+                        value: fuelSummary.averageKmPerLiter != null
+                            ? '${fuelSummary.averageKmPerLiter!.toStringAsFixed(1)} km/L'
+                            : '--',
+                        color: primary,
+                      ),
+                      if (fuelSummary.bestKmPerLiter != null)
+                        _GarageStatChip(
+                          label: l10n.pick('MEJOR', 'BEST'),
+                          value:
+                              '${fuelSummary.bestKmPerLiter!.toStringAsFixed(1)} km/L',
+                          color: shiftGreen,
+                        ),
+                      _GarageStatChip(
+                        label: l10n.pick('COSTO / KM', 'COST / KM'),
+                        value: fuelSummary.costPerKmMxn != null
+                            ? '\$${fuelSummary.costPerKmMxn!.toStringAsFixed(2)}/km'
+                            : '--',
+                        color: accentGold,
+                      ),
+                      _GarageStatChip(
+                        label: l10n.pick('PRECIO / L', 'PRICE / L'),
+                        value: suggestedPrice != null
+                            ? '\$${suggestedPrice.toStringAsFixed(2)}/L'
+                            : '--',
+                        color: accentCyan,
+                      ),
+                      _GarageStatChip(
+                        label: l10n.pick('ESTE MES', 'THIS MONTH'),
+                        value:
+                            '\$${fuelSummary.currentMonthSpentMxn.toStringAsFixed(0)} (${fuelSummary.currentMonthLiters.toStringAsFixed(0)}L)',
+                        color: primary,
+                      ),
+                      _GarageStatChip(
+                        label: l10n.pick('LITROS', 'LITERS'),
+                        value:
+                            '${fuelSummary.totalLiters.toStringAsFixed(1)} L',
+                        color: accentGold,
+                      ),
+                      if (fuelSummary.totalDistanceLoggedKm > 0)
+                        _GarageStatChip(
+                          label: l10n.pick('KM REC.', 'KM DRIVEN'),
+                          value:
+                              '${fuelSummary.totalDistanceLoggedKm.toStringAsFixed(0)} km',
+                          color: shiftGreen,
+                        ),
+                      _GarageStatChip(
+                        label: l10n.pick('GASTO TOTAL', 'TOTAL COST'),
+                        value:
+                            '\$${fuelSummary.totalFuelSpentMxn.toStringAsFixed(0)}',
+                        color: accentCyan,
+                      ),
+                    ],
+                  ),
+                  if (fuelSummary.trendPoints.length >= 2) ...[
+                    const SizedBox(height: 12),
+                    _FuelTrendChart(
+                      points: fuelSummary.trendPoints,
+                      averageKmPerLiter: fuelSummary.averageKmPerLiter,
+                      lineColor: shiftGreen,
+                      averageColor: accentGold,
+                      bgColor: insetBg,
+                      borderColor: insetBorder,
+                      subtleTextColor: subtleText,
+                      title: l10n.pick(
+                        'TENDENCIA DE RENDIMIENTO (KM/L)',
+                        'EFFICIENCY TREND (KM/L)',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  if (garageState.fuelLogs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          l10n.pick(
+                            'Registra tus km recorridos y litros repostados para calcular al instante tu rendimiento en km/L, L/100km y costo por kilómetro sin depender de OBD2.',
+                            'Log your trip km driven and liters refueled to instantly calculate km/L, L/100km and cost per km without relying on OBD2.',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    )
+                  else
+                    Column(
+                      children: garageState.fuelLogs.map((entry) {
+                        final kml = fuelSummary.perEntryKmPerLiter[entry.id];
+                        final pricePerL = entry.pricePerLiter;
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            backgroundColor: shiftGreen.withValues(alpha: 0.16),
+                            child: Icon(
+                              Icons.local_gas_station_rounded,
+                              size: 19,
+                              color: shiftGreen,
+                            ),
+                          ),
+                          title: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                l10n.pick(
-                                  'BITÁCORA DE MANTENIMIENTO (${garageState.maintenanceLogs.length})',
-                                  'MAINTENANCE LOG (${garageState.maintenanceLogs.length})',
-                                ),
-                                style: AppTheme.renaultSportHeaderStyle(
-                                  fontSize: 15,
-                                  color: primary,
-                                ),
-                              ),
-                              ElevatedButton.icon(
-                                onPressed: () => _openAddMaintenanceDialog(
-                                  context,
-                                  garageNotifier,
-                                  currentOdoKm,
-                                ),
-                                icon: const Icon(Icons.add_rounded, size: 17),
-                                label: Text(
-                                  l10n.pick('AGREGAR SERVICIO', 'ADD SERVICE'),
+                                entry.tripDistanceKm != null &&
+                                        entry.tripDistanceKm! > 0
+                                    ? '${entry.tripDistanceKm!.toStringAsFixed(1)} km • ${entry.liters.toStringAsFixed(2)} L'
+                                        '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}'
+                                    : '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
+                                        '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (garageState.maintenanceLogs.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 20),
-                              child: Center(
-                                child: Text(
-                                  l10n.pick(
-                                    'Sin servicios registrados aún. Registra cambios de aceite, bujías, distribución o frenos.',
-                                    'No maintenance records yet. Log oil changes, spark plugs, timing belt or brakes.',
+                              if (entry.fuelGrade.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
                                   ),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                              ),
-                            )
-                          else
-                            Column(
-                              children:
-                                  garageState.maintenanceLogs.map((entry) {
-                                return ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: CircleAvatar(
-                                    backgroundColor:
-                                        primary.withValues(alpha: 0.16),
-                                    child: Icon(
-                                      entry.category.icon,
-                                      size: 19,
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: primary.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${entry.fuelGrade} OCT',
+                                    style: AppTheme.telemetryNumericStyle(
+                                      fontSize: 9.5,
                                       color: primary,
                                     ),
                                   ),
-                                  title: Text(
-                                    entry.title,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    '${_formatDate(entry.date)} • ${entry.odometerKm.toStringAsFixed(0)} km'
-                                    '${entry.costMxn != null ? ' • \$${entry.costMxn!.toStringAsFixed(0)}' : ''}'
-                                    '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  trailing: IconButton(
-                                    tooltip: l10n.pick(
-                                      'Eliminar registro',
-                                      'Delete entry',
-                                    ),
-                                    onPressed: () => garageNotifier
-                                        .deleteMaintenanceLog(entry.id),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-
-                  final fuelCard = Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                                ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${_formatDate(entry.date)}'
+                            '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)}' : ''}'
+                            '${pricePerL != null ? ' (\$${pricePerL.toStringAsFixed(2)}/L)' : ''}'
+                            '${(entry.tripDistanceKm == null || entry.tripDistanceKm! <= 0) ? (entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}') : ''}'
+                            '${kml != null ? ' • ${(100.0 / kml).toStringAsFixed(1)} L/100' : ''}'
+                            '${entry.station.isNotEmpty ? ' • ${entry.station}' : ''}'
+                            '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                l10n.pick(
-                                  'COMBUSTIBLE Y RENDIMIENTO',
-                                  'FUEL & EFFICIENCY',
+                              IconButton(
+                                tooltip: l10n.pick(
+                                  'Editar carga',
+                                  'Edit fill-up',
                                 ),
-                                style: AppTheme.renaultSportHeaderStyle(
-                                  fontSize: 15,
-                                  color: shiftGreen,
-                                ),
-                              ),
-                              ElevatedButton.icon(
                                 onPressed: () => _openAddFuelDialog(
                                   context,
                                   garageNotifier,
                                   currentOdoKm,
+                                  existing: entry,
                                   suggestedPricePerLiter: suggestedPrice,
                                 ),
                                 icon: const Icon(
-                                  Icons.local_gas_station_rounded,
-                                  size: 17,
-                                ),
-                                label: Text(
-                                  l10n.pick('REGISTRAR CARGA', 'ADD FILL-UP'),
+                                  Icons.edit_outlined,
+                                  size: 19,
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          // Barra de autonomía estimada y capacidad configurable del tanque
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: insetBg,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: insetBorder),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.local_gas_station_rounded,
-                                      size: 16,
-                                      color: shiftGreen,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
+                              IconButton(
+                                tooltip: l10n.pick(
+                                  'Eliminar carga',
+                                  'Delete fill-up',
+                                ),
+                                onPressed: () async {
+                                  await garageNotifier.deleteFuelLog(entry.id);
+                                  if (!context.mounted) return;
+                                  final messenger =
+                                      ScaffoldMessenger.of(context);
+                                  messenger.clearSnackBars();
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
                                         l10n.pick(
-                                          'AUTONOMÍA ESTIMADA',
-                                          'ESTIMATED RANGE',
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: subtleText,
-                                          letterSpacing: 0.7,
+                                          'Carga eliminada (${entry.liters.toStringAsFixed(1)} L)',
+                                          'Fill-up deleted (${entry.liters.toStringAsFixed(1)} L)',
                                         ),
                                       ),
-                                    ),
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(8),
-                                      onTap: () => _openEditTankCapacityDialog(
-                                        context,
-                                        garageNotifier,
-                                        config,
-                                      ),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
+                                      action: SnackBarAction(
+                                        label: l10n.pick(
+                                          'DESHACER',
+                                          'UNDO',
                                         ),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              primary.withValues(alpha: 0.12),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color:
-                                                primary.withValues(alpha: 0.35),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              '${config.fuelTankCapacityLiters.toStringAsFixed(0)} L',
-                                              style: AppTheme
-                                                  .telemetryNumericStyle(
-                                                fontSize: 11,
-                                                color: primary,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Icon(
-                                              Icons.edit_rounded,
-                                              size: 12,
-                                              color: primary,
-                                            ),
-                                          ],
-                                        ),
+                                        onPressed: () {
+                                          garageNotifier.addFuelLog(entry);
+                                        },
                                       ),
                                     ),
-                                  ],
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
                                 ),
-                                const SizedBox(height: 6),
-                                if (fuelSummary.estimatedRemainingRangeKm !=
-                                    null) ...[
-                                  Builder(
-                                    builder: (context) {
-                                      final ratio = fuelSummary
-                                              .estimatedFuelRemainingRatio ??
-                                          1.0;
-                                      final barColor = ratio < 0.2
-                                          ? Theme.of(context).colorScheme.error
-                                          : (ratio < 0.4
-                                              ? accentGold
-                                              : shiftGreen);
-                                      final pct = (ratio * 100).round();
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.baseline,
-                                            textBaseline:
-                                                TextBaseline.alphabetic,
-                                            children: [
-                                              Text(
-                                                '~${fuelSummary.estimatedRemainingRangeKm!.toStringAsFixed(0)} km',
-                                                style: AppTheme
-                                                    .digitalDisplayStyle(
-                                                  fontSize: 22,
-                                                  color: barColor,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  '/ ${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km (${l10n.pick('tanque', 'tank')} $pct%)',
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: subtleText,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 6),
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(5),
-                                            child: LinearProgressIndicator(
-                                              value: ratio,
-                                              minHeight: 7,
-                                              backgroundColor: barColor
-                                                  .withValues(alpha: 0.14),
-                                              valueColor:
-                                                  AlwaysStoppedAnimation<Color>(
-                                                barColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ] else if (fuelSummary
-                                        .estimatedFullTankRangeKm !=
-                                    null)
-                                  Text(
-                                    '~${fuelSummary.estimatedFullTankRangeKm!.toStringAsFixed(0)} km ${l10n.pick('por tanque lleno', 'per full tank')} (${config.fuelTankCapacityLiters.toStringAsFixed(0)} L)',
-                                    style: AppTheme.telemetryNumericStyle(
-                                      fontSize: 13,
-                                      color: shiftGreen,
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    l10n.pick(
-                                      'Registra 2 cargas llenas para calcular autonomía estimada del tanque.',
-                                      'Log 2 full-tank fill-ups to estimate remaining tank range.',
-                                    ),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: subtleText,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            children: [
-                              _GarageStatChip(
-                                label: l10n.pick('ÚLTIMO', 'LAST'),
-                                value: fuelSummary.lastKmPerLiter != null
-                                    ? '${fuelSummary.lastKmPerLiter!.toStringAsFixed(1)} km/L • ${(100.0 / fuelSummary.lastKmPerLiter!).toStringAsFixed(1)} L/100'
-                                    : '--',
-                                color: shiftGreen,
-                              ),
-                              _GarageStatChip(
-                                label: l10n.pick('PROMEDIO', 'AVERAGE'),
-                                value: fuelSummary.averageKmPerLiter != null
-                                    ? '${fuelSummary.averageKmPerLiter!.toStringAsFixed(1)} km/L'
-                                    : '--',
-                                color: primary,
-                              ),
-                              if (fuelSummary.bestKmPerLiter != null)
-                                _GarageStatChip(
-                                  label: l10n.pick('MEJOR', 'BEST'),
-                                  value:
-                                      '${fuelSummary.bestKmPerLiter!.toStringAsFixed(1)} km/L',
-                                  color: shiftGreen,
-                                ),
-                              _GarageStatChip(
-                                label: l10n.pick('COSTO / KM', 'COST / KM'),
-                                value: fuelSummary.costPerKmMxn != null
-                                    ? '\$${fuelSummary.costPerKmMxn!.toStringAsFixed(2)}/km'
-                                    : '--',
-                                color: accentGold,
-                              ),
-                              _GarageStatChip(
-                                label: l10n.pick('PRECIO / L', 'PRICE / L'),
-                                value: suggestedPrice != null
-                                    ? '\$${suggestedPrice.toStringAsFixed(2)}/L'
-                                    : '--',
-                                color: accentCyan,
-                              ),
-                              _GarageStatChip(
-                                label: l10n.pick('ESTE MES', 'THIS MONTH'),
-                                value:
-                                    '\$${fuelSummary.currentMonthSpentMxn.toStringAsFixed(0)} (${fuelSummary.currentMonthLiters.toStringAsFixed(0)}L)',
-                                color: primary,
-                              ),
-                              _GarageStatChip(
-                                label: l10n.pick('LITROS', 'LITERS'),
-                                value:
-                                    '${fuelSummary.totalLiters.toStringAsFixed(1)} L',
-                                color: accentGold,
-                              ),
-                              if (fuelSummary.totalDistanceLoggedKm > 0)
-                                _GarageStatChip(
-                                  label: l10n.pick('KM REC.', 'KM DRIVEN'),
-                                  value:
-                                      '${fuelSummary.totalDistanceLoggedKm.toStringAsFixed(0)} km',
-                                  color: shiftGreen,
-                                ),
-                              _GarageStatChip(
-                                label: l10n.pick('GASTO TOTAL', 'TOTAL COST'),
-                                value:
-                                    '\$${fuelSummary.totalFuelSpentMxn.toStringAsFixed(0)}',
-                                color: accentCyan,
                               ),
                             ],
                           ),
-                          if (fuelSummary.trendPoints.length >= 2) ...[
-                            const SizedBox(height: 12),
-                            _FuelTrendChart(
-                              points: fuelSummary.trendPoints,
-                              averageKmPerLiter: fuelSummary.averageKmPerLiter,
-                              lineColor: shiftGreen,
-                              averageColor: accentGold,
-                              bgColor: insetBg,
-                              borderColor: insetBorder,
-                              subtleTextColor: subtleText,
-                              title: l10n.pick(
-                                'TENDENCIA DE RENDIMIENTO (KM/L)',
-                                'EFFICIENCY TREND (KM/L)',
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          if (garageState.fuelLogs.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 20),
-                              child: Center(
-                                child: Text(
-                                  l10n.pick(
-                                    'Registra tus km recorridos y litros repostados para calcular al instante tu rendimiento en km/L, L/100km y costo por kilómetro sin depender de OBD2.',
-                                    'Log your trip km driven and liters refueled to instantly calculate km/L, L/100km and cost per km without relying on OBD2.',
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                              ),
-                            )
-                          else
-                            Column(
-                              children: garageState.fuelLogs.map((entry) {
-                                final kml =
-                                    fuelSummary.perEntryKmPerLiter[entry.id];
-                                final pricePerL = entry.pricePerLiter;
-                                return ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: CircleAvatar(
-                                    backgroundColor:
-                                        shiftGreen.withValues(alpha: 0.16),
-                                    child: Icon(
-                                      Icons.local_gas_station_rounded,
-                                      size: 19,
-                                      color: shiftGreen,
-                                    ),
-                                  ),
-                                  title: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        entry.tripDistanceKm != null &&
-                                                entry.tripDistanceKm! > 0
-                                            ? '${entry.tripDistanceKm!.toStringAsFixed(1)} km • ${entry.liters.toStringAsFixed(2)} L'
-                                                '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}'
-                                            : '${entry.liters.toStringAsFixed(2)} L • ${entry.odometerKm.toStringAsFixed(0)} km'
-                                                '${kml != null ? ' (${kml.toStringAsFixed(1)} km/L)' : ''}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                      if (entry.fuelGrade.isNotEmpty)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 1.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                primary.withValues(alpha: 0.14),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: primary.withValues(
-                                                alpha: 0.35,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '${entry.fuelGrade} OCT',
-                                            style:
-                                                AppTheme.telemetryNumericStyle(
-                                              fontSize: 9.5,
-                                              color: primary,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  subtitle: Text(
-                                    '${_formatDate(entry.date)}'
-                                    '${entry.totalCostMxn != null ? ' • \$${entry.totalCostMxn!.toStringAsFixed(0)}' : ''}'
-                                    '${pricePerL != null ? ' (\$${pricePerL.toStringAsFixed(2)}/L)' : ''}'
-                                    '${(entry.tripDistanceKm == null || entry.tripDistanceKm! <= 0) ? (entry.fullTank ? ' • ${l10n.pick('Tanque lleno', 'Full tank')}' : ' • ${l10n.pick('Carga parcial', 'Partial fill')}') : ''}'
-                                    '${kml != null ? ' • ${(100.0 / kml).toStringAsFixed(1)} L/100' : ''}'
-                                    '${entry.station.isNotEmpty ? ' • ${entry.station}' : ''}'
-                                    '${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: l10n.pick(
-                                          'Editar carga',
-                                          'Edit fill-up',
-                                        ),
-                                        onPressed: () => _openAddFuelDialog(
-                                          context,
-                                          garageNotifier,
-                                          currentOdoKm,
-                                          existing: entry,
-                                          suggestedPricePerLiter:
-                                              suggestedPrice,
-                                        ),
-                                        icon: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 19,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: l10n.pick(
-                                          'Eliminar carga',
-                                          'Delete fill-up',
-                                        ),
-                                        onPressed: () async {
-                                          await garageNotifier
-                                              .deleteFuelLog(entry.id);
-                                          if (!context.mounted) return;
-                                          final messenger =
-                                              ScaffoldMessenger.of(context);
-                                          messenger.clearSnackBars();
-                                          messenger.showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                l10n.pick(
-                                                  'Carga eliminada (${entry.liters.toStringAsFixed(1)} L)',
-                                                  'Fill-up deleted (${entry.liters.toStringAsFixed(1)} L)',
-                                                ),
-                                              ),
-                                              action: SnackBarAction(
-                                                label: l10n.pick(
-                                                  'DESHACER',
-                                                  'UNDO',
-                                                ),
-                                                onPressed: () {
-                                                  garageNotifier
-                                                      .addFuelLog(entry);
-                                                },
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 19,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                        ],
-                      ),
+                        );
+                      }).toList(),
                     ),
-                  );
-
-                  if (isWide) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: maintenanceCard),
-                        const SizedBox(width: 12),
-                        Expanded(child: fuelCard),
-                      ],
-                    );
-                  }
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      maintenanceCard,
-                      const SizedBox(height: 12),
-                      fuelCard,
-                    ],
-                  );
-                },
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -966,6 +914,7 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
                   .toList(),
               onChanged: (val) {
                 if (val == null) return;
+                TactileSoundHook.playTap();
                 setState(() {
                   _category = val;
                   _titleController.text = val.localizedLabel(l10n);
@@ -1020,7 +969,10 @@ class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
                   style: const TextStyle(fontSize: 12.5),
                 ),
                 value: _syncTracker,
-                onChanged: (v) => setState(() => _syncTracker = v),
+                onChanged: (v) {
+                  TactileSoundHook.playTap();
+                  setState(() => _syncTracker = v);
+                },
               ),
             ],
           ],

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -65,6 +67,126 @@ class TactileSoundSettings {
   int get hashCode => Object.hash(sound, volumePercent);
 }
 
+/// Hook estático que conecta clics globales de Flutter (`SystemSound.play(click)` y
+/// controles sin `InkWell`) con el [TactileSoundNotifier] activo.
+class TactileSoundHook {
+  TactileSoundHook._();
+
+  static TactileSoundNotifier? _activeNotifier;
+  static TactileSoundSettings _activeSettings = const TactileSoundSettings();
+  static VoidCallback? _testClickOverride;
+  static bool _isActive = false;
+
+  static bool get isActive => _isActive;
+
+  static void register(
+    TactileSoundNotifier notifier,
+    TactileSoundSettings settings,
+  ) {
+    _activeNotifier = notifier;
+    updateActive(settings);
+  }
+
+  static void updateActive(TactileSoundSettings settings) {
+    _activeSettings = settings;
+    _isActive =
+        settings.sound != TactileButtonSound.off && settings.volumePercent > 0;
+  }
+
+  static void unregister(TactileSoundNotifier notifier) {
+    if (identical(_activeNotifier, notifier)) {
+      _activeNotifier = null;
+      _activeSettings = const TactileSoundSettings();
+      _isActive = false;
+    }
+  }
+
+  @visibleForTesting
+  static void setTestHarness({
+    required bool active,
+    VoidCallback? onClick,
+  }) {
+    _isActive = active;
+    _testClickOverride = onClick;
+  }
+
+  @visibleForTesting
+  static void clearTestHarness() {
+    _testClickOverride = null;
+    if (_activeNotifier != null) {
+      _isActive = _activeSettings.sound != TactileButtonSound.off &&
+          _activeSettings.volumePercent > 0;
+    } else {
+      _isActive = false;
+    }
+  }
+
+  static void dispatchSystemClick() {
+    final testCb = _testClickOverride;
+    if (testCb != null) {
+      testCb();
+      return;
+    }
+    _activeNotifier?.playTap();
+  }
+
+  static void playTap() {
+    final testCb = _testClickOverride;
+    if (testCb != null) {
+      testCb();
+      return;
+    }
+    _activeNotifier?.playTap();
+  }
+}
+
+/// Envoltorio de [BinaryMessenger] que intercepta `SystemSound.play(click)` en
+/// `SystemChannels.platform` para que TODOS los botones Material reproduzcan el
+/// sonido táctil configurado sin duplicar el clic nativo del sistema Android.
+class TactileClickBinaryMessenger extends BinaryMessenger {
+  final BinaryMessenger _delegate;
+  static const JSONMethodCodec _platformCodec = JSONMethodCodec();
+
+  const TactileClickBinaryMessenger(this._delegate);
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) {
+    if (channel == SystemChannels.platform.name && message != null) {
+      try {
+        final call = _platformCodec.decodeMethodCall(message);
+        if (call.method == 'SystemSound.play' &&
+            call.arguments == SystemSoundType.click.toString()) {
+          TactileSoundHook.dispatchSystemClick();
+          if (TactileSoundHook.isActive) {
+            return Future<ByteData?>.value(
+              _platformCodec.encodeSuccessEnvelope(null),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    return _delegate.send(channel, message);
+  }
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) {
+    _delegate.setMessageHandler(channel, handler);
+  }
+
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    ui.PlatformMessageResponseCallback? callback,
+  ) async {
+    ServicesBinding.instance.channelBuffers.push(
+      channel,
+      data,
+      (ByteData? response) => callback?.call(response),
+    );
+  }
+}
+
 /// Reproductor nativo (Android AudioTrack) y gestor de preferencias de clic táctil.
 class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
   static const MethodChannel _channel =
@@ -76,8 +198,11 @@ class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
 
   @override
   TactileSoundSettings build() {
+    const initial = TactileSoundSettings();
+    TactileSoundHook.register(this, initial);
+    ref.onDispose(() => TactileSoundHook.unregister(this));
     _loadSaved();
-    return const TactileSoundSettings();
+    return initial;
   }
 
   Future<void> _loadSaved() async {
@@ -86,7 +211,7 @@ class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
       final savedId = prefs.getString(_prefSoundKey);
       final savedVol = prefs.getInt(_prefVolumeKey);
       if (savedId != null || savedVol != null) {
-        state = state
+        final next = state
             .copyWith(
               sound: savedId != null
                   ? TactileButtonSound.fromId(savedId)
@@ -94,24 +219,30 @@ class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
               volumePercent: savedVol ?? state.volumePercent,
             )
             .normalized();
+        state = next;
+        TactileSoundHook.updateActive(next);
       }
     } catch (_) {}
   }
 
   Future<void> setSound(TactileButtonSound nextSound) async {
-    state = state.copyWith(sound: nextSound);
+    final next = state.copyWith(sound: nextSound);
+    state = next;
+    TactileSoundHook.updateActive(next);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefSoundKey, nextSound.id);
     } catch (_) {}
     if (nextSound != TactileButtonSound.off) {
-      await preview(nextSound, state.volumePercent);
+      await preview(nextSound, next.volumePercent);
     }
   }
 
   Future<void> setVolumePercent(int nextVolume) async {
     final clamped = nextVolume.clamp(0, 100);
-    state = state.copyWith(volumePercent: clamped);
+    final next = state.copyWith(volumePercent: clamped);
+    state = next;
+    TactileSoundHook.updateActive(next);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_prefVolumeKey, clamped);
@@ -134,19 +265,25 @@ class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
   /// Reproduce una vista previa inmediata con el sonido y volumen elegidos.
   Future<void> preview(TactileButtonSound sound, int volumePercent) async {
     if (sound == TactileButtonSound.off || volumePercent <= 0) return;
-    await _invokeNative(sound, volumePercent.clamp(0, 100));
+    await _invokeNative(
+      sound,
+      volumePercent.clamp(0, 100),
+      bypassCooldown: true,
+    );
   }
 
   Future<void> _invokeNative(
     TactileButtonSound sound,
-    int volumePercent,
-  ) async {
+    int volumePercent, {
+    bool bypassCooldown = false,
+  }) async {
     try {
       await _channel.invokeMethod<bool>(
         'playButtonSound',
         <String, dynamic>{
           'soundId': sound.id,
           'volume': volumePercent.clamp(0, 100) / 100.0,
+          'bypassCooldown': bypassCooldown,
         },
       );
     } catch (_) {}

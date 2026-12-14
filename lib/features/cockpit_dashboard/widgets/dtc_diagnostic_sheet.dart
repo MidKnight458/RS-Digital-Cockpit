@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
 
@@ -153,8 +154,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                       value: adapterState.ecuEnabled,
                                       activeThumbColor:
                                           retro == null ? shiftGreen : null,
-                                      onChanged: (val) =>
-                                          obdNotifier.setEcuEnabled(val),
+                                      onChanged: (val) {
+                                        TactileSoundHook.playTap();
+                                        obdNotifier.setEcuEnabled(val);
+                                      },
                                     ),
                                   ],
                                 ),
@@ -473,11 +476,14 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             ),
                           ),
                           value: isSimulator,
-                          onChanged: (val) => obdNotifier.setConnectionMode(
-                            val
-                                ? ObdConnectionMode.trackSimulator
-                                : ObdConnectionMode.realElm327Bluetooth,
-                          ),
+                          onChanged: (val) {
+                            TactileSoundHook.playTap();
+                            obdNotifier.setConnectionMode(
+                              val
+                                  ? ObdConnectionMode.trackSimulator
+                                  : ObdConnectionMode.realElm327Bluetooth,
+                            );
+                          },
                         ),
                       ],
                     ],

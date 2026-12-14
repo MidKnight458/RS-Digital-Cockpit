@@ -10,19 +10,25 @@ import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
+import '../providers/rs_driving_eco_provider.dart';
 import '../providers/rs_readout_slots_provider.dart';
 import '../providers/rs_trip_session_provider.dart';
 import '../services/tactile_sound_service.dart';
 import '../widgets/rs_retro_widgets.dart';
 
 /// Página horizontal del Cockpit en modo R.S. Monitor:
-/// - `0`: Instrumentos principales (Velocidad, Marcha, RPM, TPS, Coolant, G).
-/// - `1`: Performance (0-100, ¼ milla, medias y picos de viaje).
+/// - `0`: Driving Eco² (Puntuación ecológica, cambio eficiente, inercia).
+/// - `1`: Instrumentos principales por defecto (Velocidad, Marcha, RPM, TPS, Coolant, G/Mapa).
+/// - `2`: Performance (0-100, ¼ milla, medias y picos de viaje).
 class RsCockpitPageNotifier extends Notifier<int> {
-  @override
-  int build() => 0;
+  static const int ecoPage = 0;
+  static const int instrumentsPage = 1;
+  static const int performancePage = 2;
 
-  void selectPage(int page) => state = page.clamp(0, 1);
+  @override
+  int build() => instrumentsPage;
+
+  void selectPage(int page) => state = page.clamp(ecoPage, performancePage);
 }
 
 final rsCockpitPageProvider =
@@ -31,7 +37,10 @@ final rsCockpitPageProvider =
 final rsCockpitPageControllerProvider =
     Provider.autoDispose<PageController>((ref) {
   final controller = PageController(
-    initialPage: ref.read(rsCockpitPageProvider).clamp(0, 1),
+    initialPage: ref.read(rsCockpitPageProvider).clamp(
+          RsCockpitPageNotifier.ecoPage,
+          RsCockpitPageNotifier.performancePage,
+        ),
   );
   ref.onDispose(controller.dispose);
   return controller;
@@ -105,15 +114,18 @@ final rsInstrumentsRightPanelProvider =
   RsInstrumentsRightPanelNotifier.new,
 );
 
-/// Espacio principal **R.S. MONITOR / RENAULT LCD** sin menú superior de sub-pestañas:
-/// - Deslizamiento horizontal entre `INSTRUMENTS` (pág. 0) y `PERFORMANCE` (pág. 1).
-/// - Botón `OPEN G FORCES` abre la telemetría G detallada con botón de regreso.
+/// Espacio principal **R.S. MONITOR** sin menú superior de sub-pestañas:
+/// - Deslizamiento horizontal entre `ECO` (pág. 0), `INSTRUMENTS` por defecto (pág. 1) y `PERFORMANCE` (pág. 2).
+/// - Botón `OPEN G FORCES` en Performance abre la telemetría G detallada con botón de regreso.
 /// - `LAPS` vive únicamente en la pestaña `TRACK` del dock inferior.
 class RsMonitorWorkspace extends ConsumerWidget {
   const RsMonitorWorkspace({super.key});
 
   void _animateToPage(WidgetRef ref, int page) {
-    final target = page.clamp(0, 1);
+    final target = page.clamp(
+      RsCockpitPageNotifier.ecoPage,
+      RsCockpitPageNotifier.performancePage,
+    );
     ref.read(rsCockpitPageProvider.notifier).selectPage(target);
     final ctrl = ref.read(rsCockpitPageControllerProvider);
     if (ctrl.hasClients) {
@@ -146,32 +158,53 @@ class RsMonitorWorkspace extends ConsumerWidget {
             onPageChanged: (idx) =>
                 ref.read(rsCockpitPageProvider.notifier).selectPage(idx),
             children: const <Widget>[
+              _RsDrivingEcoTab(),
               _RsInstrumentsTab(),
               _RsPerformanceTab(),
             ],
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _PagePillIndicator(
-              label: l10n.pick('INSTRUMENTOS', 'INSTRUMENTS'),
-              selected: activePage == 0,
-              retro: retro,
-              onTap: () => _animateToPage(ref, 0),
+        Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _PagePillIndicator(
+                  label: 'ECO',
+                  selected: activePage == RsCockpitPageNotifier.ecoPage,
+                  retro: retro,
+                  onTap: () =>
+                      _animateToPage(ref, RsCockpitPageNotifier.ecoPage),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_left_rounded, size: 16, color: retro.muted),
+                const SizedBox(width: 4),
+                _PagePillIndicator(
+                  label: l10n.pick('INSTRUMENTOS', 'INSTRUMENTS'),
+                  selected: activePage == RsCockpitPageNotifier.instrumentsPage,
+                  retro: retro,
+                  onTap: () => _animateToPage(
+                    ref,
+                    RsCockpitPageNotifier.instrumentsPage,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, size: 16, color: retro.muted),
+                const SizedBox(width: 4),
+                _PagePillIndicator(
+                  label: l10n.pick('RENDIMIENTO', 'PERFORMANCE'),
+                  selected: activePage == RsCockpitPageNotifier.performancePage,
+                  retro: retro,
+                  onTap: () => _animateToPage(
+                    ref,
+                    RsCockpitPageNotifier.performancePage,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_left_rounded, size: 16, color: retro.muted),
-            Icon(Icons.chevron_right_rounded, size: 16, color: retro.muted),
-            const SizedBox(width: 6),
-            _PagePillIndicator(
-              label: l10n.pick('RENDIMIENTO', 'PERFORMANCE'),
-              selected: activePage == 1,
-              retro: retro,
-              onTap: () => _animateToPage(ref, 1),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -214,6 +247,408 @@ class _PagePillIndicator extends ConsumerWidget {
             color: selected ? retro.inverseFg : retro.muted,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Pantalla estilo **R.S. Monitor** para **Renault Driving Eco²** (izquierda de Instrumentos).
+class _RsDrivingEcoTab extends ConsumerWidget {
+  const _RsDrivingEcoTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final retro = RsRetroPalette.maybeOf(context) ?? RsRetroPalette.rsMonitor;
+    final eco = ref.watch(drivingEcoProvider);
+
+    final ecoLeaves = eco.hasSamples ? eco.ecoLeaves : 0;
+    final shiftUrgent = eco.shiftAdvice == EcoShiftAdvice.shiftUp ||
+        eco.shiftAdvice == EcoShiftAdvice.shiftDown;
+
+    final heroPanel = Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: retro.panel,
+        border: Border.all(color: retro.ink, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'DRIVING ECO²',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.rsMatrixStyle(fontSize: 15, color: retro.ink),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: retro.bg,
+                  border: Border.all(color: retro.line, width: 1.2),
+                ),
+                child: Text(
+                  eco.activeSourceLabel,
+                  style: AppTheme.rsMatrixStyle(
+                    fontSize: 10,
+                    color: retro.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 60,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          eco.hasSamples ? '${eco.overallScore.round()}' : '--',
+                          style: rsReadingTextStyle(retro, fontSize: 56),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '/100',
+                          style: AppTheme.rsMatrixStyle(
+                            fontSize: 14,
+                            color: retro.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 40,
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: shiftUrgent ? retro.inverseBg : retro.bg,
+                      border: Border.all(color: retro.ink, width: 1.3),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'GSI · ${eco.liveGear > 0 ? 'M${eco.liveGear}' : '--'}',
+                            style: AppTheme.rsMatrixStyle(
+                              fontSize: 11,
+                              color:
+                                  shiftUrgent ? retro.inverseFg : retro.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            eco.shiftAdvice.localizedShortLabel(l10n),
+                            style: AppTheme.rsMatrixStyle(
+                              fontSize: 13.5,
+                              color: shiftUrgent ? retro.inverseFg : retro.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (var i = 0; i < 5; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Icon(
+                    Icons.eco_rounded,
+                    size: 16,
+                    color: i < ecoLeaves
+                        ? retro.ink
+                        : retro.line.withValues(alpha: 0.45),
+                  ),
+                ),
+              const Spacer(),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$ecoLeaves/5 ${l10n.pick('HOJAS', 'LEAVES')}',
+                  style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.ink),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: retro.bg,
+              border: Border.all(color: retro.line, width: 1.0),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${l10n.pick('SIN CONSUMO', 'ZERO-FUEL')}: ${eco.coastingDistanceKm.toStringAsFixed(2)} KM · ECO ${eco.ecoTimePercent.round()}%',
+                style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.ink),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final pillarsPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: _EcoRetroPillarCard(
+            retro: retro,
+            title: l10n.pick('ACELERACIÓN', 'ACCELERATION'),
+            liveTag: 'TPS ${eco.liveThrottleTps.round()}%',
+            score: eco.accelerationScore,
+            available: eco.hasSamples,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: _EcoRetroPillarCard(
+            retro: retro,
+            title: l10n.pick('CAMBIO DE MARCHA', 'GEAR SHIFT'),
+            liveTag: '${eco.liveRpm.round()} RPM',
+            score: eco.gearShiftScore,
+            available: eco.hasSamples,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: _EcoRetroPillarCard(
+            retro: retro,
+            title: l10n.pick('ANTICIPACIÓN', 'ANTICIPATION'),
+            liveTag: '${eco.liveSpeedKmh.round()} KM/H',
+            score: eco.anticipationScore,
+            available: eco.hasSamples,
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 44,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: retro.panel,
+                    border: Border.all(color: retro.line, width: 1.2),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    eco.currentTip.localizedHint(l10n),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: 10.5,
+                      color: retro.muted,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 132,
+                child: RsActionButton(
+                  label: l10n.pick('REINICIAR ECO', 'RESET ECO'),
+                  fontSize: 11.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  onPressed: eco.hasSamples
+                      ? () => ref
+                          .read(drivingEcoProvider.notifier)
+                          .resetEcoSession()
+                      : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: retro.panel,
+            border: Border.all(color: retro.ink, width: 2.0),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 55,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'DRIVING ECO² · ${eco.currentTip.localizedTitle(l10n)}',
+                    maxLines: 1,
+                    style:
+                        AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 45,
+                child: Row(
+                  children: List<Widget>.generate(10, (i) {
+                    final lit = eco.hasSamples &&
+                        (i + 1) / 10.0 <= eco.instantaneousEcoRatio + 0.04;
+                    return Expanded(
+                      child: Container(
+                        height: 20,
+                        margin: EdgeInsets.only(right: i == 9 ? 0 : 4),
+                        decoration: BoxDecoration(
+                          color: lit ? retro.accent : retro.panel,
+                          border: Border.all(color: retro.line, width: 1.2),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 580) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 38, child: heroPanel),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 62, child: pillarsPanel),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 42, child: heroPanel),
+                  const SizedBox(height: 8),
+                  Expanded(flex: 58, child: pillarsPanel),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EcoRetroPillarCard extends StatelessWidget {
+  final RsRetroPalette retro;
+  final String title;
+  final String liveTag;
+  final double score;
+  final bool available;
+
+  const _EcoRetroPillarCard({
+    required this.retro,
+    required this.title,
+    required this.liveTag,
+    required this.score,
+    required this.available,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final leaves = available ? DrivingEcoState.leavesForScore(score) : 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: retro.panel,
+        border: Border.all(color: retro.ink, width: 1.3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    style:
+                        AppTheme.rsMatrixStyle(fontSize: 13, color: retro.ink),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              for (var i = 0; i < 5; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Icon(
+                    Icons.eco_rounded,
+                    size: 13,
+                    color: i < leaves
+                        ? retro.ink
+                        : retro.line.withValues(alpha: 0.45),
+                  ),
+                ),
+              const SizedBox(width: 6),
+              Text(
+                liveTag,
+                style:
+                    AppTheme.rsMatrixStyle(fontSize: 10.5, color: retro.muted),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                available ? '${score.round()}/100' : '--',
+                style: AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          RsHorizontalBarGauge(
+            value: available ? score : null,
+            minScale: 0.0,
+            maxScale: 100.0,
+            available: available,
+            height: 16,
+          ),
+        ],
       ),
     );
   }
@@ -1006,6 +1441,7 @@ class _RsPerformanceTab extends ConsumerWidget {
                     max: 7250,
                     divisions: 35,
                     onChanged: (v) => setState(() => shiftRpm = v.round()),
+                    onChangeEnd: (_) => TactileSoundHook.playTap(),
                   ),
                 ],
               ),

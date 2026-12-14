@@ -18,13 +18,30 @@ import 'features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'features/map_track/map_providers.dart';
 import 'features/onboarding/onboarding_provider.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/rs_monitor/services/tactile_sound_service.dart';
 import 'features/splash/rs_splash_screen.dart';
 import 'features/telemetry/providers/telemetry_providers.dart';
 import 'firebase_options.dart';
 
+/// Binding personalizado que intercepta `SystemSound.play(click)` a través de
+/// [TactileClickBinaryMessenger] para unificar el clic táctil en toda la app.
+class RsCockpitWidgetsFlutterBinding extends WidgetsFlutterBinding {
+  static WidgetsBinding ensureInitialized() {
+    try {
+      return WidgetsBinding.instance;
+    } catch (_) {
+      return RsCockpitWidgetsFlutterBinding();
+    }
+  }
+
+  @override
+  BinaryMessenger createBinaryMessenger() =>
+      TactileClickBinaryMessenger(super.createBinaryMessenger());
+}
+
 /// Punto de entrada principal de **RS Digital Cockpit** (`com.rs.digital.cockpit`).
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  RsCockpitWidgetsFlutterBinding.ensureInitialized();
 
   try {
     if (Firebase.apps.isEmpty) {
@@ -93,9 +110,13 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     final themeMode = ref.watch(themeModeProvider);
     final uiStyle = ref.watch(cockpitUiStyleProvider);
     final rsColors = ref.watch(rsMonitorColorsProvider);
+    ref.watch(
+      rsMonitorSyncedPresetProvider.select((s) => s.preset?.updatedAtMs),
+    );
     final splashBoot = ref.watch(splashBootProvider);
     final onboarding = ref.watch(onboardingProvider);
     final pilotProfile = ref.watch(pilotAuthProvider);
+    ref.watch(tactileSoundProvider);
     ref.watch(screenWakeLockProvider);
     ref.watch(fcmTopicsProvider);
     if (onboarding.isCompleted) {

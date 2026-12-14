@@ -6,6 +6,7 @@ import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../app_update/widgets/app_update_widgets.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../providers/auth_profile_providers.dart';
 import 'auth_screen.dart';
 
@@ -564,10 +565,13 @@ class SystemNotificationsSettingsCard extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               value: fcmTopics.maintenanceSubscribed,
-              onChanged: (val) => fcmNotifier.toggleTopic(
-                'clio_rs_maintenance',
-                val,
-              ),
+              onChanged: (val) {
+                TactileSoundHook.playTap();
+                fcmNotifier.toggleTopic(
+                  'clio_rs_maintenance',
+                  val,
+                );
+              },
             ),
           ],
         ),

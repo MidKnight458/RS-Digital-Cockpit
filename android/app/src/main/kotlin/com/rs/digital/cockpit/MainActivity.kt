@@ -399,8 +399,9 @@ class MainActivity : FlutterFragmentActivity() {
                     "playButtonSound" -> {
                         val soundId = call.argument<String>("soundId") ?: "soft"
                         val volume = call.argument<Double>("volume") ?: 0.3
+                        val bypassCooldown = call.argument<Boolean>("bypassCooldown") ?: false
                         val nowMs = SystemClock.elapsedRealtime()
-                        if (soundId != "off" && volume > 0.0 && nowMs - lastButtonSoundAtMs >= 35L) {
+                        if (soundId != "off" && volume > 0.0 && (bypassCooldown || nowMs - lastButtonSoundAtMs >= 35L)) {
                             lastButtonSoundAtMs = nowMs
                             toneExecutor.execute {
                                 playSynthesizedButtonSound(soundId, volume)

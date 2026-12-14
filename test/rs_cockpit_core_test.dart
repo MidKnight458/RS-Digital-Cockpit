@@ -1,4 +1,6 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -12,10 +14,12 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_no
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_driving_eco_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_readout_slots_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_trip_session_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/screens/rs_monitor_workspace.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/services/tactile_sound_service.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/widgets/rs_retro_widgets.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/sensors/g_force_sensor_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_settings_models.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/providers/app_settings_provider.dart';
@@ -35,6 +39,27 @@ class _TestTrackMapNotifier extends TrackMapTelemetryNotifier {
   TrackMapTelemetryState build() => const TrackMapTelemetryState(
         currentGpsPosition: LatLng(20.6597, -103.3496),
       );
+}
+
+class _RecordingBinaryMessenger extends BinaryMessenger {
+  final List<(String channel, ByteData? message)> forwarded = [];
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) {
+    forwarded.add((channel, message));
+    return Future<ByteData?>.value(null);
+  }
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) {}
+
+  @override
+  // ignore: override_on_non_overriding_member
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    ui.PlatformMessageResponseCallback? callback,
+  ) async {}
 }
 
 void main() {
@@ -1121,9 +1146,28 @@ void main() {
       container.read(rsGForcesOverlayOpenProvider.notifier).close();
       expect(container.read(rsGForcesOverlayOpenProvider), isFalse);
 
-      expect(container.read(rsCockpitPageProvider), equals(0));
-      container.read(rsCockpitPageProvider.notifier).selectPage(1);
-      expect(container.read(rsCockpitPageProvider), equals(1));
+      expect(
+        container.read(rsCockpitPageProvider),
+        equals(RsCockpitPageNotifier.instrumentsPage),
+      );
+      container
+          .read(rsCockpitPageProvider.notifier)
+          .selectPage(RsCockpitPageNotifier.ecoPage);
+      expect(
+        container.read(rsCockpitPageProvider),
+        equals(RsCockpitPageNotifier.ecoPage),
+      );
+      container
+          .read(rsCockpitPageProvider.notifier)
+          .selectPage(RsCockpitPageNotifier.performancePage);
+      expect(
+        container.read(rsCockpitPageProvider),
+        equals(RsCockpitPageNotifier.performancePage),
+      );
+      expect(
+        container.read(cockpitClusterPageProvider),
+        equals(CockpitClusterPage.rpmOnly),
+      );
     });
 
     test(
@@ -1291,6 +1335,198 @@ void main() {
       expect(summarySingle.costPerKmMxn, closeTo(875.0 / 420.0, 0.01));
       expect(summarySingle.totalDistanceLoggedKm, equals(420.0));
       expect(summarySingle.estimatedFullTankRangeKm, closeTo(600.0, 0.1));
+    });
+
+    test(
+        'DrivingEcoNotifier evalúa conducción suave, penaliza RPM/TPS altos, suma inercia y reinicia',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 14, 12, 0, 0);
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: 25.0,
+          timingAdvance: 14.0,
+          intakeMapKpa: 45,
+          coolantTempC: 88.0,
+          intakeAirTempC: 26.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: true,
+          timestamp: ts,
+        );
+      }
+
+      // 1. Conducción ecológica suave (marcha larga, TPS bajo, RPM <= 2200)
+      for (var i = 0; i < 4; i++) {
+        final ts = t0.add(Duration(seconds: i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(ts, rpm: 2100, speedKmh: 60, tps: 16, gear: 4),
+          obdActive: true,
+          now: ts,
+        );
+      }
+      final smooth = container.read(drivingEcoProvider);
+      expect(smooth.hasSamples, isTrue);
+      expect(smooth.overallScore, greaterThanOrEqualTo(90.0));
+      expect(smooth.ecoLeaves, greaterThanOrEqualTo(4));
+      expect(smooth.shiftAdvice, equals(EcoShiftAdvice.optimal));
+
+      // 2. Aceleración brusca con RPM altas en 2ª
+      for (var i = 4; i < 8; i++) {
+        final ts = t0.add(Duration(seconds: i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(ts, rpm: 4600, speedKmh: 55, tps: 78, gear: 2),
+          obdActive: true,
+          now: ts,
+        );
+      }
+      final aggressive = container.read(drivingEcoProvider);
+      expect(aggressive.overallScore, lessThan(smooth.overallScore));
+      expect(aggressive.shiftAdvice, equals(EcoShiftAdvice.shiftUp));
+
+      // 3. Inercia / sin consumo DFCO
+      final coastTs = t0.add(const Duration(seconds: 9));
+      eco.ingestTelemetrySample(
+        frame: frameAt(coastTs, rpm: 2100, speedKmh: 72, tps: 2, gear: 5),
+        obdActive: true,
+        now: coastTs,
+      );
+      final coasting = container.read(drivingEcoProvider);
+      expect(coasting.shiftAdvice, equals(EcoShiftAdvice.coasting));
+      expect(coasting.coastingDistanceKm, greaterThan(0.0));
+
+      // 4. Reinicio de sesión Eco²
+      eco.resetEcoSession();
+      final reset = container.read(drivingEcoProvider);
+      expect(reset.hasSamples, isFalse);
+      expect(reset.coastingDistanceKm, equals(0.0));
+      expect(reset.overallScore, equals(100.0));
+    });
+
+    test(
+        'RsMonitorSyncedPresetNotifier persiste Mi Preset, aplica 4 colores RGB y valida presets v2.9',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final presetLabels = rsMonitorColorPresets.map((p) => p.label).toList();
+      expect(
+          presetLabels, equals(['NARANJA OEM', 'ÁMBAR VDO', 'BLANCO / NEGRO']));
+      expect(presetLabels, isNot(contains('VERDE R.S.')));
+      expect(presetLabels, isNot(contains('ROJO TROPHY')));
+      expect(presetLabels, isNot(contains('AZUL CUP')));
+      expect(
+          rsMonitorColorPresets.first.darkBg, equals(const Color(0xFF000000)));
+      expect(
+        rsMonitorColorPresets.first.darkInk,
+        equals(const Color(0xFFFF411A)),
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const customColors = RsMonitorCustomColors(
+        darkBg: Color(0xFF000000),
+        darkInk: Color(0xFFFF411A),
+        lightBg: Color(0xFFFF411A),
+        lightInk: Color(0xFF000000),
+      );
+      await container
+          .read(rsMonitorSyncedPresetProvider.notifier)
+          .savePreset(customColors, timestampMs: 2000);
+
+      final syncedState = container.read(rsMonitorSyncedPresetProvider);
+      expect(syncedState.preset, isNotNull);
+      expect(syncedState.preset!.colors, equals(customColors));
+      expect(syncedState.preset!.updatedAtMs, equals(2000));
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('rs_monitor_custom_preset_v1'), isNotNull);
+
+      const olderRemote = RsMonitorSyncedPreset(
+        colors: RsMonitorCustomColors.defaults,
+        updatedAtMs: 1000,
+        syncedToCloud: true,
+      );
+      final newerRemote = RsMonitorSyncedPreset(
+        colors: customColors.copyWith(darkInk: const Color(0xFFFFB000)),
+        updatedAtMs: 3000,
+        syncedToCloud: true,
+      );
+      expect(
+        RsMonitorSyncedPresetNotifier.mergeByTimestamp(
+          syncedState.preset,
+          olderRemote,
+        ),
+        equals(syncedState.preset),
+      );
+      expect(
+        RsMonitorSyncedPresetNotifier.mergeByTimestamp(
+          syncedState.preset,
+          newerRemote,
+        ),
+        equals(newerRemote),
+      );
+
+      await container
+          .read(rsMonitorColorsProvider.notifier)
+          .applyColors(customColors);
+      expect(container.read(rsMonitorColorsProvider), equals(customColors));
+    });
+
+    test(
+        'TactileClickBinaryMessenger intercepta SystemSound.click y reenvía otros mensajes',
+        () async {
+      final delegate = _RecordingBinaryMessenger();
+      final messenger = TactileClickBinaryMessenger(delegate);
+      var clickCount = 0;
+
+      TactileSoundHook.setTestHarness(
+        active: true,
+        onClick: () => clickCount++,
+      );
+      addTearDown(TactileSoundHook.clearTestHarness);
+
+      const codec = JSONMethodCodec();
+      final clickPayload = codec.encodeMethodCall(
+        MethodCall('SystemSound.play', SystemSoundType.click.toString()),
+      );
+      await messenger.send(SystemChannels.platform.name, clickPayload);
+      expect(clickCount, equals(1));
+      expect(delegate.forwarded, isEmpty);
+
+      final hapticPayload = codec.encodeMethodCall(
+        const MethodCall(
+            'HapticFeedback.vibrate', 'HapticFeedbackType.lightImpact'),
+      );
+      await messenger.send(SystemChannels.platform.name, hapticPayload);
+      expect(clickCount, equals(1));
+      expect(delegate.forwarded.length, equals(1));
+
+      final otherPayload = codec.encodeMethodCall(const MethodCall('ping'));
+      await messenger.send('custom/channel', otherPayload);
+      expect(clickCount, equals(1));
+      expect(delegate.forwarded.length, equals(2));
     });
   });
 }

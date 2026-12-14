@@ -4,6 +4,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
 import '../auth_profile/screens/auth_screen.dart';
+import '../rs_monitor/services/tactile_sound_service.dart';
 import 'onboarding_provider.dart';
 
 /// Secuencia de Onboarding limpia y responsiva (4 pasos) para RS Digital Cockpit.
@@ -277,7 +278,10 @@ class OnboardingScreen extends ConsumerWidget {
                           final active =
                               idx == onboardingState.currentPageIndex;
                           return GestureDetector(
-                            onTap: () => notifier.setPageIndex(idx),
+                            onTap: () {
+                              TactileSoundHook.playTap();
+                              notifier.setPageIndex(idx);
+                            },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 220),
                               margin: const EdgeInsets.only(right: 8),

@@ -331,7 +331,6 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
     final uiStyle = ref.watch(cockpitUiStyleProvider);
     final uiStyleNotifier = ref.read(cockpitUiStyleProvider.notifier);
     final rsColors = ref.watch(rsMonitorColorsProvider);
-    final tactile = ref.watch(tactileSoundProvider);
     final tactileNotifier = ref.read(tactileSoundProvider.notifier);
     final retro = RsRetroPalette.maybeOf(context);
     final primary = Theme.of(context).colorScheme.primary;
@@ -675,7 +674,10 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: settings.performanceMode,
-                  onChanged: notifier.setPerformanceMode,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    notifier.setPerformanceMode(v);
+                  },
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -700,7 +702,10 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   value: settings.effective30FpsCap,
                   onChanged: settings.performanceMode
                       ? null
-                      : notifier.setTachometer30FpsCap,
+                      : (v) {
+                          TactileSoundHook.playTap();
+                          notifier.setTachometer30FpsCap(v);
+                        },
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -725,7 +730,10 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   value: settings.effectiveMiniMap2dLite,
                   onChanged: settings.performanceMode
                       ? null
-                      : notifier.setMiniMap2dLite,
+                      : (v) {
+                          TactileSoundHook.playTap();
+                          notifier.setMiniMap2dLite(v);
+                        },
                 ),
               ],
             ),
@@ -940,6 +948,7 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                   groupValue: settings.keepScreenOnMode,
                   onChanged: (next) {
                     if (next != null) {
+                      TactileSoundHook.playTap();
                       notifier.setKeepScreenOnMode(next);
                     }
                   },
@@ -959,132 +968,6 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                         value: mode,
                       );
                     }).toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.touch_app_rounded, color: primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.pick(
-                          'SONIDOS TÁCTILES DE BOTONES',
-                          'TACTILE BUTTON SOUNDS',
-                        ),
-                        style: AppTheme.renaultSportHeaderStyle(
-                          fontSize: 15,
-                          color: primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  l10n.pick(
-                    'Feedback acústico LCD sintetizado localmente al presionar botones y pestañas.',
-                    'Locally synthesized LCD acoustic feedback when tapping buttons and dock tabs.',
-                  ),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: TactileButtonSound.values.map((snd) {
-                    final selected = tactile.sound == snd;
-                    return ChoiceChip(
-                      key: ValueKey<String>('tactile_sound_${snd.id}'),
-                      showCheckmark: false,
-                      selected: selected,
-                      selectedColor: retro != null
-                          ? retro.inverseBg
-                          : primary.withValues(alpha: 0.22),
-                      side: BorderSide(
-                        color: retro != null
-                            ? (selected ? retro.ink : retro.line)
-                            : (selected
-                                ? primary
-                                : RenaultSportPalette.cardInsetBorder(context)),
-                      ),
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (selected) ...[
-                            Icon(
-                              Icons.check_rounded,
-                              size: 15,
-                              color: retro != null ? retro.inverseFg : primary,
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          Text(
-                            snd.localizedLabel(l10n),
-                            style: retro != null
-                                ? TextStyle(
-                                    color:
-                                        selected ? retro.inverseFg : retro.ink,
-                                  )
-                                : null,
-                          ),
-                        ],
-                      ),
-                      onSelected: (_) => tactileNotifier.setSound(snd),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Text(
-                      l10n.pick('Volumen táctil', 'Button volume'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${tactile.volumePercent}%',
-                      style: AppTheme.telemetryNumericStyle(
-                        fontSize: 13,
-                        color: primary,
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: tactile.volumePercent.toDouble(),
-                  min: 0,
-                  max: 100,
-                  divisions: 20,
-                  onChanged: (v) => tactileNotifier.setVolumePercent(v.round()),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: tactile.sound == TactileButtonSound.off ||
-                            tactile.volumePercent <= 0
-                        ? null
-                        : () => tactileNotifier.preview(
-                              tactile.sound,
-                              tactile.volumePercent,
-                            ),
-                    icon: const Icon(Icons.volume_up_rounded, size: 17),
-                    label: Text(
-                      l10n.pick('PROBAR SONIDO', 'PREVIEW SOUND'),
-                    ),
                   ),
                 ),
               ],
@@ -1405,9 +1288,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: audioAlerts.enabled,
-                  onChanged: (v) => audioAlertsNotifier.updateSettings(
-                    audioAlerts.copyWith(enabled: v),
-                  ),
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    audioAlertsNotifier.updateSettings(
+                      audioAlerts.copyWith(enabled: v),
+                    );
+                  },
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1426,9 +1312,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                   value: audioAlerts.shiftBeepEnabled,
                   onChanged: audioAlerts.enabled
-                      ? (v) => audioAlertsNotifier.updateSettings(
+                      ? (v) {
+                          TactileSoundHook.playTap();
+                          audioAlertsNotifier.updateSettings(
                             audioAlerts.copyWith(shiftBeepEnabled: v),
-                          )
+                          );
+                        }
                       : null,
                 ),
                 SwitchListTile(
@@ -1441,9 +1330,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                   value: audioAlerts.overheatVoiceEnabled,
                   onChanged: audioAlerts.enabled
-                      ? (v) => audioAlertsNotifier.updateSettings(
+                      ? (v) {
+                          TactileSoundHook.playTap();
+                          audioAlertsNotifier.updateSettings(
                             audioAlerts.copyWith(overheatVoiceEnabled: v),
-                          )
+                          );
+                        }
                       : null,
                 ),
                 if (audioAlerts.overheatVoiceEnabled)
@@ -1474,9 +1366,12 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                   ),
                   value: audioAlerts.lowVoltageVoiceEnabled,
                   onChanged: audioAlerts.enabled
-                      ? (v) => audioAlertsNotifier.updateSettings(
+                      ? (v) {
+                          TactileSoundHook.playTap();
+                          audioAlertsNotifier.updateSettings(
                             audioAlerts.copyWith(lowVoltageVoiceEnabled: v),
-                          )
+                          );
+                        }
                       : null,
                 ),
                 if (audioAlerts.lowVoltageVoiceEnabled)
@@ -1599,7 +1494,10 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.ecuEnabled,
-              onChanged: obdNotifier.setEcuEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setEcuEnabled(v);
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -1617,7 +1515,10 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.autoConnectEnabled,
-              onChanged: obdNotifier.setAutoConnectEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setAutoConnectEnabled(v);
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -1635,7 +1536,10 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               value: obdAdapter.autoSaveOnEngineOff,
-              onChanged: obdNotifier.setAutoSaveOnEngineOff,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setAutoSaveOnEngineOff(v);
+              },
             ),
             if (obdAdapter.lastAutoSaveSummary != null) ...[
               const SizedBox(height: 4),
@@ -1665,11 +1569,14 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               value: isSimulator,
-              onChanged: (enabled) => obdNotifier.setConnectionMode(
-                enabled
-                    ? ObdConnectionMode.trackSimulator
-                    : ObdConnectionMode.realElm327Bluetooth,
-              ),
+              onChanged: (enabled) {
+                TactileSoundHook.playTap();
+                obdNotifier.setConnectionMode(
+                  enabled
+                      ? ObdConnectionMode.trackSimulator
+                      : ObdConnectionMode.realElm327Bluetooth,
+                );
+              },
             ),
             if (isSimulator)
               OutlinedButton.icon(
@@ -1700,6 +1607,9 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
     final mediaState = ref.watch(multimediaHubProvider);
     final mediaNotifier = ref.read(multimediaHubProvider.notifier);
     final launcherService = ref.read(carLauncherServiceProvider);
+    final tactile = ref.watch(tactileSoundProvider);
+    final tactileNotifier = ref.read(tactileSoundProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
     final hw = settings.hardwareProfile;
     final primary = Theme.of(context).colorScheme.primary;
 
@@ -1798,13 +1708,17 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: settings.showMultimediaVolumeBar,
-                  onChanged: settingsNotifier.setShowMultimediaVolumeBar,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setShowMultimediaVolumeBar(v);
+                  },
                 ),
                 const Divider(height: 18),
                 RadioGroup<VolumeControlMode>(
                   groupValue: settings.volumeControlMode,
                   onChanged: (next) {
                     if (next != null) {
+                      TactileSoundHook.playTap();
                       settingsNotifier.setVolumeControlMode(next);
                     }
                   },
@@ -1855,6 +1769,158 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.touch_app_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'SONIDOS TÁCTILES DE BOTONES',
+                          'TACTILE BUTTON SOUNDS',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.pick(
+                    'Feedback acústico LCD sintetizado localmente al presionar botones, controles y deslizar ajustes.',
+                    'Locally synthesized LCD acoustic feedback when tapping buttons, controls and releasing sliders.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: TactileButtonSound.values.map((snd) {
+                    final selected = tactile.sound == snd;
+                    return InkWell(
+                      key: ValueKey<String>('tactile_sound_${snd.id}'),
+                      enableFeedback: false,
+                      borderRadius: retro != null
+                          ? BorderRadius.zero
+                          : BorderRadius.circular(8),
+                      onTap: () => tactileNotifier.setSound(snd),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? (retro != null
+                                  ? retro.inverseBg
+                                  : primary.withValues(alpha: 0.22))
+                              : (retro != null
+                                  ? retro.panel
+                                  : RenaultSportPalette.cardInsetBg(context)),
+                          borderRadius: retro != null
+                              ? BorderRadius.zero
+                              : BorderRadius.circular(8),
+                          border: Border.all(
+                            color: retro != null
+                                ? (selected ? retro.ink : retro.line)
+                                : (selected
+                                    ? primary
+                                    : RenaultSportPalette.cardInsetBorder(
+                                        context,
+                                      )),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (selected) ...[
+                              Icon(
+                                Icons.check_rounded,
+                                size: 15,
+                                color:
+                                    retro != null ? retro.inverseFg : primary,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              snd.localizedLabel(l10n),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: retro != null
+                                    ? (selected ? retro.inverseFg : retro.ink)
+                                    : (selected ? primary : null),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      l10n.pick('Volumen táctil', 'Button volume'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${tactile.volumePercent}%',
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 13,
+                        color: primary,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: tactile.volumePercent.toDouble(),
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  onChanged: (v) => tactileNotifier.setVolumePercent(v.round()),
+                  onChangeEnd: (v) =>
+                      tactileNotifier.preview(tactile.sound, v.round()),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(enableFeedback: false),
+                    onPressed: tactile.sound == TactileButtonSound.off ||
+                            tactile.volumePercent <= 0
+                        ? null
+                        : () => tactileNotifier.preview(
+                              tactile.sound,
+                              tactile.volumePercent,
+                            ),
+                    icon: const Icon(Icons.volume_up_rounded, size: 17),
+                    label: Text(
+                      l10n.pick('PROBAR SONIDO', 'PREVIEW SOUND'),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1977,6 +2043,7 @@ class _SettingsSliderRow extends StatelessWidget {
           divisions: divisions,
           activeColor: accentColor,
           onChanged: onChanged,
+          onChangeEnd: (_) => TactileSoundHook.playTap(),
         ),
       ],
     );
