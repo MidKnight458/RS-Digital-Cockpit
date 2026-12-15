@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
@@ -9,7 +10,8 @@ import '../../telemetry/services/elm327_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import 'rs_trip_session_provider.dart';
 
-/// Sugerencia de cambio de marcha del **Gear Shift Indicator (GSI)** en **Driving Eco²**.
+/// Sugerencia de cambio de marcha del indicador de cambio en **Driving Eco**.
+/// Importante: sin flechas Unicode para compatibilidad total con la fuente LCD matricial.
 enum EcoShiftAdvice {
   idle,
   optimal,
@@ -18,15 +20,15 @@ enum EcoShiftAdvice {
   coasting;
 
   String localizedShortLabel(AppL10n l10n) => switch (this) {
-        EcoShiftAdvice.idle => l10n.pick('ESPERA', 'IDLE'),
-        EcoShiftAdvice.optimal => l10n.pick('ÓPTIMO', 'OPTIMAL'),
-        EcoShiftAdvice.shiftUp => l10n.pick('SUBIR ↑', 'SHIFT ↑'),
-        EcoShiftAdvice.shiftDown => l10n.pick('BAJAR ↓', 'SHIFT ↓'),
-        EcoShiftAdvice.coasting => l10n.pick('INERCIA', 'COAST'),
+        EcoShiftAdvice.idle => l10n.pick('EN ESPERA', 'IDLE'),
+        EcoShiftAdvice.optimal => l10n.pick('MARCHA OK', 'GEAR OK'),
+        EcoShiftAdvice.shiftUp => l10n.pick('SUBIR MARCHA', 'SHIFT UP'),
+        EcoShiftAdvice.shiftDown => l10n.pick('BAJAR MARCHA', 'DOWNSHIFT'),
+        EcoShiftAdvice.coasting => l10n.pick('INERCIA 0 L', 'COAST 0 L'),
       };
 }
 
-/// Consejo contextual de conducción ecológica basado en **Renault Driving Eco²**.
+/// Consejo contextual de conducción ecológica basado en **Driving Eco**.
 enum EcoCoachTip {
   waitingForDrive,
   coastingNoFuel,
@@ -39,82 +41,85 @@ enum EcoCoachTip {
 
   String localizedTitle(AppL10n l10n) => switch (this) {
         EcoCoachTip.waitingForDrive => l10n.pick(
-            'ESPERANDO CONDUCCIÓN ACTIVA',
-            'WAITING FOR ACTIVE DRIVE',
+            'EN ESPERA DE MARCHA',
+            'WAITING FOR DRIVE',
           ),
         EcoCoachTip.coastingNoFuel => l10n.pick(
-            'INERCIA SIN CONSUMO (CORTE DFCO)',
-            'ZERO-FUEL COASTING (DFCO)',
+            'INERCIA SIN CONSUMO',
+            'ZERO-FUEL COASTING',
           ),
         EcoCoachTip.shiftUpEarly => l10n.pick(
-            'CAMBIA A UNA MARCHA SUPERIOR',
-            'SHIFT UP EARLIER',
+            'SUBE DE MARCHA',
+            'SHIFT UP NOW',
           ),
         EcoCoachTip.shiftDownLug => l10n.pick(
-            'REDUCE MARCHA PARA EVITAR AHOGO',
-            'DOWNSHIFT TO AVOID LUGGING',
+            'BAJA UNA MARCHA',
+            'DOWNSHIFT NOW',
           ),
         EcoCoachTip.easeThrottle => l10n.pick(
-            'DOSIFICA EL ACELERADOR CON SUAVIDAD',
-            'EASE THROTTLE INPUT',
+            'ACELERACIÓN FUERTE',
+            'HEAVY THROTTLE',
           ),
         EcoCoachTip.smoothBraking => l10n.pick(
-            'ANTICIPA Y FRENA PROGRESIVAMENTE',
-            'ANTICIPATE & BRAKE SMOOTHLY',
+            'FRENADO TARDÍO',
+            'LATE BRAKING',
           ),
         EcoCoachTip.warmUpEngine => l10n.pick(
-            'MOTOR FRÍO · ACELERACIÓN SUAVE',
-            'COLD ENGINE · GENTLE THROTTLE',
+            'MOTOR EN CALENTAMIENTO',
+            'WARM-UP PHASE',
           ),
         EcoCoachTip.greatEcoPace => l10n.pick(
-            'RITMO DRIVING ECO² ÓPTIMO',
-            'OPTIMAL DRIVING ECO² PACE',
+            'RITMO ECO ÓPTIMO',
+            'OPTIMAL ECO PACE',
           ),
       };
 
   String localizedHint(AppL10n l10n) => switch (this) {
         EcoCoachTip.waitingForDrive => l10n.pick(
-            'Inicia la marcha (≥ 5 km/h) para evaluar Aceleración, Cambio y Anticipación.',
-            'Start driving (≥ 5 km/h) to score Acceleration, Gear Shift and Anticipation.',
+            'Inicia la marcha (5+ km/h) para evaluar pedal, cambios y anticipación.',
+            'Start driving (5+ km/h) to score throttle, shifting and anticipation.',
           ),
         EcoCoachTip.coastingNoFuel => l10n.pick(
-            'Con marcha engranada y sin pisar el acelerador los inyectores cortan combustible (0 L/100km).',
-            'Coasting in gear with zero throttle cuts fuel injection completely (0 L/100km).',
+            'Avance con marcha engranada sin acelerar: corte de inyección (0 L/100).',
+            'Rolling in gear off-throttle: fuel injection cut-off active (0 L/100).',
           ),
         EcoCoachTip.shiftUpEarly => l10n.pick(
-            'Sube de marcha antes de 2,600 RPM en zona urbana para reducir fricción y consumo.',
-            'Shift up before 2,600 RPM in cruise to cut friction and fuel consumption.',
+            'Cambia antes de 2,500 RPM para ahorrar combustible y reducir fricción.',
+            'Shift up before 2,500 RPM to save fuel and cut engine friction.',
           ),
         EcoCoachTip.shiftDownLug => l10n.pick(
-            'Motor bajo de vueltas con alta carga; baja una marcha para trabajar en par eficiente.',
-            'High engine load at very low RPM; downshift to keep the engine in its sweet spot.',
+            'Mucha carga a bajas RPM: baja una marcha para evitar esfuerzo excesivo.',
+            'High load at low RPM: downshift so the engine pulls efficiently.',
           ),
         EcoCoachTip.easeThrottle => l10n.pick(
-            'Evita aperturas de mariposa > 45% y pisotones rápidos al ganar velocidad.',
-            'Avoid throttle openings > 45% and sudden pedal spikes while accelerating.',
+            'Pisa el acelerador con más suavidad al ganar velocidad.',
+            'Press the accelerator more progressively when picking up speed.',
           ),
         EcoCoachTip.smoothBraking => l10n.pick(
-            'Suelta el acelerador antes de curvas o semáforos para aprovechar la inercia del vehículo.',
-            'Lift off earlier before corners or stops to coast instead of scrubbing energy on brakes.',
+            'Suelta el pedal antes al ver tránsito o curvas para frenar menos.',
+            'Lift off earlier before stops or corners to coast instead of braking late.',
           ),
         EcoCoachTip.warmUpEngine => l10n.pick(
-            'Mientras el refrigerante alcanza temperatura operativa, mantén RPM bajas y carga moderada.',
-            'Until coolant reaches operating temperature, keep RPM low and throttle moderate.',
+            'Motor frío: acelera suave y cambia pronto hasta llegar a temperatura.',
+            'Cold engine: use gentle throttle and early shifts until warm.',
           ),
         EcoCoachTip.greatEcoPace => l10n.pick(
-            'Excelente equilibrio entre marcha larga, pedal progresivo y anticipación al tráfico.',
-            'Great balance of tall gearing, progressive throttle and traffic anticipation.',
+            'Buen equilibrio entre pedal progresivo, marcha larga y anticipación.',
+            'Good balance of progressive throttle, tall gearing and anticipation.',
           ),
       };
 }
 
-/// Estado inmutable del entrenador **Renault Driving Eco²**.
+/// Estado inmutable del entrenador **Driving Eco**.
 @immutable
 class DrivingEcoState {
   final double overallScore;
   final double accelerationScore;
   final double gearShiftScore;
   final double anticipationScore;
+  final double instantAccelerationScore;
+  final double instantGearShiftScore;
+  final double instantAnticipationScore;
   final double instantaneousEcoRatio;
   final double coastingDistanceKm;
   final double totalTripDistanceKm;
@@ -123,7 +128,14 @@ class DrivingEcoState {
   final int liveGear;
   final double liveRpm;
   final double liveThrottleTps;
+  final double liveEngineLoad;
   final double liveSpeedKmh;
+  final double liveAccelKmhPerSec;
+  final bool isDrivingNow;
+  final bool isCoastingNow;
+  final bool isHeavyThrottleNow;
+  final bool isHardBrakingNow;
+  final bool hasLiveTps;
   final EcoShiftAdvice shiftAdvice;
   final EcoCoachTip currentTip;
   final String activeSourceLabel;
@@ -133,6 +145,9 @@ class DrivingEcoState {
     this.accelerationScore = 100.0,
     this.gearShiftScore = 100.0,
     this.anticipationScore = 100.0,
+    this.instantAccelerationScore = 100.0,
+    this.instantGearShiftScore = 100.0,
+    this.instantAnticipationScore = 100.0,
     this.instantaneousEcoRatio = 1.0,
     this.coastingDistanceKm = 0.0,
     this.totalTripDistanceKm = 0.0,
@@ -141,7 +156,14 @@ class DrivingEcoState {
     this.liveGear = 0,
     this.liveRpm = 0.0,
     this.liveThrottleTps = 0.0,
+    this.liveEngineLoad = 0.0,
     this.liveSpeedKmh = 0.0,
+    this.liveAccelKmhPerSec = 0.0,
+    this.isDrivingNow = false,
+    this.isCoastingNow = false,
+    this.isHeavyThrottleNow = false,
+    this.isHardBrakingNow = false,
+    this.hasLiveTps = false,
     this.shiftAdvice = EcoShiftAdvice.idle,
     this.currentTip = EcoCoachTip.waitingForDrive,
     this.activeSourceLabel = 'GPS+IMU',
@@ -154,6 +176,14 @@ class DrivingEcoState {
       : 0.0;
 
   int get ecoLeaves => leavesForScore(overallScore);
+
+  String localizedRatingLabel(AppL10n l10n) {
+    if (!hasSamples) return l10n.pick('EN ESPERA', 'STANDBY');
+    if (overallScore >= 85.0) return l10n.pick('EXCELENTE', 'EXCELLENT');
+    if (overallScore >= 70.0) return l10n.pick('BIEN', 'GOOD');
+    if (overallScore >= 50.0) return l10n.pick('MEJORABLE', 'FAIR');
+    return l10n.pick('DEPORTIVO', 'AGGRESSIVE');
+  }
 
   static int leavesForScore(double score) {
     if (score >= 90.0) return 5;
@@ -169,6 +199,9 @@ class DrivingEcoState {
     double? accelerationScore,
     double? gearShiftScore,
     double? anticipationScore,
+    double? instantAccelerationScore,
+    double? instantGearShiftScore,
+    double? instantAnticipationScore,
     double? instantaneousEcoRatio,
     double? coastingDistanceKm,
     double? totalTripDistanceKm,
@@ -177,7 +210,14 @@ class DrivingEcoState {
     int? liveGear,
     double? liveRpm,
     double? liveThrottleTps,
+    double? liveEngineLoad,
     double? liveSpeedKmh,
+    double? liveAccelKmhPerSec,
+    bool? isDrivingNow,
+    bool? isCoastingNow,
+    bool? isHeavyThrottleNow,
+    bool? isHardBrakingNow,
+    bool? hasLiveTps,
     EcoShiftAdvice? shiftAdvice,
     EcoCoachTip? currentTip,
     String? activeSourceLabel,
@@ -187,6 +227,12 @@ class DrivingEcoState {
       accelerationScore: accelerationScore ?? this.accelerationScore,
       gearShiftScore: gearShiftScore ?? this.gearShiftScore,
       anticipationScore: anticipationScore ?? this.anticipationScore,
+      instantAccelerationScore:
+          instantAccelerationScore ?? this.instantAccelerationScore,
+      instantGearShiftScore:
+          instantGearShiftScore ?? this.instantGearShiftScore,
+      instantAnticipationScore:
+          instantAnticipationScore ?? this.instantAnticipationScore,
       instantaneousEcoRatio:
           instantaneousEcoRatio ?? this.instantaneousEcoRatio,
       coastingDistanceKm: coastingDistanceKm ?? this.coastingDistanceKm,
@@ -196,7 +242,14 @@ class DrivingEcoState {
       liveGear: liveGear ?? this.liveGear,
       liveRpm: liveRpm ?? this.liveRpm,
       liveThrottleTps: liveThrottleTps ?? this.liveThrottleTps,
+      liveEngineLoad: liveEngineLoad ?? this.liveEngineLoad,
       liveSpeedKmh: liveSpeedKmh ?? this.liveSpeedKmh,
+      liveAccelKmhPerSec: liveAccelKmhPerSec ?? this.liveAccelKmhPerSec,
+      isDrivingNow: isDrivingNow ?? this.isDrivingNow,
+      isCoastingNow: isCoastingNow ?? this.isCoastingNow,
+      isHeavyThrottleNow: isHeavyThrottleNow ?? this.isHeavyThrottleNow,
+      isHardBrakingNow: isHardBrakingNow ?? this.isHardBrakingNow,
+      hasLiveTps: hasLiveTps ?? this.hasLiveTps,
       shiftAdvice: shiftAdvice ?? this.shiftAdvice,
       currentTip: currentTip ?? this.currentTip,
       activeSourceLabel: activeSourceLabel ?? this.activeSourceLabel,
@@ -204,18 +257,34 @@ class DrivingEcoState {
   }
 }
 
-/// Controlador de **Renault Driving Eco²**:
-/// Evalúa en tiempo real los 3 pilares oficiales (Aceleración 35%, Cambio de marcha 35%,
-/// Anticipación 30%) junto con distancia sin consumo (inercia DFCO) y sugerencia de marcha.
+/// Controlador de **Driving Eco**:
+/// Evalúa en tiempo real Aceleración (35%), Cambio de marcha (35%) y Anticipación (30%)
+/// mediante cinemática por ventana, histéresis DFCO anti-ruido y pesos asimétricos por evento.
 class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
+  static const double _maxRollingWindowSec = 160.0;
+
   DateTime? _lastSampleAt;
   DateTime _lastGForceTriggerAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime? _lastActiveThrottleAt;
+
   double _weightedAccel = 0.0;
+  double _accelWeightSec = 0.0;
   double _weightedGear = 0.0;
+  double _gearWeightSec = 0.0;
   double _weightedAnticipation = 0.0;
-  double _totalWeightSec = 0.0;
-  double? _prevTps;
-  double? _prevSpeedKmh;
+  double _anticWeightSec = 0.0;
+  double _activeDrivingSec = 0.0;
+
+  double? _idleClosedTps;
+  bool _hasSeenNonZeroTps = false;
+  double _coastingStreakSec = 0.0;
+
+  final List<({DateTime ts, double value})> _speedHistory =
+      <({DateTime ts, double value})>[];
+  final List<({DateTime ts, double value})> _rpmHistory =
+      <({DateTime ts, double value})>[];
+  final List<({DateTime ts, double value})> _tpsHistory =
+      <({DateTime ts, double value})>[];
 
   @override
   DrivingEcoState build() {
@@ -281,6 +350,73 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     );
   }
 
+  static double _windowedSlope(
+    List<({DateTime ts, double value})> history,
+    DateTime now,
+    double currentVal, {
+    double maxAgeSec = 1.8,
+    double targetAgeSec = 0.9,
+  }) {
+    history.add((ts: now, value: currentVal));
+    final maxAgeMs = (maxAgeSec * 1000).round();
+    history.removeWhere((e) => now.difference(e.ts).inMilliseconds > maxAgeMs);
+
+    if (history.length < 2) return 0.0;
+
+    ({DateTime ts, double value})? bestRef;
+    var bestAgeDiff = double.infinity;
+
+    for (var i = 0; i < history.length - 1; i++) {
+      final candidate = history[i];
+      final ageSec = now.difference(candidate.ts).inMilliseconds / 1000.0;
+      if (ageSec < 0.35) continue;
+      final diff = (ageSec - targetAgeSec).abs();
+      if (diff < bestAgeDiff) {
+        bestAgeDiff = diff;
+        bestRef = candidate;
+      }
+    }
+
+    if (bestRef == null) {
+      final oldest = history.first;
+      final ageSec = now.difference(oldest.ts).inMilliseconds / 1000.0;
+      if (ageSec < 0.05) return 0.0;
+      return (currentVal - oldest.value) / ageSec;
+    }
+
+    final ageSec = now.difference(bestRef.ts).inMilliseconds / 1000.0;
+    if (ageSec <= 0.0) return 0.0;
+    return (currentVal - bestRef.value) / ageSec;
+  }
+
+  static double _eventWeight(double score) {
+    if (score < 45.0) return 3.8;
+    if (score < 68.0) return 2.4;
+    if (score < 82.0) return 1.5;
+    return 1.0;
+  }
+
+  static ({double sum, double weight}) _accumulateWeighted(
+    double curSum,
+    double curWeight,
+    double sample,
+    double weight, {
+    double maxWindow = _maxRollingWindowSec,
+  }) {
+    if (weight <= 0.0) return (sum: curSum, weight: curWeight);
+    var sum = curSum;
+    var wSum = curWeight;
+    if (wSum > 0.0 && wSum + weight > maxWindow) {
+      final keepWeight = (maxWindow - weight).clamp(0.0, maxWindow);
+      final scale = keepWeight / wSum;
+      sum *= scale;
+      wSum *= scale;
+    }
+    sum += sample * weight;
+    wSum += weight;
+    return (sum: sum, weight: wSum);
+  }
+
   /// Evalúa e integra una muestra de telemetría (método determinista apto para pruebas unitarias).
   void ingestTelemetrySample({
     required ObdTelemetryFrame? frame,
@@ -299,6 +435,12 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
       if (rawDtSec <= 0.0) return;
       if (now == null && rawDtSec < 0.04) return;
     }
+    if (_lastSampleAt != null && rawDtSec > 3.0) {
+      _speedHistory.clear();
+      _rpmHistory.clear();
+      _tpsHistory.clear();
+      _coastingStreakSec = 0.0;
+    }
     final dtSec = rawDtSec.clamp(0.05, 1.5);
     _lastSampleAt = ts;
 
@@ -306,6 +448,7 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     final hasObd = obdActive && f != null;
     final rpm = hasObd ? f.rpm : 0.0;
     final tps = hasObd ? f.throttleTps : 0.0;
+    final load = hasObd ? f.engineLoad : 0.0;
     final coolantTempC = hasObd ? f.coolantTempC : 0.0;
 
     final effectiveSpeed = (hasObd && f.speedKmh > 0)
@@ -328,24 +471,47 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
 
     final sourceLabel = hasObd ? (f.isSimulator ? 'SIM' : 'OBD2') : 'GPS+IMU';
 
+    if (hasObd && tps > 0.5) {
+      _hasSeenNonZeroTps = true;
+    }
+    if (hasObd &&
+        effectiveSpeed < 3.0 &&
+        rpm >= 550.0 &&
+        rpm <= 1150.0 &&
+        tps > 0.5 &&
+        tps <= 16.0) {
+      _idleClosedTps =
+          _idleClosedTps == null ? tps : math.min(_idleClosedTps!, tps);
+    }
+    final hasLiveTps = hasObd &&
+        (_hasSeenNonZeroTps || (rpm < 1800.0 && effectiveSpeed < 25.0));
+
+    final windowedDvDt = _windowedSlope(_speedHistory, ts, effectiveSpeed);
+    final windowedDRpmDt = hasObd ? _windowedSlope(_rpmHistory, ts, rpm) : 0.0;
+    final windowedDTpsDt =
+        (hasObd && hasLiveTps) ? _windowedSlope(_tpsHistory, ts, tps) : 0.0;
+
     final lonG = gState?.longitudinalG ?? 0.0;
     final latG = gState?.lateralG ?? 0.0;
+    final hasHwImu =
+        gState != null && gState.usingHardwareSensor && gState.isCalibrated;
 
     final isDriving = effectiveSpeed >= 5.0 || (hasObd && rpm >= 1200.0);
 
     if (!isDriving) {
-      if (rawDtSec > 3.0) {
-        _prevTps = null;
-        _prevSpeedKmh = null;
-      } else {
-        _prevTps = hasObd ? tps : null;
-        _prevSpeedKmh = effectiveSpeed;
-      }
+      _coastingStreakSec = 0.0;
       state = state.copyWith(
         liveGear: gear,
         liveRpm: rpm,
         liveThrottleTps: tps,
+        liveEngineLoad: load,
         liveSpeedKmh: effectiveSpeed,
+        liveAccelKmhPerSec: 0.0,
+        isDrivingNow: false,
+        isCoastingNow: false,
+        isHeavyThrottleNow: false,
+        isHardBrakingNow: false,
+        hasLiveTps: hasLiveTps,
         shiftAdvice: EcoShiftAdvice.idle,
         currentTip:
             state.hasSamples ? state.currentTip : EcoCoachTip.waitingForDrive,
@@ -354,136 +520,236 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
       return;
     }
 
-    final dvDt = _prevSpeedKmh != null && rawDtSec <= 3.0
-        ? (effectiveSpeed - _prevSpeedKmh!) / dtSec
-        : 0.0;
-    final dTpsDt = hasObd && _prevTps != null && rawDtSec <= 3.0
-        ? (tps - _prevTps!) / dtSec
-        : 0.0;
+    final imuDecelKmhPerSec = hasHwImu ? (-lonG * 35.3) : 0.0;
+    final imuAccelKmhPerSec = hasHwImu ? (lonG * 35.3) : 0.0;
+    final decelKmhPerSec =
+        math.max(-windowedDvDt, imuDecelKmhPerSec).clamp(0.0, 60.0);
+    final accelKmhPerSec =
+        math.max(windowedDvDt, imuAccelKmhPerSec).clamp(0.0, 60.0);
 
-    _prevTps = hasObd ? tps : null;
-    _prevSpeedKmh = effectiveSpeed;
+    final closedTpsThreshold =
+        _idleClosedTps != null ? (_idleClosedTps! + 1.8).clamp(4.0, 14.5) : 4.5;
+    final tpsAboveIdle = _idleClosedTps != null
+        ? (tps - _idleClosedTps!).clamp(0.0, 100.0)
+        : tps;
 
-    // Inercia / Sin consumo (DFCO)
-    final isCoasting = effectiveSpeed >= 12.0 &&
-        (hasObd
-            ? (tps <= 11.0 && rpm >= 1250.0)
-            : (lonG <= -0.02 && lonG >= -0.22));
+    // Detección física estricta de inercia sin consumo (DFCO):
+    // Nunca puede activarse acelerando, subiendo RPM, con carga ni en frenada fuerte.
+    final bool notAccelerating = windowedDvDt <= 0.4 &&
+        windowedDRpmDt <= 30.0 &&
+        (!hasHwImu || lonG <= 0.02);
+    final bool notHardBraking = decelKmhPerSec <= 5.8;
+    final bool rawCoasting;
+    if (effectiveSpeed >= 18.0 && notAccelerating && notHardBraking) {
+      if (hasObd) {
+        final gearAndRpmOk = gear >= 2 && rpm >= 1400.0;
+        final loadOk = load <= 0.1 || load <= 28.0;
+        final offThrottleOk = hasLiveTps
+            ? (tps <= closedTpsThreshold && windowedDTpsDt <= 1.5)
+            : (windowedDvDt <= -0.8 && windowedDRpmDt <= -25.0);
+        rawCoasting = gearAndRpmOk && loadOk && offThrottleOk;
+      } else {
+        final gpsCoasting = windowedDvDt <= -0.8 && windowedDvDt >= -5.5;
+        final imuCoasting =
+            hasHwImu && lonG <= -0.025 && lonG >= -0.17 && windowedDvDt <= 0.2;
+        rawCoasting = gpsCoasting || imuCoasting;
+      }
+    } else {
+      rawCoasting = false;
+    }
+
+    if (rawCoasting) {
+      _coastingStreakSec += dtSec;
+    } else {
+      _coastingStreakSec = 0.0;
+    }
+    final isCoasting = rawCoasting && _coastingStreakSec >= 0.45;
+
     final distKmDelta = effectiveSpeed * dtSec / 3600.0;
     final nextTotalDistKm = state.totalTripDistanceKm + distKmDelta;
     final nextCoastingKm =
         state.coastingDistanceKm + (isCoasting ? distKmDelta : 0.0);
 
-    // 1. Aceleración (35%)
+    // 1. Aceleración (35%) - sensible al pedal, pisotones rápidos, carga y empuje real
     double instAccel;
-    if (hasObd) {
-      if (tps <= 22.0) {
+    if (hasObd && hasLiveTps) {
+      final effTps =
+          _idleClosedTps != null ? (tpsAboveIdle + 6.0).clamp(0.0, 100.0) : tps;
+      if (effTps <= 18.0) {
         instAccel = 100.0;
-      } else if (tps <= 45.0) {
-        instAccel = 100.0 - ((tps - 22.0) / 23.0) * 28.0;
-      } else if (tps <= 70.0) {
-        instAccel = 72.0 - ((tps - 45.0) / 25.0) * 37.0;
+      } else if (effTps <= 32.0) {
+        instAccel = 100.0 - ((effTps - 18.0) / 14.0) * 32.0;
+      } else if (effTps <= 52.0) {
+        instAccel = 68.0 - ((effTps - 32.0) / 20.0) * 44.0;
       } else {
-        instAccel = 35.0 - (((tps - 70.0) / 30.0).clamp(0.0, 1.0)) * 30.0;
+        instAccel = 24.0 - (((effTps - 52.0) / 23.0).clamp(0.0, 1.0)) * 24.0;
       }
-      if (dTpsDt > 40.0) {
-        instAccel -= ((dTpsDt - 40.0) * 0.5).clamp(0.0, 25.0);
+      if (windowedDTpsDt > 18.0) {
+        instAccel -= ((windowedDTpsDt - 18.0) * 0.8).clamp(0.0, 35.0);
       }
-      if (lonG > 0.28) {
-        instAccel -= ((lonG - 0.28) * 100.0).clamp(0.0, 25.0);
+    } else if (hasObd) {
+      if (load <= 35.0) {
+        instAccel = 100.0;
+      } else if (load <= 65.0) {
+        instAccel = 100.0 - ((load - 35.0) / 30.0) * 45.0;
+      } else {
+        instAccel = 55.0 - (((load - 65.0) / 35.0).clamp(0.0, 1.0)) * 45.0;
       }
     } else {
-      if (lonG <= 0.12) {
+      if (accelKmhPerSec <= 3.5) {
         instAccel = 100.0;
-      } else if (lonG <= 0.28) {
-        instAccel = 100.0 - ((lonG - 0.12) / 0.16) * 35.0;
+      } else if (accelKmhPerSec <= 8.0) {
+        instAccel = 100.0 - ((accelKmhPerSec - 3.5) / 4.5) * 50.0;
       } else {
-        instAccel = 65.0 - (((lonG - 0.28) / 0.25).clamp(0.0, 1.0)) * 50.0;
-      }
-      if (dvDt > 8.0) {
-        instAccel -= ((dvDt - 8.0) * 4.0).clamp(0.0, 30.0);
+        instAccel =
+            50.0 - (((accelKmhPerSec - 8.0) / 6.0).clamp(0.0, 1.0)) * 45.0;
       }
     }
+
+    // Penalizaciones universales (incluye pantallas sin IMU)
+    if (accelKmhPerSec > 5.0) {
+      instAccel -= ((accelKmhPerSec - 5.0) * 6.0).clamp(0.0, 50.0);
+    }
+    if (hasObd && load > 55.0) {
+      instAccel -= ((load - 55.0) * 0.9).clamp(0.0, 35.0);
+    }
+    if (hasObd && windowedDRpmDt > 450.0) {
+      instAccel -= ((windowedDRpmDt - 450.0) * 0.04).clamp(0.0, 25.0);
+    }
     instAccel = instAccel.clamp(0.0, 100.0);
+    final isHeavyThrottle = instAccel < 55.0;
 
     // 2. Cambio de marcha (35%)
     double instGear;
     EcoShiftAdvice nextShiftAdvice;
     if (hasObd) {
-      final lugging = gear >= 3 && rpm < 1300.0 && tps > 35.0;
+      final lugging = gear >= 3 &&
+          rpm < 1350.0 &&
+          ((hasLiveTps && tpsAboveIdle > 22.0) || load > 58.0);
       if (gear >= 1 && gear <= 4) {
         if (lugging) {
-          instGear = 55.0;
-        } else if (rpm <= 2600.0) {
+          instGear = 40.0;
+        } else if (rpm <= 2300.0) {
           instGear = 100.0;
-        } else if (rpm <= 3200.0) {
-          instGear = 100.0 - ((rpm - 2600.0) / 600.0) * 25.0;
-        } else if (rpm <= 4200.0) {
-          instGear = 75.0 - ((rpm - 3200.0) / 1000.0) * 40.0;
+        } else if (rpm <= 2850.0) {
+          instGear = 100.0 - ((rpm - 2300.0) / 550.0) * 32.0;
+        } else if (rpm <= 3700.0) {
+          instGear = 68.0 - ((rpm - 2850.0) / 850.0) * 48.0;
         } else {
-          instGear = 35.0 - (((rpm - 4200.0) / 2300.0).clamp(0.0, 1.0)) * 30.0;
+          instGear = 20.0 - (((rpm - 3700.0) / 2000.0).clamp(0.0, 1.0)) * 20.0;
         }
       } else if (gear == 5) {
-        if (rpm < 3400.0) {
+        if (rpm <= 3100.0) {
           instGear = 100.0;
-        } else if (rpm <= 4200.0) {
-          instGear = 80.0;
+        } else if (rpm <= 3800.0) {
+          instGear = 100.0 - ((rpm - 3100.0) / 700.0) * 38.0;
         } else {
-          instGear = 50.0;
+          instGear = 62.0 - (((rpm - 3800.0) / 1800.0).clamp(0.0, 1.0)) * 44.0;
         }
       } else {
-        instGear = isCoasting ? 85.0 : (rpm <= 2500.0 ? 90.0 : 40.0);
+        instGear = isCoasting ? 85.0 : (rpm <= 2300.0 ? 85.0 : 35.0);
       }
 
       if (isCoasting) {
         nextShiftAdvice = EcoShiftAdvice.coasting;
-      } else if (gear >= 3 && rpm < 1350.0 && tps > 35.0) {
+      } else if (lugging) {
         nextShiftAdvice = EcoShiftAdvice.shiftDown;
       } else if (gear >= 1 &&
           gear <= 4 &&
-          rpm >= 2700.0 &&
+          rpm >= 2500.0 &&
           effectiveSpeed >= 15.0) {
         nextShiftAdvice = EcoShiftAdvice.shiftUp;
       } else {
         nextShiftAdvice = EcoShiftAdvice.optimal;
       }
     } else {
-      instGear = isCoasting ? 92.0 : 85.0;
+      instGear = isCoasting ? 92.0 : (accelKmhPerSec > 8.0 ? 60.0 : 85.0);
       nextShiftAdvice =
           isCoasting ? EcoShiftAdvice.coasting : EcoShiftAdvice.optimal;
     }
     instGear = instGear.clamp(0.0, 100.0);
 
-    // 3. Anticipación (30%)
+    // 3. Anticipación (30%) - primero evalúa frenado; la inercia no oculta frenadas tardías
     double instAntic;
-    if (isCoasting) {
+    if (decelKmhPerSec >= 10.5) {
+      instAntic = 5.0;
+    } else if (decelKmhPerSec >= 6.5) {
+      instAntic = 55.0 - ((decelKmhPerSec - 6.5) / 4.0) * 50.0;
+    } else if (decelKmhPerSec >= 4.2) {
+      instAntic = 82.0 - ((decelKmhPerSec - 4.2) / 2.3) * 27.0;
+    } else if (isCoasting) {
       instAntic = 100.0;
-    } else if (lonG < -0.38 || dvDt < -14.0) {
-      instAntic = 20.0;
-    } else if (lonG < -0.22 || dvDt < -8.0) {
-      instAntic = 55.0;
-    } else if (lonG <= -0.05) {
-      instAntic = 88.0;
     } else {
-      instAntic = 95.0;
+      instAntic = 86.0;
     }
-    if (latG.abs() > 0.35) {
-      instAntic -= 15.0;
+
+    if (decelKmhPerSec >= 4.5 &&
+        _lastActiveThrottleAt != null &&
+        ts.difference(_lastActiveThrottleAt!).inMilliseconds <= 2500) {
+      instAntic -= 25.0;
+    }
+    if (hasHwImu && latG.abs() > 0.25) {
+      instAntic -= ((latG.abs() - 0.25) * 80.0).clamp(0.0, 25.0);
     }
     instAntic = instAntic.clamp(0.0, 100.0);
+    final isHardBraking = decelKmhPerSec >= 6.0;
 
-    // Acumulados ponderados por tiempo
-    _weightedAccel += instAccel * dtSec;
-    _weightedGear += instGear * dtSec;
-    _weightedAnticipation += instAntic * dtSec;
-    _totalWeightSec += dtSec;
+    final activeAccelNow = (hasLiveTps && tpsAboveIdle > 14.0) ||
+        windowedDvDt > 3.5 ||
+        load > 55.0;
+    if (activeAccelNow) {
+      _lastActiveThrottleAt = ts;
+    }
 
-    final avgAccel = (_weightedAccel / _totalWeightSec).clamp(0.0, 100.0);
-    final avgGear = (_weightedGear / _totalWeightSec).clamp(0.0, 100.0);
+    // Acumulados por pilar con ventana móvil y mayor peso a eventos agresivos
+    final accUpdated = _accumulateWeighted(
+      _weightedAccel,
+      _accelWeightSec,
+      instAccel,
+      dtSec * _eventWeight(instAccel),
+    );
+    _weightedAccel = accUpdated.sum;
+    _accelWeightSec = accUpdated.weight;
+
+    final gearUpdated = _accumulateWeighted(
+      _weightedGear,
+      _gearWeightSec,
+      instGear,
+      dtSec * _eventWeight(instGear),
+    );
+    _weightedGear = gearUpdated.sum;
+    _gearWeightSec = gearUpdated.weight;
+
+    final antUpdated = _accumulateWeighted(
+      _weightedAnticipation,
+      _anticWeightSec,
+      instAntic,
+      dtSec * _eventWeight(instAntic),
+    );
+    _weightedAnticipation = antUpdated.sum;
+    _anticWeightSec = antUpdated.weight;
+
+    _activeDrivingSec += dtSec;
+
+    final avgAccel = (_weightedAccel / _accelWeightSec).clamp(0.0, 100.0);
+    final avgGear = (_weightedGear / _gearWeightSec).clamp(0.0, 100.0);
     final avgAntic =
-        (_weightedAnticipation / _totalWeightSec).clamp(0.0, 100.0);
+        (_weightedAnticipation / _anticWeightSec).clamp(0.0, 100.0);
     final overall =
         (avgAccel * 0.35 + avgGear * 0.35 + avgAntic * 0.30).clamp(0.0, 100.0);
+
+    final smoothInstAccel = (state.hasSamples
+            ? state.instantAccelerationScore * 0.50 + instAccel * 0.50
+            : instAccel)
+        .clamp(0.0, 100.0);
+    final smoothInstGear = (state.hasSamples
+            ? state.instantGearShiftScore * 0.50 + instGear * 0.50
+            : instGear)
+        .clamp(0.0, 100.0);
+    final smoothInstAntic = (state.hasSamples
+            ? state.instantAnticipationScore * 0.50 + instAntic * 0.50
+            : instAntic)
+        .clamp(0.0, 100.0);
 
     final instCombined =
         (instAccel * 0.35 + instGear * 0.35 + instAntic * 0.30).clamp(
@@ -491,21 +757,21 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
       100.0,
     );
     final nextRatio =
-        (state.instantaneousEcoRatio * 0.75 + (instCombined / 100.0) * 0.25)
+        (state.instantaneousEcoRatio * 0.55 + (instCombined / 100.0) * 0.45)
             .clamp(0.0, 1.0);
     final nextEcoZoneSec =
-        state.ecoZoneSec + (instCombined >= 70.0 ? dtSec : 0.0);
+        state.ecoZoneSec + (instCombined >= 72.0 ? dtSec : 0.0);
 
     final EcoCoachTip nextTip;
-    if (isCoasting) {
+    if (isHardBraking || instAntic <= 55.0) {
+      nextTip = EcoCoachTip.smoothBraking;
+    } else if (isCoasting) {
       nextTip = EcoCoachTip.coastingNoFuel;
     } else if (nextShiftAdvice == EcoShiftAdvice.shiftDown) {
       nextTip = EcoCoachTip.shiftDownLug;
     } else if (nextShiftAdvice == EcoShiftAdvice.shiftUp) {
       nextTip = EcoCoachTip.shiftUpEarly;
-    } else if (instAntic <= 55.0) {
-      nextTip = EcoCoachTip.smoothBraking;
-    } else if (instAccel < 65.0) {
+    } else if (isHeavyThrottle) {
       nextTip = EcoCoachTip.easeThrottle;
     } else if (hasObd && coolantTempC > 0 && coolantTempC < coldThresholdC) {
       nextTip = EcoCoachTip.warmUpEngine;
@@ -518,15 +784,25 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
       accelerationScore: avgAccel,
       gearShiftScore: avgGear,
       anticipationScore: avgAntic,
+      instantAccelerationScore: smoothInstAccel,
+      instantGearShiftScore: smoothInstGear,
+      instantAnticipationScore: smoothInstAntic,
       instantaneousEcoRatio: nextRatio,
       coastingDistanceKm: nextCoastingKm,
       totalTripDistanceKm: nextTotalDistKm,
-      activeDrivingSec: _totalWeightSec,
+      activeDrivingSec: _activeDrivingSec,
       ecoZoneSec: nextEcoZoneSec,
       liveGear: gear,
       liveRpm: rpm,
       liveThrottleTps: tps,
+      liveEngineLoad: load,
       liveSpeedKmh: effectiveSpeed,
+      liveAccelKmhPerSec: windowedDvDt,
+      isDrivingNow: true,
+      isCoastingNow: isCoasting,
+      isHeavyThrottleNow: isHeavyThrottle,
+      isHardBrakingNow: isHardBraking,
+      hasLiveTps: hasLiveTps,
       shiftAdvice: nextShiftAdvice,
       currentTip: nextTip,
       activeSourceLabel: sourceLabel,
@@ -535,12 +811,20 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
 
   void resetEcoSession() {
     _lastSampleAt = null;
+    _lastActiveThrottleAt = null;
     _weightedAccel = 0.0;
+    _accelWeightSec = 0.0;
     _weightedGear = 0.0;
+    _gearWeightSec = 0.0;
     _weightedAnticipation = 0.0;
-    _totalWeightSec = 0.0;
-    _prevTps = null;
-    _prevSpeedKmh = null;
+    _anticWeightSec = 0.0;
+    _activeDrivingSec = 0.0;
+    _idleClosedTps = null;
+    _hasSeenNonZeroTps = false;
+    _coastingStreakSec = 0.0;
+    _speedHistory.clear();
+    _rpmHistory.clear();
+    _tpsHistory.clear();
     state = const DrivingEcoState();
   }
 }

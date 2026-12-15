@@ -697,6 +697,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var pid31Supported = true;
     var pid0DSupportedInRs = true;
     var pid0DUnsupportedCount = 0;
+    var pid11SupportedInRs = true;
+    var pid11UnsupportedCount = 0;
     var paramSlotIndex = 0;
     var cycleCount = 0;
     var consecutiveTimeouts = 0;
@@ -999,15 +1001,20 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             );
           }
         } else if (activeProfile == ObdPollingProfile.rsMonitorFast) {
-          // Modo R.S. Monitor: ciclo par = RPM rápido, ciclo impar = velocidad/TPS/temperatura rotativos
+          // Modo R.S. Monitor / Driving Eco: ciclo par = RPM rápido, ciclo impar = velocidad, TPS y carga prioritarios
           const rsSecondary = <String>[
             '010D',
             '0111',
             '010D',
+            '0111',
+            '0104',
+            '010D',
+            '0111',
             '0105',
             '010D',
-            '010F',
+            '0111',
             '0104',
+            '010F',
             'ATRV',
           ];
           final pollRpmThisTurn = cycleCount.isEven;
@@ -1017,7 +1024,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           if (!pollRpmThisTurn) {
             paramSlotIndex++;
             if (nextCmd == '010D' && !pid0DSupportedInRs) {
-              nextCmd = '0111';
+              nextCmd = pid11SupportedInRs ? '0111' : '0104';
+            } else if (nextCmd == '0111' && !pid11SupportedInRs) {
+              nextCmd = '0104';
             }
           }
 
@@ -1090,7 +1099,19 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
                 }
               }
             case '0111':
-              tps = Sirius34KwpParser.parseThrottleTps(rawResp) ?? tps;
+              final parsedTps = Sirius34KwpParser.parseThrottleTps(rawResp);
+              if (parsedTps != null) {
+                pid11UnsupportedCount = 0;
+                tps = parsedTps;
+              } else if (_isPidUnsupportedReply(rawResp)) {
+                pid11UnsupportedCount++;
+                if (pid11UnsupportedCount >= 3) {
+                  pid11SupportedInRs = false;
+                  _appendLog(
+                    'ECU sin PID 0111; aceleración usará carga y cinemática.',
+                  );
+                }
+              }
             case '0105':
               coolant = Sirius34KwpParser.parseTemperatureC(rawResp, '4105') ??
                   coolant;

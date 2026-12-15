@@ -1358,12 +1358,13 @@ void main() {
         required int speedKmh,
         required double tps,
         required int gear,
+        double engineLoad = 25.0,
       }) {
         return ObdTelemetryFrame(
           rpm: rpm,
           speedKmh: speedKmh,
           throttleTps: tps,
-          engineLoad: 25.0,
+          engineLoad: engineLoad,
           timingAdvance: 14.0,
           intakeMapKpa: 45,
           coolantTempC: 88.0,
@@ -1389,6 +1390,8 @@ void main() {
       }
       final smooth = container.read(drivingEcoProvider);
       expect(smooth.hasSamples, isTrue);
+      expect(smooth.isDrivingNow, isTrue);
+      expect(smooth.isCoastingNow, isFalse);
       expect(smooth.overallScore, greaterThanOrEqualTo(90.0));
       expect(smooth.ecoLeaves, greaterThanOrEqualTo(4));
       expect(smooth.shiftAdvice, equals(EcoShiftAdvice.optimal));
@@ -1397,7 +1400,14 @@ void main() {
       for (var i = 4; i < 8; i++) {
         final ts = t0.add(Duration(seconds: i));
         eco.ingestTelemetrySample(
-          frame: frameAt(ts, rpm: 4600, speedKmh: 55, tps: 78, gear: 2),
+          frame: frameAt(
+            ts,
+            rpm: 4600,
+            speedKmh: 55,
+            tps: 78,
+            gear: 2,
+            engineLoad: 78.0,
+          ),
           obdActive: true,
           now: ts,
         );
@@ -1405,24 +1415,485 @@ void main() {
       final aggressive = container.read(drivingEcoProvider);
       expect(aggressive.overallScore, lessThan(smooth.overallScore));
       expect(aggressive.shiftAdvice, equals(EcoShiftAdvice.shiftUp));
+      expect(aggressive.isHeavyThrottleNow, isTrue);
+      expect(aggressive.instantAccelerationScore, lessThan(55.0));
 
-      // 3. Inercia / sin consumo DFCO
-      final coastTs = t0.add(const Duration(seconds: 9));
+      // 3. Inercia / sin consumo DFCO con desaceleración suave real y mariposa cerrada
+      final coastTs1 = t0.add(const Duration(seconds: 8));
       eco.ingestTelemetrySample(
-        frame: frameAt(coastTs, rpm: 2100, speedKmh: 72, tps: 2, gear: 5),
+        frame: frameAt(
+          coastTs1,
+          rpm: 2100,
+          speedKmh: 54,
+          tps: 2,
+          gear: 5,
+          engineLoad: 12.0,
+        ),
         obdActive: true,
-        now: coastTs,
+        now: coastTs1,
+      );
+      final coastTs2 = t0.add(const Duration(seconds: 9));
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          coastTs2,
+          rpm: 2020,
+          speedKmh: 52,
+          tps: 2,
+          gear: 5,
+          engineLoad: 12.0,
+        ),
+        obdActive: true,
+        now: coastTs2,
       );
       final coasting = container.read(drivingEcoProvider);
+      expect(coasting.isCoastingNow, isTrue);
       expect(coasting.shiftAdvice, equals(EcoShiftAdvice.coasting));
       expect(coasting.coastingDistanceKm, greaterThan(0.0));
 
-      // 4. Reinicio de sesión Eco²
+      // 4. Reinicio de sesión Eco
       eco.resetEcoSession();
       final reset = container.read(drivingEcoProvider);
       expect(reset.hasSamples, isFalse);
+      expect(reset.isDrivingNow, isFalse);
+      expect(reset.isCoastingNow, isFalse);
       expect(reset.coastingDistanceKm, equals(0.0));
       expect(reset.overallScore, equals(100.0));
+    });
+
+    test(
+        'DrivingEcoNotifier no marca inercia al acelerar (TPS rezagado o ECU sin PID 0111)',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 15, 10, 0, 0);
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+        required double load,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: load,
+          timingAdvance: 14.0,
+          intakeMapKpa: 55,
+          coolantTempC: 88.0,
+          intakeAirTempC: 24.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: false,
+          timestamp: ts,
+        );
+      }
+
+      // Caso A: acelerando aunque TPS llegue bajo o desfasado (0-3%)
+      eco.ingestTelemetrySample(
+        frame: frameAt(t0, rpm: 2100, speedKmh: 60, tps: 15, gear: 4, load: 30),
+        obdActive: true,
+        now: t0,
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 1)),
+          rpm: 2500,
+          speedKmh: 66,
+          tps: 2,
+          gear: 4,
+          load: 65,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 1)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 2)),
+          rpm: 2950,
+          speedKmh: 73,
+          tps: 2,
+          gear: 4,
+          load: 72,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      final staleTpsAccel = container.read(drivingEcoProvider);
+      expect(staleTpsAccel.isCoastingNow, isFalse);
+      expect(staleTpsAccel.coastingDistanceKm, equals(0.0));
+      expect(staleTpsAccel.shiftAdvice, isNot(EcoShiftAdvice.coasting));
+
+      // Caso B: ECU sin PID 0111 (tps = 0 siempre) acelerando con carga y RPM en subida
+      eco.resetEcoSession();
+      final t1 = DateTime(2026, 12, 15, 10, 5, 0);
+      eco.ingestTelemetrySample(
+        frame: frameAt(t1, rpm: 1900, speedKmh: 50, tps: 0, gear: 3, load: 45),
+        obdActive: true,
+        now: t1,
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t1.add(const Duration(seconds: 1)),
+          rpm: 2450,
+          speedKmh: 57,
+          tps: 0,
+          gear: 3,
+          load: 74,
+        ),
+        obdActive: true,
+        now: t1.add(const Duration(seconds: 1)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t1.add(const Duration(seconds: 2)),
+          rpm: 2950,
+          speedKmh: 65,
+          tps: 0,
+          gear: 3,
+          load: 80,
+        ),
+        obdActive: true,
+        now: t1.add(const Duration(seconds: 2)),
+      );
+      final noPid11Accel = container.read(drivingEcoProvider);
+      expect(noPid11Accel.hasLiveTps, isFalse);
+      expect(noPid11Accel.isCoastingNow, isFalse);
+      expect(noPid11Accel.coastingDistanceKm, equals(0.0));
+      expect(noPid11Accel.overallScore, lessThan(95.0));
+    });
+
+    test(
+        'DrivingEcoNotifier penaliza frenado tardío sin IMU y no lo confunde con inercia',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 15, 10, 10, 0);
+      const noImuState = GForceTelemetryState(
+        usingHardwareSensor: false,
+        isCalibrated: false,
+      );
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+        required double load,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: load,
+          timingAdvance: 14.0,
+          intakeMapKpa: 45,
+          coolantTempC: 88.0,
+          intakeAirTempC: 24.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: false,
+          timestamp: ts,
+        );
+      }
+
+      // Acelerando primero
+      for (var i = 0; i < 3; i++) {
+        final ts = t0.add(Duration(seconds: i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(
+            ts,
+            rpm: 2700 + i * 250.0,
+            speedKmh: 62 + i * 6,
+            tps: 40,
+            gear: 4,
+            load: 68,
+          ),
+          obdActive: true,
+          gState: noImuState,
+          now: ts,
+        );
+      }
+
+      // Soltar acelerador y frenar fuerte y tarde (-12 km/h/s)
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 3)),
+          rpm: 2400,
+          speedKmh: 62,
+          tps: 2,
+          gear: 4,
+          load: 15,
+        ),
+        obdActive: true,
+        gState: noImuState,
+        now: t0.add(const Duration(seconds: 3)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 4)),
+          rpm: 1950,
+          speedKmh: 50,
+          tps: 2,
+          gear: 4,
+          load: 15,
+        ),
+        obdActive: true,
+        gState: noImuState,
+        now: t0.add(const Duration(seconds: 4)),
+      );
+
+      final lateBraking = container.read(drivingEcoProvider);
+      expect(lateBraking.isCoastingNow, isFalse);
+      expect(lateBraking.coastingDistanceKm, equals(0.0));
+      expect(lateBraking.isHardBrakingNow, isTrue);
+      expect(lateBraking.anticipationScore, lessThan(70.0));
+      expect(lateBraking.currentTip, equals(EcoCoachTip.smoothBraking));
+    });
+
+    test(
+        'DrivingEcoNotifier reduce el score claramente ante acelerones y frenadas tras 60s suaves',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 15, 10, 20, 0);
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+        required double load,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: load,
+          timingAdvance: 14.0,
+          intakeMapKpa: 45,
+          coolantTempC: 88.0,
+          intakeAirTempC: 24.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: false,
+          timestamp: ts,
+        );
+      }
+
+      // 60 segundos de conducción estable
+      for (var i = 0; i < 60; i++) {
+        final ts = t0.add(Duration(seconds: i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(
+            ts,
+            rpm: 2050,
+            speedKmh: 65,
+            tps: 15,
+            gear: 4,
+            load: 24,
+          ),
+          obdActive: true,
+          now: ts,
+        );
+      }
+      expect(
+          container.read(drivingEcoProvider).overallScore, greaterThan(92.0));
+
+      // 5 segundos pisándole fuerte
+      for (var i = 0; i < 5; i++) {
+        final ts = t0.add(Duration(seconds: 60 + i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(
+            ts,
+            rpm: 3800 + i * 250.0,
+            speedKmh: 70 + i * 7,
+            tps: 75,
+            gear: 3,
+            load: 82,
+          ),
+          obdActive: true,
+          now: ts,
+        );
+      }
+
+      // 3 segundos frenando tarde
+      for (var i = 0; i < 3; i++) {
+        final ts = t0.add(Duration(seconds: 65 + i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(
+            ts,
+            rpm: 3200 - i * 450.0,
+            speedKmh: 84 - i * 14,
+            tps: 2,
+            gear: 4,
+            load: 14,
+          ),
+          obdActive: true,
+          now: ts,
+        );
+      }
+
+      final afterSpiritedBurst = container.read(drivingEcoProvider);
+      expect(afterSpiritedBurst.overallScore, lessThan(85.0));
+    });
+
+    test(
+        'DrivingEcoNotifier calibra el piso TPS en ralentí (~11% Sirius 34) sin falsas inercias',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 15, 10, 30, 0);
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+        required double load,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: load,
+          timingAdvance: 14.0,
+          intakeMapKpa: 45,
+          coolantTempC: 88.0,
+          intakeAirTempC: 24.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: false,
+          timestamp: ts,
+        );
+      }
+
+      // Ralentí detenido con piso TPS OEM ~11%
+      eco.ingestTelemetrySample(
+        frame: frameAt(t0, rpm: 820, speedKmh: 0, tps: 11.0, gear: 0, load: 20),
+        obdActive: true,
+        now: t0,
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 1)),
+          rpm: 820,
+          speedKmh: 0,
+          tps: 11.0,
+          gear: 0,
+          load: 20,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 1)),
+      );
+
+      // En marcha acelerando suavemente con TPS=16%: NO debe marcar inercia
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 2)),
+          rpm: 2050,
+          speedKmh: 60,
+          tps: 16.0,
+          gear: 4,
+          load: 35,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 3)),
+          rpm: 2150,
+          speedKmh: 62,
+          tps: 16.0,
+          gear: 4,
+          load: 36,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 3)),
+      );
+      final accelerating = container.read(drivingEcoProvider);
+      expect(accelerating.isCoastingNow, isFalse);
+      expect(accelerating.coastingDistanceKm, equals(0.0));
+
+      // Al soltar gas en 4ª (TPS=11.5% cerca del piso de ralentí y desaceleración suave)
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 4)),
+          rpm: 2100,
+          speedKmh: 60,
+          tps: 11.5,
+          gear: 4,
+          load: 12,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 4)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(seconds: 5)),
+          rpm: 2040,
+          speedKmh: 58,
+          tps: 11.5,
+          gear: 4,
+          load: 12,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+      final coastingSirius = container.read(drivingEcoProvider);
+      expect(coastingSirius.isCoastingNow, isTrue);
+      expect(coastingSirius.shiftAdvice, equals(EcoShiftAdvice.coasting));
+      expect(coastingSirius.coastingDistanceKm, greaterThan(0.0));
     });
 
     test(

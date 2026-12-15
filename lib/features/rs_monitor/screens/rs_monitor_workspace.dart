@@ -172,7 +172,7 @@ class RsMonitorWorkspace extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _PagePillIndicator(
-                  label: 'ECO',
+                  label: 'DRIVING ECO',
                   selected: activePage == RsCockpitPageNotifier.ecoPage,
                   retro: retro,
                   onTap: () =>
@@ -232,18 +232,18 @@ class _PagePillIndicator extends ConsumerWidget {
         onTap();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? retro.inverseBg : retro.panel,
           border: Border.all(
             color: selected ? retro.ink : retro.line,
-            width: selected ? 1.5 : 1.0,
+            width: selected ? 1.6 : 1.0,
           ),
         ),
         child: Text(
           label,
           style: AppTheme.rsMatrixStyle(
-            fontSize: 10.5,
+            fontSize: 11.5,
             color: selected ? retro.inverseFg : retro.muted,
           ),
         ),
@@ -252,9 +252,31 @@ class _PagePillIndicator extends ConsumerWidget {
   }
 }
 
-/// Pantalla estilo **R.S. Monitor** para **Renault Driving Eco²** (izquierda de Instrumentos).
+/// Pantalla estilo **R.S. Monitor** para **Driving Eco** (izquierda de Instrumentos).
 class _RsDrivingEcoTab extends ConsumerWidget {
   const _RsDrivingEcoTab();
+
+  IconData _tipIcon(DrivingEcoState eco) {
+    if (!eco.isDrivingNow) return Icons.pause_circle_outline_rounded;
+    if (eco.isHardBrakingNow) return Icons.warning_amber_rounded;
+    if (eco.isCoastingNow) return Icons.eco_rounded;
+    if (eco.shiftAdvice == EcoShiftAdvice.shiftUp) {
+      return Icons.arrow_upward_rounded;
+    }
+    if (eco.shiftAdvice == EcoShiftAdvice.shiftDown) {
+      return Icons.arrow_downward_rounded;
+    }
+    if (eco.isHeavyThrottleNow) return Icons.bolt_rounded;
+    return Icons.eco_rounded;
+  }
+
+  IconData _shiftIcon(EcoShiftAdvice advice) => switch (advice) {
+        EcoShiftAdvice.idle => Icons.pause_rounded,
+        EcoShiftAdvice.optimal => Icons.check_rounded,
+        EcoShiftAdvice.shiftUp => Icons.arrow_upward_rounded,
+        EcoShiftAdvice.shiftDown => Icons.arrow_downward_rounded,
+        EcoShiftAdvice.coasting => Icons.eco_rounded,
+      };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -265,65 +287,184 @@ class _RsDrivingEcoTab extends ConsumerWidget {
     final ecoLeaves = eco.hasSamples ? eco.ecoLeaves : 0;
     final shiftUrgent = eco.shiftAdvice == EcoShiftAdvice.shiftUp ||
         eco.shiftAdvice == EcoShiftAdvice.shiftDown;
+    final liveLowAlert = eco.isDrivingNow && eco.instantaneousEcoRatio < 0.48;
+    final liveChipLabel = !eco.isDrivingNow
+        ? l10n.pick('PAUSA', 'PAUSE')
+        : (eco.instantaneousEcoRatio >= 0.72
+            ? 'ECO'
+            : (eco.instantaneousEcoRatio >= 0.48
+                ? 'MED'
+                : l10n.pick('ALTO', 'HIGH')));
 
-    final heroPanel = Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: retro.panel,
-        border: Border.all(color: retro.ink, width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, outerConstraints) {
+        final s = (outerConstraints.maxHeight / 400.0).clamp(0.85, 1.35);
+        final isWide = outerConstraints.maxWidth >= 560;
+        final topBarHeight = (46 * s).clamp(42.0, 56.0);
+        final footerHeight = (48 * s).clamp(44.0, 56.0);
+
+        final topBar = Container(
+          height: topBarHeight,
+          padding: EdgeInsets.symmetric(horizontal: (12 * s).clamp(10.0, 16.0)),
+          decoration: BoxDecoration(
+            color: liveLowAlert ? retro.inverseBg : retro.panel,
+            border: Border.all(color: retro.ink, width: 2.0),
+          ),
+          child: Row(
             children: [
+              Icon(
+                _tipIcon(eco),
+                size: (22 * s).clamp(18.0, 28.0),
+                color: liveLowAlert ? retro.inverseFg : retro.ink,
+              ),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  'DRIVING ECO²',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.rsMatrixStyle(fontSize: 15, color: retro.ink),
+                flex: 52,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    eco.isDrivingNow
+                        ? eco.currentTip.localizedTitle(l10n)
+                        : 'DRIVING ECO',
+                    maxLines: 1,
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: (16 * s).clamp(14.0, 21.0),
+                      color: liveLowAlert ? retro.inverseFg : retro.ink,
+                    ),
+                  ),
                 ),
               ),
+              const SizedBox(width: 10),
+              Text(
+                l10n.pick('AHORA', 'LIVE'),
+                style: AppTheme.rsMatrixStyle(
+                  fontSize: (11.5 * s).clamp(10.5, 14.5),
+                  color: liveLowAlert ? retro.inverseFg : retro.muted,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 42,
+                child: Row(
+                  children: List<Widget>.generate(10, (i) {
+                    final lit = eco.hasSamples &&
+                        (i + 1) / 10.0 <= eco.instantaneousEcoRatio + 0.04;
+                    return Expanded(
+                      child: Container(
+                        height: (22 * s).clamp(18.0, 30.0),
+                        margin: EdgeInsets.only(
+                          right: i == 9 ? 0 : (isWide ? 4 : 2),
+                        ),
+                        decoration: BoxDecoration(
+                          color: liveLowAlert
+                              ? (lit
+                                  ? retro.inverseFg
+                                  : retro.inverseBg.withValues(alpha: 0.2))
+                              : (lit ? retro.accent : retro.bg),
+                          border: Border.all(
+                            color: liveLowAlert ? retro.inverseFg : retro.line,
+                            width: 1.2,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: retro.bg,
-                  border: Border.all(color: retro.line, width: 1.2),
+                  color: liveLowAlert ? retro.bg : retro.inverseBg,
+                  border: Border.all(
+                    color: liveLowAlert ? retro.inverseFg : retro.ink,
+                    width: 1.2,
+                  ),
                 ),
                 child: Text(
-                  eco.activeSourceLabel,
+                  liveChipLabel,
                   style: AppTheme.rsMatrixStyle(
-                    fontSize: 10,
-                    color: retro.muted,
+                    fontSize: (11 * s).clamp(10.0, 14.0),
+                    color: liveLowAlert ? retro.ink : retro.inverseFg,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 60,
+        );
+
+        final scoreCard = Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: (12 * s).clamp(9.0, 16.0),
+            vertical: (8 * s).clamp(6.0, 12.0),
+          ),
+          decoration: BoxDecoration(
+            color: retro.panel,
+            border: Border.all(color: retro.ink, width: 1.6),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'SCORE ECO',
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: (13.5 * s).clamp(12.0, 17.0),
+                      color: retro.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        eco.localizedRatingLabel(l10n),
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: (13.5 * s).clamp(12.0, 17.0),
+                          color: retro.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: retro.bg,
+                      border: Border.all(color: retro.line, width: 1.2),
+                    ),
+                    child: Text(
+                      eco.activeSourceLabel,
+                      style: AppTheme.rsMatrixStyle(
+                        fontSize: (10.5 * s).clamp(10.0, 13.5),
+                        color: retro.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Expanded(
+                child: Center(
                   child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.contain,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
                           eco.hasSamples ? '${eco.overallScore.round()}' : '--',
-                          style: rsReadingTextStyle(retro, fontSize: 56),
+                          style: rsReadingTextStyle(retro, fontSize: 78),
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '/100',
                           style: AppTheme.rsMatrixStyle(
-                            fontSize: 14,
+                            fontSize: 20,
                             color: retro.muted,
                           ),
                         ),
@@ -331,325 +472,616 @@ class _RsDrivingEcoTab extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 40,
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: shiftUrgent ? retro.inverseBg : retro.bg,
-                      border: Border.all(color: retro.ink, width: 1.3),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'GSI · ${eco.liveGear > 0 ? 'M${eco.liveGear}' : '--'}',
-                            style: AppTheme.rsMatrixStyle(
-                              fontSize: 11,
-                              color:
-                                  shiftUrgent ? retro.inverseFg : retro.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            eco.shiftAdvice.localizedShortLabel(l10n),
-                            style: AppTheme.rsMatrixStyle(
-                              fontSize: 13.5,
-                              color: shiftUrgent ? retro.inverseFg : retro.ink,
-                            ),
-                          ),
-                        ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < 5; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 5),
+                                child: Icon(
+                                  Icons.eco_rounded,
+                                  size: (24 * s).clamp(19.0, 30.0),
+                                  color: i < ecoLeaves
+                                      ? retro.ink
+                                      : retro.line.withValues(alpha: 0.38),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (var i = 0; i < 5; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Icon(
-                    Icons.eco_rounded,
-                    size: 16,
-                    color: i < ecoLeaves
-                        ? retro.ink
-                        : retro.line.withValues(alpha: 0.45),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$ecoLeaves/5',
+                    style: AppTheme.rsMatrixStyle(
+                      fontSize: (14 * s).clamp(12.0, 18.0),
+                      color: retro.ink,
+                    ),
                   ),
-                ),
-              const Spacer(),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '$ecoLeaves/5 ${l10n.pick('HOJAS', 'LEAVES')}',
-                  style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.ink),
-                ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: retro.bg,
-              border: Border.all(color: retro.line, width: 1.0),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${l10n.pick('SIN CONSUMO', 'ZERO-FUEL')}: ${eco.coastingDistanceKm.toStringAsFixed(2)} KM · ECO ${eco.ecoTimePercent.round()}%',
-                style: AppTheme.rsMatrixStyle(fontSize: 11, color: retro.ink),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+        );
 
-    final pillarsPanel = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _EcoRetroPillarCard(
-            retro: retro,
-            title: l10n.pick('ACELERACIÓN', 'ACCELERATION'),
-            liveTag: 'TPS ${eco.liveThrottleTps.round()}%',
-            score: eco.accelerationScore,
-            available: eco.hasSamples,
+        final gearLabel = eco.liveGear > 0
+            ? 'M${eco.liveGear}'
+            : (eco.isDrivingNow ? '--' : 'N');
+        final gearActionCard = Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: (10 * s).clamp(8.0, 14.0),
+            vertical: (6 * s).clamp(5.0, 10.0),
           ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: _EcoRetroPillarCard(
-            retro: retro,
-            title: l10n.pick('CAMBIO DE MARCHA', 'GEAR SHIFT'),
-            liveTag: '${eco.liveRpm.round()} RPM',
-            score: eco.gearShiftScore,
-            available: eco.hasSamples,
+          decoration: BoxDecoration(
+            color: shiftUrgent ? retro.inverseBg : retro.panel,
+            border: Border.all(
+              color: retro.ink,
+              width: (shiftUrgent || eco.isCoastingNow) ? 2.0 : 1.5,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: _EcoRetroPillarCard(
-            retro: retro,
-            title: l10n.pick('ANTICIPACIÓN', 'ANTICIPATION'),
-            liveTag: '${eco.liveSpeedKmh.round()} KM/H',
-            score: eco.anticipationScore,
-            available: eco.hasSamples,
-          ),
-        ),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: 44,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+              Container(
+                width: (68 * s).clamp(58.0, 88.0),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: retro.bg,
+                  border: Border.all(
+                    color: shiftUrgent ? retro.inverseFg : retro.line,
+                    width: 1.2,
                   ),
-                  decoration: BoxDecoration(
-                    color: retro.panel,
-                    border: Border.all(color: retro.line, width: 1.2),
-                  ),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    eco.currentTip.localizedHint(l10n),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.rsMatrixStyle(
-                      fontSize: 10.5,
-                      color: retro.muted,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      l10n.pick('MARCHA', 'GEAR'),
+                      maxLines: 1,
+                      style: AppTheme.rsMatrixStyle(
+                        fontSize: (9.5 * s).clamp(9.0, 12.0),
+                        color: retro.muted,
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              SizedBox(
-                width: 132,
-                child: RsActionButton(
-                  label: l10n.pick('REINICIAR ECO', 'RESET ECO'),
-                  fontSize: 11.5,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  onPressed: eco.hasSamples
-                      ? () => ref
-                          .read(drivingEcoProvider.notifier)
-                          .resetEcoSession()
-                      : null,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: retro.panel,
-            border: Border.all(color: retro.ink, width: 2.0),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 55,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'DRIVING ECO² · ${eco.currentTip.localizedTitle(l10n)}',
-                    maxLines: 1,
-                    style:
-                        AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
-                  ),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          gearLabel,
+                          style: rsReadingTextStyle(
+                            retro,
+                            fontSize: 28,
+                            color: retro.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                flex: 45,
-                child: Row(
-                  children: List<Widget>.generate(10, (i) {
-                    final lit = eco.hasSamples &&
-                        (i + 1) / 10.0 <= eco.instantaneousEcoRatio + 0.04;
-                    return Expanded(
-                      child: Container(
-                        height: 20,
-                        margin: EdgeInsets.only(right: i == 9 ? 0 : 4),
-                        decoration: BoxDecoration(
-                          color: lit ? retro.accent : retro.panel,
-                          border: Border.all(color: retro.line, width: 1.2),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 6,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _shiftIcon(eco.shiftAdvice),
+                              size: (22 * s).clamp(18.0, 28.0),
+                              color: shiftUrgent ? retro.inverseFg : retro.ink,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              eco.shiftAdvice.localizedShortLabel(l10n),
+                              style: AppTheme.rsMatrixStyle(
+                                fontSize: (16.5 * s).clamp(14.5, 22.0),
+                                color:
+                                    shiftUrgent ? retro.inverseFg : retro.ink,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  }),
+                    ),
+                    const SizedBox(height: 2),
+                    Flexible(
+                      flex: 4,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          eco.liveRpm > 0
+                              ? '${eco.liveRpm.round()} RPM · ${eco.liveSpeedKmh.round()} KM/H'
+                              : '${eco.liveSpeedKmh.round()} KM/H',
+                          style: AppTheme.rsMatrixStyle(
+                            fontSize: (12 * s).clamp(11.0, 15.0),
+                            color: shiftUrgent ? retro.inverseFg : retro.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth >= 580) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        );
+
+        final summaryCard = Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (8 * s).clamp(6.0, 12.0),
+                  vertical: (5 * s).clamp(4.0, 8.0),
+                ),
+                decoration: BoxDecoration(
+                  color: retro.panel,
+                  border: Border.all(
+                    color: eco.isCoastingNow ? retro.ink : retro.line,
+                    width: eco.isCoastingNow ? 2.0 : 1.3,
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 38, child: heroPanel),
-                    const SizedBox(width: 10),
-                    Expanded(flex: 62, child: pillarsPanel),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.pick('SIN CONSUMO', 'ZERO-FUEL'),
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: (10.5 * s).clamp(10.0, 13.0),
+                          color: retro.muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${eco.coastingDistanceKm.toStringAsFixed(2)} KM',
+                          style: AppTheme.rsMatrixStyle(
+                            fontSize: (20 * s).clamp(17.0, 28.0),
+                            color: retro.ink,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
-                );
-              }
-              return Column(
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (8 * s).clamp(6.0, 12.0),
+                  vertical: (5 * s).clamp(4.0, 8.0),
+                ),
+                decoration: BoxDecoration(
+                  color: retro.panel,
+                  border: Border.all(color: retro.line, width: 1.3),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.pick('TIEMPO ECO', 'ECO TIME'),
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: (10.5 * s).clamp(10.0, 13.0),
+                          color: retro.muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${eco.ecoTimePercent.round()}%',
+                          style: AppTheme.rsMatrixStyle(
+                            fontSize: (20 * s).clamp(17.0, 28.0),
+                            color: retro.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
+        final heroColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 50, child: scoreCard),
+            const SizedBox(height: 6),
+            Expanded(flex: 28, child: gearActionCard),
+            const SizedBox(height: 6),
+            Expanded(flex: 22, child: summaryCard),
+          ],
+        );
+
+        final String accelLiveTag;
+        if (eco.hasLiveTps) {
+          final pedalState = eco.isHeavyThrottleNow
+              ? l10n.pick('ALTO!', 'HIGH!')
+              : (eco.instantAccelerationScore >= 80.0
+                  ? l10n.pick('SUAVE', 'SMOOTH')
+                  : 'MOD');
+          accelLiveTag =
+              '${l10n.pick('PEDAL', 'THROTTLE')} ${eco.liveThrottleTps.round()}% · $pedalState';
+        } else if (eco.liveEngineLoad > 0.5) {
+          accelLiveTag =
+              '${l10n.pick('CARGA', 'LOAD')} ${eco.liveEngineLoad.round()}%';
+        } else {
+          final dvStr = eco.liveAccelKmhPerSec >= 0
+              ? '+${eco.liveAccelKmhPerSec.toStringAsFixed(1)}'
+              : eco.liveAccelKmhPerSec.toStringAsFixed(1);
+          accelLiveTag = '$dvStr KM/H·S';
+        }
+
+        final String gearLiveTag;
+        if (eco.shiftAdvice == EcoShiftAdvice.shiftUp) {
+          gearLiveTag =
+              '${eco.liveRpm.round()} RPM · ${l10n.pick('SUBIR!', 'SHIFT UP!')}';
+        } else if (eco.shiftAdvice == EcoShiftAdvice.shiftDown) {
+          gearLiveTag =
+              '${eco.liveRpm.round()} RPM · ${l10n.pick('BAJAR!', 'DOWN!')}';
+        } else if (eco.liveRpm > 0) {
+          gearLiveTag = '${eco.liveRpm.round()} RPM · OK';
+        } else {
+          gearLiveTag = eco.shiftAdvice.localizedShortLabel(l10n);
+        }
+
+        final String anticLiveTag;
+        if (eco.isHardBrakingNow) {
+          anticLiveTag = l10n.pick('FRENO BRUSCO!', 'HARD BRAKE!');
+        } else if (eco.isCoastingNow) {
+          anticLiveTag = l10n.pick('INERCIA 0 L', 'COAST 0 L');
+        } else {
+          anticLiveTag =
+              '${eco.liveSpeedKmh.round()} KM/H · ${l10n.pick('FLUIDO', 'FLOW')}';
+        }
+
+        final pillarsColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _EcoRetroPillarCard(
+                retro: retro,
+                icon: Icons.speed_rounded,
+                title: l10n.pick('ACELERACIÓN', 'ACCELERATION'),
+                liveTag: accelLiveTag,
+                score: eco.accelerationScore,
+                instantScore: eco.instantAccelerationScore,
+                available: eco.hasSamples,
+                isDrivingNow: eco.isDrivingNow,
+                alertInverted: eco.isHeavyThrottleNow,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: _EcoRetroPillarCard(
+                retro: retro,
+                icon: Icons.swap_vert_rounded,
+                title: l10n.pick('CAMBIOS', 'GEAR SHIFT'),
+                liveTag: gearLiveTag,
+                score: eco.gearShiftScore,
+                instantScore: eco.instantGearShiftScore,
+                available: eco.hasSamples,
+                isDrivingNow: eco.isDrivingNow,
+                alertInverted: shiftUrgent,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: _EcoRetroPillarCard(
+                retro: retro,
+                icon: Icons.timeline_rounded,
+                title: l10n.pick('ANTICIPACIÓN', 'ANTICIPATION'),
+                liveTag: anticLiveTag,
+                score: eco.anticipationScore,
+                instantScore: eco.instantAnticipationScore,
+                available: eco.hasSamples,
+                isDrivingNow: eco.isDrivingNow,
+                alertInverted: eco.isHardBrakingNow,
+                highlightPositive: eco.isCoastingNow,
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: footerHeight,
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(flex: 42, child: heroPanel),
-                  const SizedBox(height: 8),
-                  Expanded(flex: 58, child: pillarsPanel),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: retro.panel,
+                        border: Border.all(color: retro.line, width: 1.2),
+                      ),
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        eco.currentTip.localizedHint(l10n),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.rsMatrixStyle(
+                          fontSize: (13 * s).clamp(11.5, 15.5),
+                          color: retro.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: (132 * s).clamp(116.0, 160.0),
+                    child: RsActionButton(
+                      label: l10n.pick('REINICIAR', 'RESET'),
+                      fontSize: (13 * s).clamp(12.0, 15.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      onPressed: eco.hasSamples
+                          ? () => ref
+                              .read(drivingEcoProvider.notifier)
+                              .resetEcoSession()
+                          : null,
+                    ),
+                  ),
                 ],
-              );
-            },
-          ),
-        ),
-      ],
+              ),
+            ),
+          ],
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            topBar,
+            const SizedBox(height: 8),
+            Expanded(
+              child: isWide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 40, child: heroColumn),
+                        const SizedBox(width: 10),
+                        Expanded(flex: 60, child: pillarsColumn),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 42, child: heroColumn),
+                        const SizedBox(height: 8),
+                        Expanded(flex: 58, child: pillarsColumn),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _EcoRetroPillarCard extends StatelessWidget {
   final RsRetroPalette retro;
+  final IconData icon;
   final String title;
   final String liveTag;
   final double score;
+  final double instantScore;
   final bool available;
+  final bool isDrivingNow;
+  final bool alertInverted;
+  final bool highlightPositive;
 
   const _EcoRetroPillarCard({
     required this.retro,
+    required this.icon,
     required this.title,
     required this.liveTag,
     required this.score,
+    required this.instantScore,
     required this.available,
+    required this.isDrivingNow,
+    this.alertInverted = false,
+    this.highlightPositive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final leaves = available ? DrivingEcoState.leavesForScore(score) : 0;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: retro.panel,
-        border: Border.all(color: retro.ink, width: 1.3),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardH = constraints.maxHeight;
+        final padV = (cardH * 0.08).clamp(4.0, 10.0);
+        final padH = (cardH * 0.12).clamp(9.0, 14.0);
+        final titleSize = (cardH * 0.22).clamp(14.0, 21.0);
+        final chipSize = (cardH * 0.145).clamp(11.0, 15.0);
+        final leafSize = (cardH * 0.19).clamp(13.0, 21.0);
+        final scoreSize = (cardH * 0.34).clamp(20.0, 34.0);
+        final barH = (cardH * 0.28).clamp(18.0, 32.0);
+        final gap = (cardH * 0.06).clamp(3.0, 7.0);
+
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+          decoration: BoxDecoration(
+            color: retro.panel,
+            border: Border.all(
+              color: (alertInverted || highlightPositive)
+                  ? retro.ink
+                  : retro.ink.withValues(alpha: 0.85),
+              width: (alertInverted || highlightPositive) ? 2.0 : 1.4,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    title,
-                    style:
-                        AppTheme.rsMatrixStyle(fontSize: 13, color: retro.ink),
-                  ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: (cardH * 0.27).clamp(18.0, 30.0),
+                      color: retro.ink,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                title,
+                                style: AppTheme.rsMatrixStyle(
+                                  fontSize: titleSize,
+                                  color: retro.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: alertInverted
+                                      ? retro.inverseBg
+                                      : retro.bg,
+                                  border: Border.all(
+                                    color: (alertInverted || highlightPositive)
+                                        ? retro.ink
+                                        : retro.line,
+                                    width: 1.1,
+                                  ),
+                                ),
+                                child: Text(
+                                  liveTag,
+                                  style: AppTheme.rsMatrixStyle(
+                                    fontSize: chipSize,
+                                    color: alertInverted
+                                        ? retro.inverseFg
+                                        : (highlightPositive
+                                            ? retro.ink
+                                            : retro.muted),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < 5; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 2),
+                              child: Icon(
+                                Icons.eco_rounded,
+                                size: leafSize,
+                                color: i < leaves
+                                    ? retro.ink
+                                    : retro.line.withValues(alpha: 0.38),
+                              ),
+                            ),
+                          const SizedBox(width: 8),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                available ? '${score.round()}' : '--',
+                                style: rsReadingTextStyle(
+                                  retro,
+                                  fontSize: scoreSize,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '/100',
+                                style: AppTheme.rsMatrixStyle(
+                                  fontSize:
+                                      (scoreSize * 0.45).clamp(11.0, 15.0),
+                                  color: retro.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              for (var i = 0; i < 5; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 2),
-                  child: Icon(
-                    Icons.eco_rounded,
-                    size: 13,
-                    color: i < leaves
-                        ? retro.ink
-                        : retro.line.withValues(alpha: 0.45),
-                  ),
-                ),
-              const SizedBox(width: 6),
-              Text(
-                liveTag,
-                style:
-                    AppTheme.rsMatrixStyle(fontSize: 10.5, color: retro.muted),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                available ? '${score.round()}/100' : '--',
-                style: AppTheme.rsMatrixStyle(fontSize: 14, color: retro.ink),
+              SizedBox(height: gap),
+              RsHorizontalBarGauge(
+                value: available ? score : null,
+                tripAverage: available && isDrivingNow ? instantScore : null,
+                minScale: 0.0,
+                maxScale: 100.0,
+                available: available,
+                height: barH,
               ),
             ],
           ),
-          const SizedBox(height: 5),
-          RsHorizontalBarGauge(
-            value: available ? score : null,
-            minScale: 0.0,
-            maxScale: 100.0,
-            available: available,
-            height: 16,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

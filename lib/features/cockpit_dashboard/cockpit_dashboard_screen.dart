@@ -1050,7 +1050,7 @@ class _SwipeableTelemetryClusterCard extends ConsumerWidget {
               children: [
                 _ClusterModeIconPill(
                   icon: Icons.eco_rounded,
-                  tooltip: 'Renault Driving Eco²',
+                  tooltip: 'Driving Eco',
                   selected: isEcoPage,
                   primary: primary,
                   isDark: isDark,

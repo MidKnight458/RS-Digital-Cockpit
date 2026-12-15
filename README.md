@@ -1,102 +1,217 @@
 <div align="center">
 
-# 🏁 RS Digital Cockpit
+<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="RS Digital Cockpit" width="96" height="96" />
 
-### Android Car Launcher, Real-Time OBD-II KWP2000 Telemetry & Automotive Multimedia Hub  
-**Diseñado a medida para Renault Clio II Sport 172 Fase 2 (2004 • Motor F4R 736 2.0L 16v • ECU Siemens Sirius 34)**
+# RS Digital Cockpit
 
-![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)
-![Android](https://img.shields.io/badge/Android-Car_Launcher_%26_Tablets-3DDC84?style=for-the-badge&logo=android&logoColor=black)
-![Riverpod](https://img.shields.io/badge/State-100%25_Riverpod-00B4AB?style=for-the-badge)
-![Firebase](https://img.shields.io/badge/Firebase-Auth_%7C_Realtime_DB_%7C_Storage_%7C_FCM-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
-![OBD2](https://img.shields.io/badge/OBD--II-ISO_14230--4_KWP2000_(10.4_kbps)-FF6B00?style=for-the-badge)
+**Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
+
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.9.1-FF411A?style=for-the-badge)
+![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
+![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
+![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
+![OBD-II](https://img.shields.io/badge/OBD--II-ISO%2014230--4%20KWP2000-FF6B00?style=for-the-badge)
 
 </div>
 
----
+**RS Digital Cockpit** (`com.rs.digital.cockpit`) convierte teléfonos, tablets y pantallas Android automotrices en un cuadro de instrumentos digital, navegador GPS con telemetría de pista y lanzador de cabina en pantalla completa inmersiva. Todo el conjunto de funciones es 100 % gratuito, opera sin conexión cuando es necesario y adapta su interfaz automáticamente al idioma del sistema (Español / Inglés mediante `AppL10n`).
 
-## ✨ ¿Qué es RS Digital Cockpit?
+> [!NOTE]
+> El manifiesto Android fuerza el renderizador **Skia** (`io.flutter.embedding.android.EnableImpeller=false` en `android/app/src/main/AndroidManifest.xml`) para maximizar la estabilidad y fluidez en pantallas automotrices de recursos ajustados. Además, incluye el simulador integrado **F4R 736** (`Clio172TrackSimulatorDataSource`) para probar la aplicación sin adaptador ni vehículo.
 
-**RS Digital Cockpit** (`com.rs.digital.cockpit`) transforma una tablet o smartphone Android en un **cuadro de instrumentos digital automotriz y centro multimedia** inspirado en la estética *Renault Sport 2004 Phase 2* (instrumentación Sagem, tipografía deportiva y modo nocturno/diurno).
+## Funcionalidades
 
-Se conecta directamente por **Bluetooth Classic RFCOMM (SPP)** a un adaptador **OBD-II ELM327** sobre **Línea K (Pin 7 • ISO 14230-4 KWP2000 a 10.4 kbps)** con multiplexor de alta prioridad para RPM, e integra reproductor multimedia conectado a Android `MediaSessionManager`, mapa GPS en tiempo real con cronómetro de vueltas hacia Firebase y seguimiento automático de mantenimiento por kilometraje.
+### `COCKPIT`: Tablero Digital, Estilos y Driving Eco²
 
----
+- **Dos estilos globales de interfaz** (ambos con modo Claro, Oscuro y Automático del sistema mediante `ThemeMode.system` por defecto):
+  - **RS Moderno**: paletas *Night Stage* y *Daylight Cup*, 3 carátulas de tacómetro (*Sagem OEM 2004 Phase 2*, *172 Cup / Jean Ragnotti Edition*, *Clio V6 255 Phase 2 Titanium*) y 2 ranuras laterales modulares intercambiables (`CockpitCardType`: Fuerzas G, Mini Mapa GPS, Control Multimedia, Telemetría Motor F4R, Viaje/Reloj/Picos, Apps Rápidas o ranura vacía) con detección automática de hardware IMU.
+  - **R.S. Monitor**: tipografía LCD matricial y segmentada (`VehicleLcdMatrix` / `VehicleLcdSegments`), personalización RGB completa de fondo y tinta para modo claro y oscuro, presets `NARANJA OEM` (fondo `R0 G0 B0` / tinta `R255 G65 B26`), `ÁMBAR VDO`, `BLANCO / NEGRO` y `MI PRESET` sincronizado en la nube, asignación de 25 métricas (`RsMetricId`) mediante pulsación prolongada de 3 s y panel derecho intercambiable entre Fuerzas G y Mini Mapa GPS.
+- **Tres páginas horizontales en cabina**:
+  - **Driving Eco²** (izquierda): entrenador de conducción eficiente inspirado en Renault con puntuación de 0 a 100 (0 a 5 hojas) ponderada en **Aceleración (35 %)**, **Cambio de marcha + GSI en vivo (35 %)** y **Anticipación (30 %)**, medición de distancia recorrida en inercia sin inyección (DFCO) y respaldo por GPS e IMU cuando no hay enlace OBD-II.
+  - **Instrumentos / Tacómetro** (centro por defecto): protección térmica configurable en frío y caliente con Shift-Light progresivo, activación VVT y marcha estimada para caja `JC5-129`.
+  - **Performance / Parámetros de motor** (derecha): aceleraciones `0-30`, `0-60`, `0-100 km/h`, `1/8` y `1/4` de milla, medias/picos del viaje y acceso directo a la vista detallada de Fuerzas G con calibración a cero (`0.00 G`).
+- **Pantalla completa in-app**: botón dedicado para ocultar las barras superior e inferior de la aplicación (`cockpitBarsHiddenProvider`), independiente del modo inmersivo permanente del sistema Android (`MainActivity.applyImmersiveFullscreen`).
 
-## 🚀 Funcionalidades Principales
+### `MULTIMEDIA`: Audio del Sistema y Pantallas Automotrices
 
-### 1. 🏎️ `COCKPIT` — Tablero Digital y Telemetría en Tiempo Real
-- **Tacómetro Sagem CustomPainter a 120 FPS:** Escala 0–8,000 RPM con interpolación suave, barra LED progresiva estilo F1 y fidelidad mecánica al motor F4R 736:
-  - **Protección en frío (`< 75 °C`):** Zona de alerta dinámica a las **5,000 RPM**.
-  - **Temperatura operativa (`≥ 75 °C`):** Testigo verde OEM de cambio a las **6,750 RPM** y parpadeo de corte de inyección a las **7,250 RPM**.
-  - Indicador de marcha estimada para caja **JC5-129** y activación del **decalador VVT**.
-- **Parámetros del Motor F4R en Vivo:** Temperatura de refrigerante (`0105`), acelerador TPS (`0111`), batería (`ATRV`), aire de admisión IAT (`010F`), y parámetros extendidos Sirius 34 (Presión MAP `010B`, Avance de encendido `010E`, Carga de motor `0104`).
-- **Blackbox Cloud + Visor de Historial:** Guarda los picos de cada recorrido (Peak RPM, velocidad máxima, temperatura máxima, 0–100 km/h y DTCs) en **Firebase Realtime Database** y caché offline, con historial consultable desde el mismo tablero.
-- **Monitor Vectorial de Fuerzas G (Plan 3):** Lectura real del acelerómetro y giroscopio de la tablet con estela vectorial, pico máximo y **botón `CALIBRAR`** para fijar el punto `0.00 G` en el ángulo exacto del soporte del auto.
-- **Mini Google Maps en Vivo:** Muestra en tiempo real tu ubicación GPS y la calle actual directamente en el tablero.
+- **Integración con `MediaSessionManager`**: mediante `RsMediaNotificationListenerService` y respaldo por *broadcasts* (Spotify / Android Music), muestra carátula de fondo, título, artista, barra de progreso interactiva (`seekTo`), Shuffle, Repeat y controles ampliados de conducción en pantalla única sin desplazamiento vertical.
+- **Control de volumen multi-backend con detección automática**: soporta estrategias `Automático`, `Estándar Android (Silencioso)`, `Pantalla Automotriz (MCU / Híbrido)` compatible con buses FYT (`com.syu.ms`), `CarAudioManager` y teclas físicas SWC, así como `Panel del Sistema` nativo.
+- **Flexibilidad en cabina**: permite ocultar la barra de volumen desde Ajustes si una unidad principal gestiona el audio únicamente por hardware, e incluye botón `ATT` para atenuar el volumen un **75 %** y restaurar el nivel anterior con un toque.
 
-### 2. 🎧 `MULTIMEDIA` — Centro de Audio Automotriz
-- **Sincronización Nativa con el Sistema Android (`MediaSessionManager`):** Detecta automáticamente cualquier reproductor activo (Spotify, YouTube Music, Apple Music, etc.) y muestra el **arte de la canción a fondo completo** con filtro translúcido de alta legibilidad.
-- **Controles Grandes Centrados para Conducción:** Botones ampliados para **Random (Shuffle)**, **Anterior**, **Play/Pausa**, **Siguiente** y **Repeat**, junto con **barra de progreso interactiva** (`seekTo`).
-- **Control de Volumen Silencioso + Botón `ATT` (-75%):**
-  - Slider conectado directamente a `AudioManager.STREAM_MUSIC` **sin activar el popup flotante del sistema Android**.
-  - **Botón `ATT` (Atenuación rápida):** Un toque reduce el volumen un **75%** desde el nivel actual; otro toque lo restaura exactamente a donde estaba antes.
+### `TRACK`: Mapa GPS, Lugares Cercanos y Cronómetro
 
-### 3. 🗺️ `TRACK` — Navegación, Lugares Cercanos y Cronómetro de Vueltas GPS
-- **Mapa Interactivo (2/3 de pantalla) con Filtros Reales:** Búsqueda inmediata alrededor de tu ubicación GPS real para:
-  - 🔧 **Talleres mecánicos**
-  - ⛽ **Gasolineras**
-  - 🅿️ **Estacionamientos**
-- **Cronómetro de Laps GPS Automático (1/3 de pantalla • Plan 3):**
-  - Fija el **Punto de Partida / Meta** en tu posición actual (dibuja bandera y perímetro de detección de 25 m).
-  - Detecta automáticamente cada vez que completas una vuelta y vuelves a cruzar el punto, sumando la **Lap** y su tiempo exacto.
-  - **Sincronización Automática a Firebase (`track_lap_sessions`):** Guarda cada sesión usando automáticamente la **calle real del punto de partida** (geocodificación inversa nativa) junto con el listado completo de vueltas y mejor tiempo.
+- **Mapa interactivo** (`google_maps_flutter`): seguimiento automático al conductor, trazado del recorrido y búsqueda cercana de **Talleres**, **Gasolineras** y **Estacionamientos** con OpenStreetMap Nominatim / Photon y cálculo de rutas vía OSRM.
+- **Cronómetro de vueltas GPS**: fija punto de salida y meta con geocerca de **25 m**, resuelve el nombre real de la calle por geocodificación inversa nativa (`Geocoder`) y sincroniza sesiones completas hacia Firebase Realtime Database (`track_lap_sessions`).
+- **Cronómetro de sprint `0-100 km/h`**: mide lanzamientos con registro intermedio `0-60 km/h` y conservación del mejor tiempo de sesión.
 
-### 4. 🛠️ `GARAGE` — Membresías Funcionales, Skins y Catálogo OEM
-- **3 Planes Funcionales con Persistencia Local y Autorización Biométrica:**
-  - **Plan 1 — RS Clubman (Gratis):** Telemetría básica K-Line, Shift-Light frío/caliente, Blackbox Cloud y Simulador F4R.
-  - **Plan 2 — RS Cup Telemetry:** Desbloquea telemetría extendida Sirius 34 (`MAP`, `Avance`, `Carga`) y alertas automáticas de mantenimiento por kilometraje.
-  - **Plan 3 — RS Trophy Pro:** Desbloquea **Skins exclusivos de tacómetro** (*Clio V6 Phase 2* y *Jean Ragnotti Edition*), **Cronómetro de Laps GPS**, **Monitor de Fuerzas G** y **Diagnóstico/Borrado de códigos DTC**.
-- **Pasarela con Validación Luhn + Biometría:** Tarjeta interactiva animada (frente/CVV), validación **Algoritmo de Luhn (ISO/IEC 7812)**, confirmación biométrica nativa (`local_auth`) y tienda de refacciones OEM del Clio RS 172.
+### `GARAGE`: Motor F4R 736, Odómetro y Bitácora
 
-### 5. 👤 `ACCOUNT` — Perfil, Odómetro Automático y Alertas del Sistema
-- **Autenticación Multi-Proveedor (Firebase Auth):** Correo y contraseña (con verificación de correo y subida de avatar a **Firebase Storage**), **Google Sign-In** y **GitHub OAuth**.
-- **Odómetro Automático del Vehículo:** Acumula automáticamente el kilometraje real recorrido mediante **GPS + velocidad OBD-II (`010D`)**, permite sincronizar el kilometraje de tu tablero físico y dispara **notificaciones nativas del sistema Android** al acercarse o vencer los intervalos de servicio (**Aceite 5W40**, **Bujías NGK PFR6E-10** y **Kit de Distribución + VVT**).
+- **Parámetros configurables del vehículo**: nombre, placa o identificador, umbral térmico en frío, límite RPM en frío, activación VVT, Shift-Light, corte de inyección y capacidad del depósito (`VehicleEngineConfig`).
+- **Odómetro automático y alertas de servicio**: prioridad de fuente `ECU 01A6` -> `ECU 0131` -> `OBD2 010D` -> `GPS` -> `Manual`, sincronizable con el cuadro físico y con notificaciones locales Android para **Aceite 5W40**, **Bujías** y **Distribución + Polea VVT**.
+- **Mantenimiento y combustible a ancho completo**: bitácora de servicios y cálculo manual de rendimiento en **Fuel & Efficiency** (kilómetros recorridos del viaje y litros repostados para calcular `km/L`, `L/100 km` y costo por kilómetro), dispuestos uno debajo del otro ocupando todo el ancho disponible.
 
-### 6. 🔌 `ECU` — Conectividad OBD-II ELM327 y Diagnóstico Sirius 34
-- **Switch Maestro `ECU ON / OFF`:** Apaga completamente el socket Bluetooth OBD-II con un toque cuando solo deseas escuchar música por Bluetooth sin interferencias.
-- **Protocolo K-Line Optimizado para RPM:**
-  - Negociación automática con la ECU (`ATSP5` Fast Init → `ATSP4` 5-Baud Init → `ATSP0` Auto).
-  - Modo Turbo con respuestas de trama única (`010C1` + `ATST19` + `ATAT2`) y multiplexor que prioriza ~70% del ancho de banda a las **RPM**.
-- **Escáner y Borrado Biométrico de DTCs (Plan 3):** Decodificación real de respuestas Modo `03` (`43 ...`) y borrado seguro Modo `04` protegido por huella digital, más **Monitor Serial KWP2000** en tiempo real y **Simulador F4R 736** integrado para pruebas fuera del vehículo.
+### `ECU`: Enlace OBD-II ELM327 y Diagnóstico Sirius 34
 
----
+- **Interruptor maestro `ECU ON / OFF`**: cierra el socket RFCOMM SPP (`00001101-0000-1000-8000-00805F9B34FB`) al instante cuando no se utiliza telemetría.
+- **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`).
+- **Telemetría, DTCs y terminal**: lectura de PIDs Modo 01 (`010C`, `010D`, `0105`, `010F`, `0111`, `010B`, `010E`, `0104`, `0142` / `ATRV`, `01A6`, `0131`), lectura y borrado de códigos de falla (Modos 03 y 04), monitor serial KWP2000 en vivo y Simulador **F4R 736**.
 
-## 🏗️ Arquitectura Técnica
+### `BLACKBOX`: Historial de Sesiones en Nube y Local
 
-| Capa | Tecnología / Detalle |
+- **Registro automático o manual de picos**: almacena `Peak RPM`, velocidad máxima, temperatura máxima de refrigerante, mejor `0-100 km/h` y conteo de DTCs en **Firebase Realtime Database** (`blackbox_sessions/$uid`) con respaldo offline en `SharedPreferences`.
+
+### `AJUSTES` y Experiencia de Cabina
+
+- **Menú unificado en 6 categorías**: *Cuenta, Nube y App*, *Pantalla y Rendimiento*, *Tarjetas del Cockpit*, *Vehículo y Motor*, *OBD-II y Conexión* y *Audio y Car Launcher*, con vista maestro-detalle en pantallas anchas y navegación paso a paso mediante el botón Atrás de Android.
+- **Cuenta opcional en la nube**: inicio de sesión con correo/contraseña (incluye verificación de correo), Google Sign-In y GitHub OAuth mediante Firebase Auth, más foto de perfil en Firebase Storage.
+- **Alertas audibles y sonidos táctiles**: aviso Shift-Beep sintetizado, alertas por voz TTS para sobrecalentamiento y bajo voltaje, sonidos táctiles globales (`soft`, `lcd`, `chime` interceptando `SystemSound.play` en toda la aplicación y al soltar sliders mediante `onChangeEnd`) y Car Launcher con aplicaciones favoritas configurables por el usuario.
+
+## Arquitectura
+
+```mermaid
+flowchart TD
+    UI["Capa UI Flutter y Riverpod (lib/features/)"] --> BIND["RsCockpitWidgetsFlutterBinding + TactileClickBinaryMessenger"]
+    UI --> CH1["MethodChannel launcher (com.renaultsport.clio172/launcher)"]
+    UI --> CH2["MethodChannel rfcomm (com.renaultsport.clio172/rfcomm)"]
+    UI --> CH3["MethodChannel app_update (com.rs.digital.cockpit/app_update)"]
+    UI --> IMU["sensors_plus (Acelerometro y Giroscopio)"]
+    UI --> CLOUD["Firebase (Auth, Realtime Database, Storage, FCM)"]
+    UI --> MAPS["Google Maps SDK + Nominatim / Photon / OSRM"]
+    UI --> OTA["GitHubUpdateService (GitHub Releases API)"]
+
+    CH1 --> AND1["MainActivity.kt: Car Launcher, MediaSessionManager, Volumen MCU/FYT, Geocoder, SensorManager, AudioTrack, TTS"]
+    CH2 --> AND2["MainActivity.kt: Socket Bluetooth Classic RFCOMM SPP hacia ELM327 / Sirius 34"]
+    CH3 --> AND3["MainActivity.kt: Version instalada y permiso de paquetes desconocidos"]
+```
+
+### Stack técnico
+
+| Capa | Implementación |
 | :--- | :--- |
-| **Framework & Lenguaje** | Flutter 3 / Dart 3 + Kotlin nativo (`MainActivity.kt`) |
-| **Manejo de Estado** | **100% Flutter Riverpod** (`Notifier`, `AsyncNotifier`, `StreamProvider`) — `0% setState` |
-| **Comunicación OBD-II** | Bluetooth Classic RFCOMM SPP (`00001101-0000-1000-8000-00805F9B34FB`) • KWP2000 10.4 kbps |
-| **Audio & Multimedia** | Android `MediaSessionManager` + `NotificationListenerService` + `AudioManager` silencioso |
-| **Mapas & Geolocalización** | `google_maps_flutter`, `geolocator`, Android `Geocoder`, OpenStreetMap Nominatim / Photon |
-| **Nube (Firebase)** | Firebase Auth, Realtime Database, Cloud Storage, Cloud Messaging (FCM) |
-| **Temas Dinámicos** | **Night Stage** (Sagem Amber `#FF6B00` & Anthracite) y **Daylight Cup** (Mondial Blue `#0038A8` & Iceberg Silver) |
-| **ID de Paquete Android** | `com.rs.digital.cockpit` |
+| **Framework y lenguaje** | Flutter 3 / Dart 3 + Kotlin nativo (`MainActivity.kt`) |
+| **Estado** | Flutter Riverpod (`Notifier`, `AsyncNotifier`, `Provider`) |
+| **OBD-II / K-Line** | Bluetooth Classic RFCOMM SPP, ISO 14230-4 KWP2000 (10.4 kbps) |
+| **Multimedia y audio** | `MediaSessionManager`, `NotificationListenerService`, `AudioManager`, servicio FYT MCU (`com.syu.ms`), `AudioTrack` y `TextToSpeech` |
+| **Mapas y rutas** | `google_maps_flutter`, `geolocator`, Android `Geocoder`, OpenStreetMap Nominatim / Photon y OSRM |
+| **Nube Firebase** | Firebase Auth, Realtime Database (`blackbox_sessions/$uid`, `track_lap_sessions/$uid`, `user_preferences/$uid/rs_monitor_custom_preset`), Storage y Messaging |
+| **Paquete Android** | `com.rs.digital.cockpit` |
 
----
+### Estructura del repositorio
 
-## ⚙️ Compilación Local
+```text
+├── android/
+│   ├── app/
+│   │   ├── build.gradle.kts
+│   │   ├── google-services.json
+│   │   └── src/main/
+│   │       ├── AndroidManifest.xml
+│   │       ├── kotlin/com/rs/digital/cockpit/MainActivity.kt
+│   │       └── res/mipmap-xxxhdpi/ic_launcher.png
+│   └── key.properties.example
+├── assets/
+│   └── fonts/
+│       ├── vehicle-lcd-matrix.ttf
+│       └── vehicle-lcd-segments.ttf
+├── lib/
+│   ├── core/
+│   │   ├── l10n/                 # Traducciones ES / EN (AppL10n)
+│   │   ├── launcher/             # Servicio Car Launcher y apps instaladas
+│   │   └── theme/                # Temas RS Moderno, R.S. Monitor y preset en nube
+│   ├── features/
+│   │   ├── app_update/           # Actualizador OTA desde GitHub Releases
+│   │   ├── auth_profile/         # Firebase Auth, perfil y recuperación
+│   │   ├── cloud_sync_fcm/       # Blackbox RTDB, FCM y odómetro/alertas
+│   │   ├── cockpit_dashboard/    # Shell principal, dock, DTCs y tarjetas modulares
+│   │   ├── map_track/            # Mapa GPS, filtros, rutas y lap timer
+│   │   ├── multimedia/           # Control multimedia y volumen multi-backend
+│   │   ├── onboarding/           # Introducción inicial y acceso de cuenta
+│   │   ├── rs_monitor/           # R.S. Monitor, Driving Eco², trip y sonidos táctiles
+│   │   ├── sensors/              # Fuerzas G y calibración IMU
+│   │   ├── settings/             # Menú unificado de Ajustes y perfiles de hardware
+│   │   ├── splash/               # Pantalla de arranque
+│   │   ├── telemetry/            # ELM327, parser Sirius 34, tacómetro y alertas
+│   │   └── vehicle_garage/       # Bitácora de mantenimiento, combustible y F4R
+│   ├── firebase_options.dart
+│   └── main.dart
+└── test/
+    ├── github_update_service_test.dart
+    └── rs_cockpit_core_test.dart
+```
+
+## Actualizaciones in-app (OTA)
+
+`GitHubUpdateService` gestiona las actualizaciones de APK en Android directamente desde GitHub Releases sin requerir permisos amplios de almacenamiento externo:
+
+1. **Comprobación automática y manual**: realiza una consulta silenciosa una vez al iniciar la aplicación y ofrece verificación manual desde **Ajustes -> Cuenta, Nube y App** contra `https://api.github.com/repos/MidKnight458/RS-Digital-Cockpit/releases/latest`, ignorando versiones `draft` y `prerelease`.
+2. **Validación estricta de red**: usa `HttpClient` de `dart:io` con lista blanca HTTPS limitada a `github.com`, `api.github.com` y `*.githubusercontent.com` (sin `userInfo`, puerto 443 y hasta 5 redirecciones validadas manualmente).
+3. **Descarga atómica e integridad**: escribe en `<tempDir>/app_updates/*.part` antes de renombrar el APK, limpia descargas anteriores, impone un límite de **250 MB** y valida que los bytes recibidos coincidan exactamente con `asset.size`.
+4. **Permiso de instalación**: verifica `REQUEST_INSTALL_PACKAGES` vía `MethodChannel("com.rs.digital.cockpit/app_update")` y lanza el instalador con `open_filex` (`application/vnd.android.package-archive`), conservando el APK descargado si el usuario debe habilitar antes el permiso en Android.
+
+## Requisitos
+
+- **Entorno de desarrollo**:
+  - Flutter `>=3.22.0` y Dart `>=3.4.0 <4.0.0`
+  - JDK 17 (`JavaVersion.VERSION_17`)
+  - Android SDK con `compileSdk 36`, `targetSdk 36` y `minSdk 26` (Android 8.0+)
+- **Dispositivo y hardware**:
+  - Teléfono, tablet o pantalla Android automotriz (arquitectura `arm64-v8a` recomendada para builds de producción)
+  - Adaptador Bluetooth Classic OBD-II ELM327 compatible con K-Line ISO 14230-4 KWP2000 (opcional si se utiliza el simulador F4R 736)
+
+> [!IMPORTANT]
+> Si compilas un *fork* o despliegue propio con tus cuentas de servicios en la nube y mapas, sustituye `android/app/google-services.json`, `lib/firebase_options.dart` y la clave `com.google.android.geo.API_KEY` en `android/app/src/main/AndroidManifest.xml` por tus credenciales correspondientes.
+
+## Instalación y desarrollo local
 
 ```bash
-# 1. Instalar dependencias
+# 1. Clonar el repositorio
+git clone https://github.com/MidKnight458/RS-Digital-Cockpit.git
+cd RS-Digital-Cockpit
+
+# 2. Instalar dependencias de Flutter
 flutter pub get
 
-# 2. Verificación estática y pruebas unitarias (Parser KWP2000, Auth Rules, Luhn)
-flutter analyze
-flutter test
-
-# 3. Compilar APK
-flutter build apk --debug
+# 3. Ejecutar en un dispositivo o pantalla Android conectada por ADB
+flutter run
 ```
+
+### Formato, análisis estático y pruebas
+
+```bash
+# Verificar formato de código Dart
+dart format --output=none --set-exit-if-changed lib/ test/
+
+# Análisis estático estricto
+flutter analyze
+
+# Suite de pruebas unitarias (46 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco y OTA GitHub)
+flutter test
+```
+
+### Compilación de artefactos Android
+
+```bash
+# APK de depuración
+flutter build apk --debug
+
+# APK release optimizado para pantallas Android automotrices y teléfonos ARM64
+flutter build apk --release --target-platform android-arm64
+
+# Android App Bundle (AAB) para distribución
+flutter build appbundle --release
+```
+
+### Firma de compilaciones release
+
+1. Copia `android/key.properties.example` como `android/key.properties` (ignorado por `android/.gitignore`).
+2. Completa `storePassword`, `keyPassword`, `keyAlias` y la ruta `storeFile` hacia tu keystore `.jks`.
+3. `android/app/build.gradle.kts` detecta automáticamente `android/key.properties` para firmar las variantes `release` con minificación (`isMinifyEnabled = true`) y reducción de recursos (`isShrinkResources = true`). Si el archivo no existe, utiliza la firma `debug` como respaldo.
+
+## Configuración recomendada en el dispositivo
+
+- **Acceso a notificaciones**: habilita el servicio **RS Digital Cockpit Media** en Android para leer metadatos, carátulas y progreso del reproductor activo en **Multimedia**.
+- **Bluetooth y ubicación**: concede permisos de dispositivos cercanos y ubicación precisa (`ACCESS_FINE_LOCATION`) para conectar con el adaptador ELM327, trazar rutas en **Track**, registrar vueltas GPS y actualizar el odómetro automático.
+- **Instalar aplicaciones desconocidas**: autoriza este permiso cuando descargues una actualización OTA desde GitHub Releases dentro de la app.
+- **Uso como Car Launcher**: la actividad principal declara las categorías `HOME`, `CAR_DOCK` y `CAR_MODE`; puedes establecer **RS Digital Cockpit** como pantalla de inicio predeterminada desde **Ajustes -> Audio y Car Launcher**.
+
+> [!TIP]
+> Si deseas explorar el tablero, **Driving Eco²**, las alertas sonoras y el guardado en **Blackbox** sin conectarte todavía al automóvil, abre la pestaña **ECU** y activa el simulador **F4R 736**.
