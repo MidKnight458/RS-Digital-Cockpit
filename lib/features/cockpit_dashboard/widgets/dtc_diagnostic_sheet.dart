@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
@@ -744,6 +745,11 @@ class DtcDiagnosticSheet extends ConsumerWidget {
 
               const SizedBox(height: 14),
 
+              if (adapterState.ecuEnabled) ...[
+                const _TurboAndRenaultNativeCard(),
+                const SizedBox(height: 14),
+              ],
+
               // 2. Diagnóstico DTC Sirius 34 + Monitor K-Line
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -951,15 +957,26 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          l10n.pick(
-                            'MONITOR SERIAL KWP2000 (10.4 KBPS)',
-                            'KWP2000 SERIAL MONITOR (10.4 KBPS)',
-                          ),
-                          style: AppTheme.telemetryNumericStyle(
-                            fontSize: 11.5,
-                            color: RenaultSportPalette.shiftGreen(context),
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                l10n.pick(
+                                  'MONITOR SERIAL KWP2000 (10.4 KBPS)',
+                                  'KWP2000 SERIAL MONITOR (10.4 KBPS)',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.telemetryNumericStyle(
+                                  fontSize: 11.5,
+                                  color:
+                                      RenaultSportPalette.shiftGreen(context),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const _SerialMonitorHzBadge(),
+                          ],
                         ),
                         const Divider(color: Colors.white24),
                         Expanded(
@@ -1674,6 +1691,317 @@ class _UsbDevicesModalSheet extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _SerialMonitorHzBadge extends ConsumerWidget {
+  const _SerialMonitorHzBadge();
+
+  Widget _pill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.55)),
+      ),
+      child: Text(
+        label,
+        style: AppTheme.telemetryNumericStyle(
+          fontSize: 9.5,
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hz = ref.watch(
+      obdTelemetryStreamProvider.select((v) => v.value?.kLineHz ?? 0),
+    );
+    final diag = ref.watch(
+      obdConnectionModeProvider.select(
+        (s) => (
+          isUsb: s.isUsbTransport,
+          baud: s.activeUsbBaudRate,
+          p3: s.activeStnP3Ms,
+          nativeOn: s.renaultNativeActive,
+          sim: s.mode == ObdConnectionMode.trackSimulator,
+        ),
+      ),
+    );
+    final hzColor =
+        hz > 0 ? const Color(0xFF34D399) : Colors.white.withValues(alpha: 0.55);
+
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        _pill('$hz HZ', hzColor),
+        if (!diag.sim && diag.isUsb && diag.baud != null)
+          _pill(
+            'USB ${(diag.baud! / 1000).round()}K',
+            const Color(0xFF38BDF8),
+          ),
+        if (!diag.sim && diag.p3 != null)
+          _pill('P3 ${diag.p3}MS', const Color(0xFFFBBF24)),
+        if (!diag.sim && diag.nativeOn) _pill('21XX', const Color(0xFFC084FC)),
+      ],
+    );
+  }
+}
+
+class _TurboAndRenaultNativeCard extends ConsumerWidget {
+  const _TurboAndRenaultNativeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final adapterState = ref.watch(obdConnectionModeProvider);
+    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
+    final primary = retro?.ink ?? Theme.of(context).colorScheme.primary;
+    final subtle = retro?.muted ?? RenaultSportPalette.subtleText(context);
+    final shiftGreen = retro?.ink ?? RenaultSportPalette.shiftGreen(context);
+    final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
+    final canScan = adapterState.isConnected ||
+        adapterState.linkStatus == ObdLinkStatus.adapterConnectedEcuWaiting;
+    final scanResult = adapterState.renaultScanResult;
+
+    final diagChips = <String>[
+      if (!isSimulator && adapterState.adapterChipId != null)
+        adapterState.isStnAdapter ? 'STN / vLinker' : 'ELM327',
+      if (!isSimulator && adapterState.activeUsbBaudRate != null)
+        '${adapterState.activeUsbBaudRate} bps',
+      if (!isSimulator && adapterState.activeStnP3Ms != null)
+        'P3 ${adapterState.activeStnP3Ms}ms',
+      if (!isSimulator && adapterState.renaultNativeActive)
+        '21xx ${adapterState.renaultActiveBlockId ?? 'OK'}',
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  l10n.pick(
+                    'TURBO USB / STN Y BLOQUES RENAULT 21XX',
+                    'USB / STN TURBO & RENAULT 21XX BLOCKS',
+                  ),
+                  style: AppTheme.renaultSportHeaderStyle(
+                    fontSize: 14.5,
+                    color: primary,
+                  ),
+                ),
+                if (diagChips.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: retro != null
+                          ? retro.panel
+                          : shiftGreen.withValues(alpha: 0.14),
+                      borderRadius: retro != null
+                          ? BorderRadius.zero
+                          : BorderRadius.circular(8),
+                      border: Border.all(
+                        color: retro?.line ?? shiftGreen.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Text(
+                      diagChips.join(' · '),
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 10.5,
+                        color: shiftGreen,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                l10n.pick(
+                  'Modo Turbo USB / STN',
+                  'USB / STN Turbo mode',
+                ),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Latencia FTDI 1ms, baud UART 500k en vLinker/STN y ajuste P3 K-Line con respaldo.',
+                  'FTDI 1ms latency, 500k UART baud on vLinker/STN and safe K-Line P3 tuning.',
+                ),
+                style: TextStyle(fontSize: 11.5, color: subtle),
+              ),
+              value: adapterState.usbTurboModeEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setUsbTurboModeEnabled(v);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                l10n.pick(
+                  'Bloques nativos Renault (KWP2000 21xx)',
+                  'Renault native blocks (KWP2000 21xx)',
+                ),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Usa lectura agrupada 21xx solo si coincide con OBD-II Modo 01 (vuelve a 01xx si falla).',
+                  'Polls grouped 21xx block only when matched to OBD-II Mode 01 (auto-fallback).',
+                ),
+                style: TextStyle(fontSize: 11.5, color: subtle),
+              ),
+              value: adapterState.renaultNativeBlocksEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setRenaultNativeBlocksEnabled(v);
+              },
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: canScan && !adapterState.isScanningRenaultBlocks
+                      ? () async {
+                          TactileSoundHook.playTap();
+                          await obdNotifier.scanRenaultNativeBlocks();
+                        }
+                      : null,
+                  icon: adapterState.isScanningRenaultBlocks
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: primary,
+                          ),
+                        )
+                      : const Icon(Icons.troubleshoot_rounded, size: 17),
+                  label: Text(
+                    adapterState.isScanningRenaultBlocks
+                        ? l10n.pick('ESCANEANDO 21XX...', 'SCANNING 21XX...')
+                        : l10n.pick(
+                            'ESCANEAR BLOQUES 21XX',
+                            'SCAN 21XX BLOCKS',
+                          ),
+                  ),
+                ),
+                if (scanResult != null && scanResult.hasAnyBlocks)
+                  TextButton.icon(
+                    onPressed: () async {
+                      TactileSoundHook.playTap();
+                      await Clipboard.setData(
+                        ClipboardData(text: scanResult.toShareableReport()),
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 2),
+                            behavior: SnackBarBehavior.floating,
+                            content: Text(
+                              l10n.pick(
+                                'Dump KWP2000 21xx copiado al portapapeles.',
+                                'KWP2000 21xx dump copied to clipboard.',
+                              ),
+                            ),
+                          ),
+                        );
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: Text(l10n.pick('COPIAR DUMP', 'COPY DUMP')),
+                  ),
+              ],
+            ),
+            if (scanResult != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color:
+                      retro?.panel ?? RenaultSportPalette.cardInsetBg(context),
+                  borderRadius: retro != null
+                      ? BorderRadius.zero
+                      : BorderRadius.circular(10),
+                  border: Border.all(
+                    color: retro?.line ??
+                        RenaultSportPalette.cardInsetBorder(context),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      scanResult.summaryText,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: retro?.ink,
+                      ),
+                    ),
+                    if (scanResult.ecuIdentity != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '21 80 ID: ${scanResult.ecuIdentity!.displayLabel}',
+                        style: AppTheme.telemetryNumericStyle(
+                          fontSize: 11,
+                          color: shiftGreen,
+                        ),
+                      ),
+                    ],
+                    if (scanResult.discoveredBlocks.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      ...scanResult.discoveredBlocks.map(
+                        (b) => Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '21 ${b.localIdentifier} [${b.headerUsed} · ${b.byteCount}B]: ${b.previewHex}',
+                            style: AppTheme.telemetryNumericStyle(
+                              fontSize: 10.5,
+                              color: subtle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

@@ -195,6 +195,15 @@ class ObdAdapterState {
   final String? selectedUsbDeviceName;
   final int? activeUsbBaudRate;
   final int? preferredUsbBaudRate;
+  final bool usbTurboModeEnabled;
+  final bool renaultNativeBlocksEnabled;
+  final String? adapterChipId;
+  final bool isStnAdapter;
+  final int? activeStnP3Ms;
+  final bool renaultNativeActive;
+  final String? renaultActiveBlockId;
+  final bool isScanningRenaultBlocks;
+  final RenaultNativeScanResult? renaultScanResult;
   final bool isConnecting;
   final bool isConnected;
   final int reconnectAttempt;
@@ -217,6 +226,15 @@ class ObdAdapterState {
     this.selectedUsbDeviceName,
     this.activeUsbBaudRate,
     this.preferredUsbBaudRate,
+    this.usbTurboModeEnabled = true,
+    this.renaultNativeBlocksEnabled = false,
+    this.adapterChipId,
+    this.isStnAdapter = false,
+    this.activeStnP3Ms,
+    this.renaultNativeActive = false,
+    this.renaultActiveBlockId,
+    this.isScanningRenaultBlocks = false,
+    this.renaultScanResult,
     this.isConnecting = false,
     this.isConnected = false,
     this.reconnectAttempt = 0,
@@ -253,6 +271,17 @@ class ObdAdapterState {
     bool clearActiveUsbBaud = false,
     int? preferredUsbBaudRate,
     bool clearPreferredUsbBaud = false,
+    bool? usbTurboModeEnabled,
+    bool? renaultNativeBlocksEnabled,
+    String? adapterChipId,
+    bool? isStnAdapter,
+    int? activeStnP3Ms,
+    bool? renaultNativeActive,
+    String? renaultActiveBlockId,
+    bool clearDiagnostics = false,
+    bool? isScanningRenaultBlocks,
+    RenaultNativeScanResult? renaultScanResult,
+    bool clearRenaultScanResult = false,
     bool? isConnecting,
     bool? isConnected,
     int? reconnectAttempt,
@@ -283,6 +312,26 @@ class ObdAdapterState {
       preferredUsbBaudRate: clearPreferredUsbBaud
           ? null
           : (preferredUsbBaudRate ?? this.preferredUsbBaudRate),
+      usbTurboModeEnabled: usbTurboModeEnabled ?? this.usbTurboModeEnabled,
+      renaultNativeBlocksEnabled:
+          renaultNativeBlocksEnabled ?? this.renaultNativeBlocksEnabled,
+      adapterChipId:
+          clearDiagnostics ? null : (adapterChipId ?? this.adapterChipId),
+      isStnAdapter:
+          clearDiagnostics ? false : (isStnAdapter ?? this.isStnAdapter),
+      activeStnP3Ms:
+          clearDiagnostics ? null : (activeStnP3Ms ?? this.activeStnP3Ms),
+      renaultNativeActive: clearDiagnostics
+          ? false
+          : (renaultNativeActive ?? this.renaultNativeActive),
+      renaultActiveBlockId: clearDiagnostics
+          ? null
+          : (renaultActiveBlockId ?? this.renaultActiveBlockId),
+      isScanningRenaultBlocks:
+          isScanningRenaultBlocks ?? this.isScanningRenaultBlocks,
+      renaultScanResult: clearRenaultScanResult
+          ? null
+          : (renaultScanResult ?? this.renaultScanResult),
       isConnecting: isConnecting ?? this.isConnecting,
       isConnected: isConnected ?? this.isConnected,
       reconnectAttempt: reconnectAttempt ?? this.reconnectAttempt,
@@ -342,6 +391,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   static const String _savedAutoSaveKey = 'rs_blackbox_auto_save';
   static const String _savedTransportKey = 'rs_obd_transport_type';
   static const String _savedUsbBaudKey = 'rs_obd_usb_baud';
+  static const String _savedUsbTurboKey = 'rs_obd_usb_turbo';
+  static const String _savedRenaultNativeKey = 'rs_obd_renault_native_blocks';
+  static const String _savedRenaultCustomProfileKey =
+      'rs_obd_renault_custom_profile';
 
   late final RealElm327BluetoothDataSource _realDataSource;
   late final Clio172TrackSimulatorDataSource _simulatorDataSource;
@@ -420,6 +473,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnected: false,
           reconnectAttempt: 0,
           clearActiveUsbBaud: true,
+          clearDiagnostics: true,
           statusText: AppL10n.pickSystem(
             'Adaptador USB OBD2 desconectado',
             'USB OBD2 adapter unplugged',
@@ -473,6 +527,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnected: true,
           reconnectAttempt: 0,
           activeUsbBaudRate: usbBaud,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: state.isUsbTransport && usbBaud != null
               ? AppL10n.pickSystem(
                   '$devName conectado ($usbBaud bps • KWP2000)',
@@ -491,6 +550,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnected: false,
           reconnectAttempt: 0,
           activeUsbBaudRate: _realDataSource.activeUsbBaudRate,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: AppL10n.pickSystem(
             '$devName enlazado • Esperando contacto del vehículo (ECU)...',
             '$devName ready • Waiting for vehicle ignition (ECU)...',
@@ -641,6 +705,15 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           : rawTransport;
       final rawBaud = prefs.getInt(_savedUsbBaudKey);
       final savedBaud = (rawBaud != null && rawBaud > 0) ? rawBaud : null;
+      final usbTurbo = prefs.getBool(_savedUsbTurboKey) ?? true;
+      final renaultNative = prefs.getBool(_savedRenaultNativeKey) ?? false;
+      final customProfileJson = prefs.getString(_savedRenaultCustomProfileKey);
+      final customProfile =
+          RenaultKwpRegistry.parseCustomProfileJson(customProfileJson);
+
+      _realDataSource.setUsbTurboEnabled(usbTurbo);
+      _realDataSource.setCustomRenaultProfile(customProfile);
+      _realDataSource.setRenaultNativeBlocksEnabled(renaultNative);
 
       state = state.copyWith(
         ecuEnabled: ecuEnabled,
@@ -652,6 +725,8 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
             : ObdConnectionMode.realElm327Bluetooth,
         preferredUsbBaudRate: savedBaud,
         clearPreferredUsbBaud: savedBaud == null,
+        usbTurboModeEnabled: usbTurbo,
+        renaultNativeBlocksEnabled: renaultNative,
         selectedMacAddress: savedMac,
         selectedDeviceName:
             savedName ?? (savedMac != null ? 'ELM327 OBD-II' : null),
@@ -809,6 +884,78 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     } catch (_) {}
   }
 
+  Future<void> setUsbTurboModeEnabled(bool enabled) async {
+    _hasUserConfigMutation = true;
+    _realDataSource.setUsbTurboEnabled(enabled);
+    state = state.copyWith(usbTurboModeEnabled: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedUsbTurboKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setRenaultNativeBlocksEnabled(bool enabled) async {
+    _hasUserConfigMutation = true;
+    _realDataSource.setRenaultNativeBlocksEnabled(enabled);
+    state = state.copyWith(
+      renaultNativeBlocksEnabled: enabled,
+      renaultNativeActive:
+          enabled ? _realDataSource.isRenaultNativeActive : false,
+      renaultActiveBlockId:
+          enabled ? _realDataSource.activeRenaultBlockId : null,
+      clearDiagnostics: !enabled && !state.isConnected,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedRenaultNativeKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setCustomRenaultProfileJson(String? rawJson) async {
+    _hasUserConfigMutation = true;
+    final parsed = RenaultKwpRegistry.parseCustomProfileJson(rawJson);
+    _realDataSource.setCustomRenaultProfile(parsed);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (parsed == null || rawJson == null || rawJson.trim().isEmpty) {
+        await prefs.remove(_savedRenaultCustomProfileKey);
+      } else {
+        await prefs.setString(_savedRenaultCustomProfileKey, rawJson.trim());
+      }
+    } catch (_) {}
+  }
+
+  Future<RenaultNativeScanResult?> scanRenaultNativeBlocks() async {
+    if (state.isScanningRenaultBlocks) {
+      return state.renaultScanResult;
+    }
+    state = state.copyWith(isScanningRenaultBlocks: true);
+    try {
+      final result = await activeDataSource.scanRenaultNativeBlocks();
+      state = state.copyWith(
+        isScanningRenaultBlocks: false,
+        renaultScanResult: result,
+        renaultNativeActive: state.mode.isRealAdapter
+            ? _realDataSource.isRenaultNativeActive
+            : false,
+        renaultActiveBlockId: state.mode.isRealAdapter
+            ? _realDataSource.activeRenaultBlockId
+            : null,
+      );
+      return result;
+    } catch (e) {
+      final errResult = RenaultNativeScanResult(
+        scannedAt: DateTime.now(),
+        summaryText: 'Error durante el escaneo 21xx: $e',
+      );
+      state = state.copyWith(
+        isScanningRenaultBlocks: false,
+        renaultScanResult: errResult,
+      );
+      return errResult;
+    }
+  }
+
   Future<void> scanUsbDevices() async {
     try {
       final rawList =
@@ -890,6 +1037,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnected: false,
         reconnectAttempt: 0,
         clearActiveUsbBaud: true,
+        clearDiagnostics: true,
         statusText: AppL10n.pickSystem(
           'ECU OBD2 apagado (sin interferencia con audio)',
           'OBD2 ECU off (no audio interference)',
@@ -1085,6 +1233,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       selectedUsbDeviceId: resolvedDeviceId,
       selectedUsbDeviceName: resolvedName,
       clearActiveUsbBaud: true,
+      clearDiagnostics: true,
       isConnecting: true,
       isConnected: false,
       reconnectAttempt: isAutoRetry ? state.reconnectAttempt : 0,
@@ -1136,6 +1285,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnected: true,
           reconnectAttempt: 0,
           activeUsbBaudRate: activeBaud,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: activeBaud != null
               ? AppL10n.pickSystem(
                   '$resolvedName conectado ($activeBaud bps • KWP2000)',
@@ -1153,6 +1307,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnected: false,
           reconnectAttempt: 0,
           activeUsbBaudRate: activeBaud,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: AppL10n.pickSystem(
             '$resolvedName listo • Esperando contacto del vehículo (ECU)...',
             '$resolvedName ready • Waiting for vehicle ignition (ECU)...',
@@ -1208,6 +1367,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       selectedMacAddress: macAddress,
       selectedDeviceName: deviceName,
       clearActiveUsbBaud: true,
+      clearDiagnostics: true,
       isConnecting: true,
       isConnected: false,
       reconnectAttempt: isAutoRetry ? state.reconnectAttempt : 0,
@@ -1256,6 +1416,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: true,
           reconnectAttempt: 0,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: AppL10n.pickSystem(
             'Conectado a $deviceName (KWP2000 10.4 kbps)',
             'Connected to $deviceName (KWP2000 10.4 kbps)',
@@ -1267,6 +1432,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: false,
           reconnectAttempt: 0,
+          adapterChipId: _realDataSource.adapterChipId,
+          isStnAdapter: _realDataSource.isStnAdapter,
+          activeStnP3Ms: _realDataSource.activeStnP3Ms,
+          renaultNativeActive: _realDataSource.isRenaultNativeActive,
+          renaultActiveBlockId: _realDataSource.activeRenaultBlockId,
           statusText: AppL10n.pickSystem(
             '$deviceName enlazado • Esperando contacto del vehículo (ECU)...',
             '$deviceName paired • Waiting for vehicle ignition (ECU)...',
@@ -1299,6 +1469,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnected: true,
         reconnectAttempt: 0,
         clearActiveUsbBaud: true,
+        clearDiagnostics: true,
         statusText: AppL10n.pickSystem(
           'Simulador F4R Activo',
           'F4R Simulator Active',

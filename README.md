@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.10.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.11.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -53,6 +53,8 @@
 ### `ECU`: Enlace OBD-II ELM327 / USB Serial y Diagnóstico Sirius 34
 
 - **Selector de transporte OBD-II (`USB` / `Bluetooth` / `Wi-Fi` próximo)**: cambia al instante entre adaptadores Bluetooth Classic RFCOMM y adaptadores **USB Host Serial** (**Vgate vLinker FS USB FTDI**, **OBDLink SX**, **CH340**, **CP210x**, **PL2303**, **CDC/ACM** vía `usb-serial-for-android`) con detección automática de *baud rate* (`115200` bps por defecto y selector manual en modal).
+- **Modo Turbo USB / STN y optimización FTDI**: baja la latencia FTDI a `1 ms`, omite drenajes redundantes en puerto limpio, eleva dinámicamente el enlace UART de chips STN/vLinker a `500000` bps (`STSBR` volátil post-`ATZ`), calibra de forma segura el intervalo `P3` KWP2000 (`STPTRQ` `20 ms` / `12 ms` con respaldo automático a `56 ms`) y muestra la tasa real en `HZ` sobre el monitor serial.
+- **Motor y escáner de bloques nativos Renault (KWP2000 Servicio `21 xx`)**: identifica ECUs vía `21 80`, permite escanear bloques `21 xx` (con respaldo de encabezado físico `81 7A F1` y copia del reporte) y habilita lectura agrupada únicamente cuando los valores coinciden contra OBD-II Modo 01.
 - **Interruptor maestro `ECU ON / OFF`**: cierra el puerto USB Serial o el socket RFCOMM SPP al instante cuando no se utiliza telemetría.
 - **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`).
 - **Telemetría, DTCs y terminal**: lectura de PIDs Modo 01 (`010C`, `010D`, `0105`, `010F`, `0111`, `010B`, `010E`, `0104`, `0142` / `ATRV`, `01A6`, `0131`), lectura y borrado de códigos de falla (Modos 03 y 04), monitor serial KWP2000 en vivo y Simulador **F4R 736**.
@@ -188,7 +190,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias (49 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias (52 pruebas: parser KWP2000, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

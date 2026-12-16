@@ -74,6 +74,12 @@ class ObdUsbSerialBridge(
     @Volatile
     private var activeDeviceId: Int? = null
     @Volatile
+    private var activeBaudRate: Int = DEFAULT_BAUD_RATE
+    @Volatile
+    private var activeDriver: UsbSerialDriver? = null
+    @Volatile
+    private var rxBufferDirty: Boolean = true
+    @Volatile
     private var pendingPermission: PendingPermissionRequest? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
@@ -187,6 +193,19 @@ class ObdUsbSerialBridge(
                     try {
                         val raw = sendRawElmCommand(command, timeoutMs)
                         mainHandler.post { result.success(raw) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("USB_IO_ERR", e.message, null)
+                        }
+                    }
+                }
+            }
+            "upgradeStnBaudRate" -> {
+                val targetBaudRate = call.argument<Number>("targetBaudRate")?.toInt() ?: 500000
+                ioExecutor.execute {
+                    try {
+                        val res = upgradeStnBaudRateSync(targetBaudRate)
+                        mainHandler.post { result.success(res) }
                     } catch (e: Exception) {
                         mainHandler.post {
                             result.error("USB_IO_ERR", e.message, null)
@@ -318,7 +337,7 @@ class ObdUsbSerialBridge(
         if (driver is FtdiSerialDriver) {
             try {
                 port.javaClass.getMethod("setLatencyTimer", Int::class.javaPrimitiveType)
-                    .invoke(port, 2)
+                    .invoke(port, 1)
             } catch (_: Exception) {
             }
         }
@@ -459,6 +478,7 @@ class ObdUsbSerialBridge(
                 }
                 if (detectedBaud != null) {
                     resolvedBaud = detectedBaud
+                    drainInputBuffer(port)
                 } else {
                     configureSerialPort(port, driver, DEFAULT_BAUD_RATE)
                     drainInputBuffer(port)
@@ -474,6 +494,9 @@ class ObdUsbSerialBridge(
                 activeConnection = connection
                 activePortGeneration = gen
                 activeDeviceId = device.deviceId
+                activeBaudRate = resolvedBaud
+                activeDriver = driver
+                rxBufferDirty = false
             }
 
             return mapOf(
@@ -516,7 +539,14 @@ class ObdUsbSerialBridge(
             }
 
             try {
-                drainInputBuffer(port)
+                if (rxBufferDirty) {
+                    try {
+                        port.purgeHwBuffers(true, false)
+                    } catch (_: Exception) {
+                    }
+                    drainInputBuffer(port)
+                    rxBufferDirty = false
+                }
 
                 val payload = "${cmd.trim()}\r".toByteArray(Charsets.US_ASCII)
                 port.write(payload, 600)
@@ -531,11 +561,11 @@ class ObdUsbSerialBridge(
                         throw IllegalStateException("Puerto USB cerrado")
                     }
                     val elapsed = System.currentTimeMillis() - startTime
-                    val remaining = (timeoutMs - elapsed).toInt().coerceIn(1, 60)
+                    val remaining = (timeoutMs - elapsed).toInt().coerceIn(1, 25)
                     val bytesRead = port.read(buffer, remaining)
                     if (bytesRead > 0) {
                         for (i in 0 until bytesRead) {
-                            val ch = buffer[i].toInt().toChar()
+                            val ch = bufOrByteChar(buffer[i])
                             if (ch == '>') {
                                 promptReceived = true
                                 break
@@ -551,17 +581,120 @@ class ObdUsbSerialBridge(
                     .replace(Regex("\\s+"), " ")
                     .trim()
 
-                if (!promptReceived && cleaned.isEmpty()) {
-                    return "TIMEOUT"
+                if (!promptReceived) {
+                    rxBufferDirty = true
+                    if (cleaned.isEmpty()) {
+                        return "TIMEOUT"
+                    }
+                    return cleaned
                 }
+                rxBufferDirty = false
                 return cleaned
             } catch (e: IOException) {
+                rxBufferDirty = true
                 closePort(portGen)
                 throw e
             } catch (e: Exception) {
+                rxBufferDirty = true
                 closePort(portGen)
                 throw e
             }
+        }
+    }
+
+    private fun bufOrByteChar(byteVal: Byte): Char = (byteVal.toInt() and 0xFF).toChar()
+
+    private fun upgradeStnBaudRateSync(targetBaudRate: Int): Map<String, Any?> {
+        synchronized(ioLock) {
+            val port: UsbSerialPort?
+            val driver: UsbSerialDriver?
+            val previousBaud: Int
+            synchronized(portStateLock) {
+                port = activePort
+                driver = activeDriver
+                previousBaud = activeBaudRate
+            }
+            if (port == null || !port.isOpen || driver == null) {
+                throw IllegalStateException("OBD2 USB desconectado")
+            }
+            if (previousBaud >= targetBaudRate) {
+                return mapOf("upgraded" to false, "baudRate" to previousBaud)
+            }
+
+            if (rxBufferDirty) {
+                try {
+                    port.purgeHwBuffers(true, false)
+                } catch (_: Exception) {
+                }
+                drainInputBuffer(port)
+            }
+
+            // STSBR cambia el baud rate UART de forma volátil (sin STWBR en NVM).
+            port.write("STSBR $targetBaudRate\r".toByteArray(Charsets.US_ASCII), 500)
+            val replySb = StringBuilder()
+            val buf = ByteArray(128)
+            val startMs = System.currentTimeMillis()
+            var sawEnd = false
+            while (System.currentTimeMillis() - startMs < 450L && !sawEnd) {
+                val n = port.read(buf, 25)
+                if (n > 0) {
+                    for (i in 0 until n) {
+                        val ch = bufOrByteChar(buf[i])
+                        if (ch == '>') {
+                            sawEnd = true
+                            break
+                        }
+                        replySb.append(ch)
+                    }
+                    val upperSoFar = replySb.toString().uppercase()
+                    if (upperSoFar.contains("OK") || upperSoFar.contains("?")) {
+                        sawEnd = true
+                    }
+                }
+            }
+
+            val replyUpper = replySb.toString().uppercase()
+            if (!replyUpper.contains("OK") || replyUpper.contains("?")) {
+                rxBufferDirty = true
+                return mapOf("upgraded" to false, "baudRate" to previousBaud)
+            }
+
+            try {
+                Thread.sleep(90L)
+            } catch (_: InterruptedException) {
+            }
+
+            configureSerialPort(port, driver, targetBaudRate)
+            rxBufferDirty = true
+
+            var verified = false
+            for (attempt in 0 until 2) {
+                if (sendWakeAndProbeAti(port)) {
+                    verified = true
+                    break
+                }
+            }
+
+            if (verified) {
+                drainInputBuffer(port)
+                synchronized(portStateLock) {
+                    if (activePort === port) {
+                        activeBaudRate = targetBaudRate
+                        rxBufferDirty = false
+                    }
+                }
+                return mapOf("upgraded" to true, "baudRate" to targetBaudRate)
+            }
+
+            // Revertir de inmediato a la velocidad previa si no hubo eco válido a la nueva velocidad.
+            try {
+                configureSerialPort(port, driver, previousBaud)
+                Thread.sleep(90L)
+                drainInputBuffer(port)
+            } catch (_: Exception) {
+            }
+            rxBufferDirty = true
+            return mapOf("upgraded" to false, "baudRate" to previousBaud)
         }
     }
 
@@ -579,6 +712,9 @@ class ObdUsbSerialBridge(
                 activeConnection = null
                 activePortGeneration = 0
                 activeDeviceId = null
+                activeBaudRate = DEFAULT_BAUD_RATE
+                activeDriver = null
+                rxBufferDirty = true
             }
         }
 

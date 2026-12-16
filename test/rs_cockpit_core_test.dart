@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2205,6 +2206,269 @@ void main() {
       expect(state.transportType, equals(ObdTransportType.bluetooth));
       expect(state.mode, equals(ObdConnectionMode.realElm327Bluetooth));
       expect(prefs.getString('rs_obd_transport_type'), equals('bluetooth'));
+    });
+
+    test(
+        'RenaultKwpRegistry decodifica identidad 2180, bloques 21xx, rechaza 7F21 y valida contra OBD Mode 01',
+        () {
+      final identity = RenaultEcuIdentity.parse(
+        '61 80 82 00 16 15 42 02 13 82 00 05 68 12 01 00 45 00',
+      );
+      expect(identity, isNotNull);
+      expect(identity!.partNumber, equals('8200161542'));
+      expect(identity.supplierCode, equals('213'));
+      expect(identity.supplierName, equals('Siemens'));
+      expect(identity.hardwareNumber, equals('8200056812'));
+      expect(identity.softwareVersion, equals('0100'));
+      expect(identity.calibrationVersion, equals('4500'));
+
+      final profile = RenaultKwpRegistry.builtInProfiles.firstWhere(
+        (p) => p.id == 'sirius34_21a0',
+      );
+      expect(profile.parseResponse('7F 21 12'), isNull);
+      expect(profile.parseResponse('NO DATA'), isNull);
+
+      // 6000 RPM (5DC0), 90°C (82), IAT 25°C (41), 116 km/h (74), TPS 100% (FF),
+      // MAP 100 kPa (64), 14.1V (8D), Advance +18° (A4), pad 00 00 00
+      final sample = profile.parseResponse(
+        '61 A0 5D C0 82 41 74 FF 64 8D A4 00 00 00',
+      );
+      expect(sample, isNotNull);
+      final frame = sample!.applyToFrame(
+        ObdTelemetryFrame.initial(isSimulator: false),
+        kLineHz: 24,
+      );
+      expect(frame.rpm, closeTo(6000.0, 0.1));
+      expect(frame.coolantTempC, closeTo(90.0, 0.1));
+      expect(frame.intakeAirTempC, closeTo(25.0, 0.1));
+      expect(frame.speedKmh, equals(116));
+      expect(frame.throttleTps, closeTo(100.0, 0.2));
+      expect(frame.intakeMapKpa, equals(100));
+      expect(frame.batteryVolts, closeTo(14.1, 0.05));
+      expect(frame.timingAdvance, closeTo(18.0, 0.1));
+      expect(frame.estimatedGear, equals(3));
+      expect(frame.vvtDephaserActive, isTrue);
+      expect(frame.kLineHz, equals(24));
+
+      expect(
+        RenaultKwpRegistry.matchesObdGroundTruth(
+          sample,
+          obdRpm: 6040.0,
+          obdCoolantC: 91.0,
+        ),
+        isTrue,
+      );
+      expect(
+        RenaultKwpRegistry.matchesObdGroundTruth(
+          sample,
+          obdRpm: 900.0,
+          obdCoolantC: 90.0,
+        ),
+        isFalse,
+      );
+      expect(RenaultKwpRegistry.matchesObdGroundTruth(sample), isFalse);
+
+      final roundTrip = RenaultKwpRegistry.parseCustomProfileJson(
+        jsonEncode(profile.toJson()),
+      );
+      expect(roundTrip, isNotNull);
+      expect(roundTrip!.id, equals(profile.id));
+      expect(roundTrip.fields.length, equals(profile.fields.length));
+    });
+
+    test(
+        'RealElm327BluetoothDataSource aplica STN Turbo USB (STI, STSBR 500k post-ATZ y STPTRQ P3 con fallback a 56ms)',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      final events = <String>[];
+      var failLowP3 = false;
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'connect') {
+          events.add('connect');
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'upgradeStnBaudRate') {
+          events.add('upgradeStnBaudRate');
+          return <String, dynamic>{
+            'upgraded': true,
+            'baudRate': 500000,
+          };
+        }
+        if (call.method == 'sendCommand') {
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          events.add('cmd:$cmd');
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return 'vLinker FS v2.2.58 (STN2120)';
+          if (cmd == 'ATRV') return '14.1V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd.startsWith('STPTRQ')) {
+            if (failLowP3 && (cmd == 'STPTRQ 20' || cmd == 'STPTRQ 12')) {
+              return '?';
+            }
+            return 'OK';
+          }
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(usbChannel, null));
+
+      final ds = RealElm327BluetoothDataSource();
+      ds.setUsbTurboEnabled(true);
+      await ds.connectUsb(deviceId: 1002, deviceLabel: 'vLinker FS USB');
+
+      expect(ds.isStnAdapter, isTrue);
+      expect(ds.activeUsbBaudRate, equals(500000));
+      expect(ds.activeStnP3Ms, equals(12));
+      expect(events.contains('cmd:STWBR'), isFalse);
+      expect(
+        events.indexOf('upgradeStnBaudRate'),
+        greaterThan(events.indexOf('cmd:ATAT1')),
+      );
+      await ds.disconnect();
+
+      events.clear();
+      failLowP3 = true;
+      await ds.connectUsb(deviceId: 1002, deviceLabel: 'vLinker FS USB');
+      expect(ds.activeStnP3Ms, equals(56));
+      expect(events, contains('cmd:STPTRQ 56'));
+      await ds.disconnect();
+    });
+
+    test(
+        'scanRenaultNativeBlocks detecta bloques 21xx bajo header fisico, restaura ATSH 8110F1 y persiste switches Turbo/Renault',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': false,
+        'rs_ecu_bt_enabled': true,
+      });
+
+      const rfcommChannel = MethodChannel('com.renaultsport.clio172/rfcomm');
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var activeHeader = '8110F1';
+      final sentCommands = <String>[];
+      messenger.setMockMethodCallHandler(rfcommChannel,
+          (MethodCall call) async {
+        if (call.method == 'getPairedDevices') return <dynamic>[];
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'listDevices') {
+          return <dynamic>[
+            <String, dynamic>{
+              'deviceId': 1002,
+              'deviceName': '/dev/bus/usb/001/002',
+              'productName': 'vLinker FS USB',
+              'vendorId': 0x0403,
+              'productId': 0x6015,
+              'driverName': 'FTDI',
+              'hasPermission': true,
+            },
+          ];
+        }
+        if (call.method == 'connect') {
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'upgradeStnBaudRate') {
+          return <String, dynamic>{'upgraded': true, 'baudRate': 500000};
+        }
+        if (call.method == 'sendCommand') {
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          sentCommands.add(cmd);
+          if (cmd.startsWith('ATSH ')) {
+            activeHeader = cmd.substring(5).replaceAll(' ', '');
+            return 'OK';
+          }
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return 'vLinker FS (STN2120)';
+          if (cmd == 'ATRV') return '14.0V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC'; // 875 RPM
+          if (cmd == '0105' || cmd == '01051') return '41 05 82'; // 90 °C
+          if (cmd.startsWith('21') && activeHeader != '817AF1') {
+            return '7F 21 11';
+          }
+          if (cmd == '10C0') return '50 C0';
+          if (cmd == '2180') {
+            return '61 80 82 00 16 15 42 02 13 82 00 05 68 12 01 00 45 00';
+          }
+          if (cmd == '21A0') {
+            return '61 A0 0D AC 82 41 00 14 2D 8C 80 00 00 00';
+          }
+          if (cmd.startsWith('21')) return '7F 21 12';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(rfcommChannel, null);
+        messenger.setMockMethodCallHandler(usbChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(obdConnectionModeProvider.notifier);
+      final prefs = await SharedPreferences.getInstance();
+
+      await notifier.setUsbTurboModeEnabled(false);
+      expect(prefs.getBool('rs_obd_usb_turbo'), isFalse);
+      await notifier.setUsbTurboModeEnabled(true);
+      expect(prefs.getBool('rs_obd_usb_turbo'), isTrue);
+
+      await notifier.setRenaultNativeBlocksEnabled(true);
+      expect(prefs.getBool('rs_obd_renault_native_blocks'), isTrue);
+      expect(
+        container.read(obdConnectionModeProvider).renaultNativeBlocksEnabled,
+        isTrue,
+      );
+
+      await notifier.connectToUsbAdapter(
+        deviceId: 1002,
+        deviceName: 'vLinker FS USB',
+      );
+      final scan = await notifier.scanRenaultNativeBlocks();
+      expect(scan, isNotNull);
+      expect(scan!.usedPhysicalHeader, isTrue);
+      expect(scan.ecuIdentity?.supplierName, equals('Siemens'));
+      expect(scan.discoveredBlocks.length, equals(2));
+      expect(scan.matchedProfileId, equals('sirius34_21a0'));
+      expect(activeHeader, equals('8110F1'));
+      expect(sentCommands, contains('ATSH 817AF1'));
+      expect(sentCommands, contains('ATSH 8110F1'));
     });
   });
 }

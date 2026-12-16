@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../models/obd_telemetry_frame.dart';
+import 'renault_kwp_native.dart';
+
+export 'renault_kwp_native.dart';
 
 /// Perfil dinámico de sondeo K-Line (10.4 kbps) para evitar saturar el bus Bluetooth:
 /// - `rpmOnly`: 100% del ancho de banda a RPM (`010C1`) cuando el piloto ve el tacómetro.
@@ -61,6 +64,7 @@ abstract class ObdDataSource {
   Future<void> disconnect();
   Future<List<Sirius34DtcFault>> readSirius34DtcCodes();
   Future<void> clearSirius34DtcCodes();
+  Future<RenaultNativeScanResult> scanRenaultNativeBlocks();
 }
 
 /// Parser determinista de respuestas hexadecimales OBD-II (Modo 01 y Modo 03)
@@ -377,7 +381,17 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   ObdPollingProfile _pollingProfile = ObdPollingProfile.rpmOnly;
   ObdTransportType _activeTransport = ObdTransportType.bluetooth;
   int? _activeUsbBaudRate;
+  int? _requestedUsbBaudRate;
   String? _activeUsbDriverName;
+  String? _adapterChipId;
+  bool _isStnAdapter = false;
+  int? _activeStnP3Ms;
+  bool _usbTurboEnabled = true;
+  bool _renaultNativeBlocksEnabled = false;
+  RenaultKwpBlockProfile? _customRenaultProfile;
+  RenaultKwpBlockProfile? _activeRenaultProfile;
+  bool _usingRenaultPhysicalHeader = false;
+  bool _scanInProgress = false;
   bool _includeExtendedPids = false;
   bool _pollingActive = false;
   bool _ecuReady = false;
@@ -391,6 +405,33 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   ObdTransportType get activeTransport => _activeTransport;
   int? get activeUsbBaudRate => _activeUsbBaudRate;
   String? get activeUsbDriverName => _activeUsbDriverName;
+  String? get adapterChipId => _adapterChipId;
+  bool get isStnAdapter => _isStnAdapter;
+  int? get activeStnP3Ms => _activeStnP3Ms;
+  bool get usbTurboEnabled => _usbTurboEnabled;
+  bool get renaultNativeBlocksEnabled => _renaultNativeBlocksEnabled;
+  bool get isRenaultNativeActive => _activeRenaultProfile != null;
+  String? get activeRenaultBlockId => _activeRenaultProfile?.id;
+
+  void setUsbTurboEnabled(bool enabled) {
+    _usbTurboEnabled = enabled;
+  }
+
+  void setRenaultNativeBlocksEnabled(bool enabled) {
+    _renaultNativeBlocksEnabled = enabled;
+    if (!enabled) {
+      _activeRenaultProfile = null;
+      if (_usingRenaultPhysicalHeader && _ecuReady) {
+        unawaited(_restoreObdStandardHeader());
+      }
+    } else if (_ecuReady && _activeRenaultProfile == null) {
+      unawaited(_tryActivateRenaultNativeBlock());
+    }
+  }
+
+  void setCustomRenaultProfile(RenaultKwpBlockProfile? profile) {
+    _customRenaultProfile = profile;
+  }
 
   MethodChannel get _activeChannel =>
       _activeTransport == ObdTransportType.usb ? _usbChannel : _rfcommChannel;
@@ -496,6 +537,15 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         upper.contains('V2.');
   }
 
+  void _resetSessionCapabilities() {
+    _adapterChipId = null;
+    _isStnAdapter = false;
+    _activeStnP3Ms = null;
+    _activeRenaultProfile = null;
+    _usingRenaultPhysicalHeader = false;
+    _scanInProgress = false;
+  }
+
   @override
   Future<void> connect({String? macAddress}) async {
     final targetMac = macAddress ?? '00:1D:A5:68:98:8B';
@@ -505,11 +555,13 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _ecuReady = false;
     _turboConfigured = false;
     _supportsSingleFrameSuffix = false;
+    _resetSessionCapabilities();
     if (previousTransport != ObdTransportType.bluetooth) {
       await _closeChannelSilently(_usbChannel);
     }
     _activeTransport = ObdTransportType.bluetooth;
     _activeUsbBaudRate = null;
+    _requestedUsbBaudRate = null;
     _activeUsbDriverName = null;
     _setLinkStatus(ObdLinkStatus.connecting);
     _appendLog('Abriendo socket RFCOMM SPP -> $targetMac...');
@@ -544,11 +596,14 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _ecuReady = false;
     _turboConfigured = false;
     _supportsSingleFrameSuffix = false;
+    _resetSessionCapabilities();
     if (previousTransport != ObdTransportType.usb) {
       await _closeChannelSilently(_rfcommChannel);
     }
     _activeTransport = ObdTransportType.usb;
     _activeUsbBaudRate = null;
+    _requestedUsbBaudRate =
+        (baudRate != null && baudRate > 0) ? baudRate : null;
     _activeUsbDriverName = null;
     _setLinkStatus(ObdLinkStatus.connecting);
 
@@ -623,6 +678,47 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       _resetFrameToZero();
       _setLinkStatus(ObdLinkStatus.disconnected);
       throw StateError('Timeout en puerto OBD2: ELM327 sin respuesta.');
+    }
+
+    // Identificar chip STN / vLinker y negociar subida de baud rate solo DESPUÉS de ATZ.
+    final stiRaw = await _sendCommandSerialized(
+      'STI',
+      timeoutMs: 600,
+      expectedToken: token,
+    );
+    if (token != _sessionToken) return;
+    _appendLog('TX: STI  =>  RX: $stiRaw');
+    final stiUpper = stiRaw.toUpperCase();
+    if (!_isTimeoutOrEmpty(stiRaw) && !stiUpper.contains('?')) {
+      _adapterChipId = stiRaw.trim();
+      _isStnAdapter = stiUpper.contains('STN') ||
+          stiUpper.contains('VLINK') ||
+          stiUpper.contains('MIC33') ||
+          stiUpper.contains('OBDLINK');
+    }
+
+    if (_activeTransport == ObdTransportType.usb &&
+        _usbTurboEnabled &&
+        _isStnAdapter &&
+        _requestedUsbBaudRate == null &&
+        (_activeUsbBaudRate ?? 115200) < 500000) {
+      try {
+        final upgradeInfo =
+            await _usbChannel.invokeMethod<Map<dynamic, dynamic>>(
+          'upgradeStnBaudRate',
+          const <String, dynamic>{'targetBaudRate': 500000},
+        ).timeout(const Duration(seconds: 3));
+        if (token != _sessionToken) return;
+        if (upgradeInfo?['upgraded'] == true) {
+          _activeUsbBaudRate =
+              (upgradeInfo?['baudRate'] as num?)?.toInt() ?? 500000;
+          _appendLog(
+            'STN Turbo USB: baud rate elevado a $_activeUsbBaudRate bps',
+          );
+        }
+      } catch (e) {
+        _appendLog('STN Turbo USB: manteniendo $_activeUsbBaudRate bps ($e)');
+      }
     }
 
     final rawVolts = await _sendCommandSerialized(
@@ -770,7 +866,144 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       );
       _emitCurrentFrame();
     }
+
+    if (_usbTurboEnabled && _isStnAdapter) {
+      await _calibrateStnP3Timing(token: token);
+      if (token != null && token != _sessionToken) return;
+    }
+
+    if (_renaultNativeBlocksEnabled) {
+      await _tryActivateRenaultNativeBlock(token: token);
+      if (token != null && token != _sessionToken) return;
+    }
+
     _turboConfigured = true;
+  }
+
+  Future<bool> _probeStnP3Timing(int ms, {int? token}) async {
+    final resp = await _sendCommandSerialized(
+      'STPTRQ $ms',
+      timeoutMs: 500,
+      expectedToken: token,
+    );
+    if (token != null && token != _sessionToken) return false;
+    if (!resp.toUpperCase().contains('OK')) return false;
+
+    for (var i = 0; i < 2; i++) {
+      final rpmRaw = await _sendCommandSerialized(
+        _pidCmd('010C'),
+        timeoutMs: 900,
+        expectedToken: token,
+      );
+      if (token != null && token != _sessionToken) return false;
+      if (Sirius34KwpParser.parseRpm(rpmRaw) == null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _calibrateStnP3Timing({int? token}) async {
+    if (await _probeStnP3Timing(20, token: token)) {
+      if (token != null && token != _sessionToken) return;
+      if (await _probeStnP3Timing(12, token: token)) {
+        _activeStnP3Ms = 12;
+      } else {
+        await _sendCommandSerialized(
+          'STPTRQ 20',
+          timeoutMs: 500,
+          expectedToken: token,
+        );
+        _activeStnP3Ms = 20;
+      }
+    } else {
+      if (token != null && token != _sessionToken) return;
+      await _sendCommandSerialized(
+        'STPTRQ 56',
+        timeoutMs: 500,
+        expectedToken: token,
+      );
+      _activeStnP3Ms = 56;
+    }
+    _appendLog('STN K-Line P3 calibrado -> ${_activeStnP3Ms}ms');
+  }
+
+  Future<void> _restoreObdStandardHeader({int? token}) async {
+    if (!_usingRenaultPhysicalHeader) return;
+    await _sendCommandSerialized(
+      'ATSH ${RenaultKwpRegistry.obdFunctionalHeader}',
+      timeoutMs: 600,
+      expectedToken: token,
+    );
+    _usingRenaultPhysicalHeader = false;
+  }
+
+  Future<void> _tryActivateRenaultNativeBlock({int? token}) async {
+    final candidates = <({RenaultKwpBlockProfile profile, bool isCustom})>[
+      if (_customRenaultProfile != null)
+        (profile: _customRenaultProfile!, isCustom: true),
+      ...RenaultKwpRegistry.builtInProfiles
+          .map((p) => (profile: p, isCustom: false)),
+    ];
+
+    final groundRpm = _currentFrame.rpm > 300 ? _currentFrame.rpm : null;
+    final groundCoolant =
+        _currentFrame.coolantTempC > -30 ? _currentFrame.coolantTempC : null;
+
+    for (final candidate in candidates) {
+      if (token != null && token != _sessionToken) return;
+      final profile = candidate.profile;
+      try {
+        if (profile.headerHex != null && profile.headerHex!.isNotEmpty) {
+          await _sendCommandSerialized(
+            'ATSH ${profile.headerHex}',
+            timeoutMs: 600,
+            expectedToken: token,
+          );
+          _usingRenaultPhysicalHeader = true;
+        } else if (_usingRenaultPhysicalHeader) {
+          await _restoreObdStandardHeader(token: token);
+        }
+
+        if (profile.initCommand != null && profile.initCommand!.isNotEmpty) {
+          await _sendCommandSerialized(
+            profile.initCommand!,
+            timeoutMs: 1200,
+            expectedToken: token,
+          );
+        }
+
+        final raw = await _sendCommandSerialized(
+          '21${profile.normalizedLid}',
+          timeoutMs: 1000,
+          expectedToken: token,
+        );
+        if (token != null && token != _sessionToken) return;
+        final sample = profile.parseResponse(raw);
+        if (sample == null) continue;
+
+        if (candidate.isCustom ||
+            RenaultKwpRegistry.matchesObdGroundTruth(
+              sample,
+              obdRpm: groundRpm,
+              obdCoolantC: groundCoolant,
+            )) {
+          _activeRenaultProfile = profile;
+          _currentFrame = sample.applyToFrame(
+            _currentFrame,
+            kLineHz: _currentFrame.kLineHz,
+          );
+          _emitCurrentFrame();
+          _appendLog(
+            'Bloque nativo Renault activo: 21${profile.normalizedLid} (${profile.id})',
+          );
+          return;
+        }
+      } catch (_) {}
+    }
+
+    _activeRenaultProfile = null;
+    await _restoreObdStandardHeader(token: token);
   }
 
   String _pidCmd(String basePid) =>
@@ -807,10 +1040,28 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var cycleCount = 0;
     var consecutiveTimeouts = 0;
     var consecutiveIoErrors = 0;
+    var nativeBlockFailures = 0;
+
+    Future<void> maybeRevertStnP3OnTimeout() async {
+      if (consecutiveTimeouts == 2 &&
+          _activeStnP3Ms != null &&
+          _activeStnP3Ms! < 56) {
+        await _sendCommandSerialized('STPTRQ 56', timeoutMs: 500);
+        _activeStnP3Ms = 56;
+        _appendLog(
+          'STN P3 revertido automáticamente a 56ms (estándar KWP2000)',
+        );
+      }
+    }
 
     while (_pollingActive && token == _sessionToken) {
       try {
         cycleCount++;
+
+        if (_scanInProgress) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          continue;
+        }
 
         if (!_ecuReady) {
           final probe = await _sendCommandSerialized('010C', timeoutMs: 1800);
@@ -873,7 +1124,77 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
         final activeProfile = _pollingProfile;
 
-        if (activeProfile == ObdPollingProfile.rpmOnly) {
+        if (_renaultNativeBlocksEnabled &&
+            _activeRenaultProfile != null &&
+            (activeProfile == ObdPollingProfile.engineParameters ||
+                activeProfile == ObdPollingProfile.rsMonitorFast)) {
+          final profile = _activeRenaultProfile!;
+          if (profile.headerHex != null &&
+              profile.headerHex!.isNotEmpty &&
+              !_usingRenaultPhysicalHeader) {
+            await _sendCommandSerialized('ATSH ${profile.headerHex}',
+                timeoutMs: 600);
+            _usingRenaultPhysicalHeader = true;
+          }
+          final rawBlock = await _sendCommandSerialized(
+            '21${profile.normalizedLid}',
+            timeoutMs: 1000,
+          );
+          if (token != _sessionToken || !_pollingActive) break;
+
+          if (_isTimeoutOrEmpty(rawBlock)) {
+            consecutiveTimeouts++;
+            nativeBlockFailures++;
+            await maybeRevertStnP3OnTimeout();
+            if (consecutiveTimeouts >= 4) {
+              await _handleLinkLost(
+                token,
+                'Timeout consecutivo en bloque nativo Renault 21${profile.normalizedLid}. Reconectando...',
+              );
+              break;
+            }
+          } else {
+            consecutiveTimeouts = 0;
+            consecutiveIoErrors = 0;
+            final sample = profile.parseResponse(rawBlock);
+            if (sample != null) {
+              nativeBlockFailures = 0;
+              responsesInWindow++;
+              final kLineHz = _updateKLineHz(
+                responsesInWindow: responsesInWindow,
+                windowStart: windowStart,
+                onReset: () {
+                  responsesInWindow = 0;
+                  windowStart = DateTime.now();
+                },
+              );
+              _currentFrame = sample.applyToFrame(
+                _currentFrame,
+                kLineHz: kLineHz,
+              );
+              _emitCurrentFrame();
+              if (cycleCount % 12 == 0) {
+                _appendLog(
+                  'KWP 21${profile.normalizedLid} (${kLineHz}Hz) -> ${_currentFrame.rpm.round()} RPM | ${_currentFrame.coolantTempC.toStringAsFixed(0)}°C | TPS:${_currentFrame.throttleTps.toStringAsFixed(0)}%',
+                );
+              }
+            } else {
+              nativeBlockFailures++;
+            }
+          }
+
+          if (nativeBlockFailures >= 3) {
+            nativeBlockFailures = 0;
+            _activeRenaultProfile = null;
+            await _restoreObdStandardHeader();
+            _appendLog(
+              'Bloque Renault 21${profile.normalizedLid} inestable; volviendo a OBD-II Modo 01.',
+            );
+          }
+        } else if (activeProfile == ObdPollingProfile.rpmOnly) {
+          if (_usingRenaultPhysicalHeader) {
+            await _restoreObdStandardHeader();
+          }
           final rawRpm = await _sendCommandSerialized(
             _pidCmd('010C'),
             timeoutMs: 900,
@@ -882,6 +1203,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
           if (_isTimeoutOrEmpty(rawRpm)) {
             consecutiveTimeouts++;
+            await maybeRevertStnP3OnTimeout();
             if (consecutiveTimeouts >= 4) {
               await _handleLinkLost(
                 token,
@@ -1015,6 +1337,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
           if (_isTimeoutOrEmpty(rawResp)) {
             consecutiveTimeouts++;
+            await maybeRevertStnP3OnTimeout();
             if (consecutiveTimeouts >= 4) {
               await _handleLinkLost(
                 token,
@@ -1143,6 +1466,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
 
           if (_isTimeoutOrEmpty(rawResp)) {
             consecutiveTimeouts++;
+            await maybeRevertStnP3OnTimeout();
             if (consecutiveTimeouts >= 4) {
               await _handleLinkLost(
                 token,
@@ -1354,7 +1678,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         if (isFatalSocketError) {
           await _handleLinkLost(
             token,
-            'Socket Bluetooth OBD2 desconectado ($e). Reintentando reconexión...',
+            _activeTransport == ObdTransportType.usb
+                ? 'Puerto USB OBD2 desconectado ($e). Reintentando reconexión...'
+                : 'Socket Bluetooth OBD2 desconectado ($e). Reintentando reconexión...',
           );
           break;
         }
@@ -1387,7 +1713,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         DateTime.now().difference(windowStart).inMilliseconds;
     if (elapsedWindowMs >= 1000) {
       final hz =
-          ((responsesInWindow * 1000) / elapsedWindowMs).round().clamp(1, 30);
+          ((responsesInWindow * 1000) / elapsedWindowMs).round().clamp(1, 60);
       onReset();
       return hz;
     }
@@ -1399,6 +1725,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _pollingActive = false;
     _ecuReady = false;
     _turboConfigured = false;
+    _resetSessionCapabilities();
     _appendLog(reason);
     await _closeSocketSilently();
     _resetFrameToZero();
@@ -1467,11 +1794,149 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   }
 
   @override
+  Future<RenaultNativeScanResult> scanRenaultNativeBlocks() async {
+    if (_linkStatus == ObdLinkStatus.disconnected ||
+        _linkStatus == ObdLinkStatus.reconnecting) {
+      return RenaultNativeScanResult(
+        scannedAt: DateTime.now(),
+        summaryText: 'Adaptador OBD2 desconectado. Conecta la ECU primero.',
+      );
+    }
+
+    _scanInProgress = true;
+    final prevHeaderChanged = _usingRenaultPhysicalHeader;
+    var switchedHeaderDuringScan = false;
+    RenaultEcuIdentity? identity;
+    final discovered = <RenaultDiscoveredBlock>[];
+    var usedPhysical = false;
+
+    Future<void> scanIds(
+      List<String> ids, {
+      required String headerLabel,
+    }) async {
+      for (final lid in ids) {
+        final raw = await _sendCommandSerialized(
+          '21$lid',
+          timeoutMs: 1100,
+        );
+        _appendLog('SCAN 21$lid [$headerLabel] => $raw');
+        final payload =
+            RenaultKwpRegistry.extractPositiveService21Payload(raw, lid);
+        if (payload == null) continue;
+        final hexJoined = payload
+            .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
+            .join(' ');
+        final preview = hexJoined.length > 42
+            ? '${hexJoined.substring(0, 42)}...'
+            : hexJoined;
+        if (lid == '80' && identity == null) {
+          identity = RenaultEcuIdentity.parse(raw);
+        }
+        if (!discovered.any(
+          (b) => b.localIdentifier == lid && b.headerUsed == headerLabel,
+        )) {
+          discovered.add(
+            RenaultDiscoveredBlock(
+              localIdentifier: lid,
+              headerUsed: headerLabel,
+              byteCount: payload.length,
+              rawHex: hexJoined,
+              previewHex: preview,
+            ),
+          );
+        }
+      }
+    }
+
+    try {
+      await scanIds(
+        RenaultKwpRegistry.discoveryLocalIds,
+        headerLabel: _usingRenaultPhysicalHeader
+            ? RenaultKwpRegistry.renaultEnginePhysicalHeader
+            : 'DEFAULT',
+      );
+
+      if (discovered.isEmpty) {
+        usedPhysical = true;
+        switchedHeaderDuringScan = true;
+        _usingRenaultPhysicalHeader = true;
+        await _sendCommandSerialized(
+          'ATSH ${RenaultKwpRegistry.renaultEnginePhysicalHeader}',
+          timeoutMs: 700,
+        );
+        final sesResp = await _sendCommandSerialized(
+          '10C0',
+          timeoutMs: 1200,
+        );
+        _appendLog('SCAN 10C0 [817AF1] => $sesResp');
+        await scanIds(
+          const <String>['80', '01', '02', 'A0', 'A1', 'C0', 'DC'],
+          headerLabel: RenaultKwpRegistry.renaultEnginePhysicalHeader,
+        );
+      }
+
+      String? matchedProfileId = _activeRenaultProfile?.id;
+      if (matchedProfileId == null && discovered.isNotEmpty) {
+        final groundRpm = _currentFrame.rpm > 300 ? _currentFrame.rpm : null;
+        final groundCoolant = _currentFrame.coolantTempC > -30
+            ? _currentFrame.coolantTempC
+            : null;
+        for (final block in discovered) {
+          for (final prof in RenaultKwpRegistry.builtInProfiles) {
+            if (prof.normalizedLid != block.localIdentifier) continue;
+            final sample = prof.parseResponse(
+              '61${block.localIdentifier}${block.rawHex.replaceAll(' ', '')}',
+            );
+            if (sample != null &&
+                RenaultKwpRegistry.matchesObdGroundTruth(
+                  sample,
+                  obdRpm: groundRpm,
+                  obdCoolantC: groundCoolant,
+                )) {
+              matchedProfileId = prof.id;
+              break;
+            }
+          }
+          if (matchedProfileId != null) break;
+        }
+      }
+
+      final summary = discovered.isEmpty
+          ? 'Ningún bloque Servicio 21xx respondió en esta ECU (seguirá usando OBD-II Modo 01).'
+          : 'Detectados ${discovered.length} bloque(s) KWP2000 (${discovered.map((b) => '21${b.localIdentifier}').join(', ')}).';
+
+      return RenaultNativeScanResult(
+        scannedAt: DateTime.now(),
+        ecuIdentity: identity,
+        discoveredBlocks: List<RenaultDiscoveredBlock>.unmodifiable(discovered),
+        usedPhysicalHeader: usedPhysical,
+        matchedProfileId: matchedProfileId,
+        summaryText: summary,
+      );
+    } finally {
+      if (switchedHeaderDuringScan ||
+          (_usingRenaultPhysicalHeader && !prevHeaderChanged)) {
+        try {
+          await _sendCommandSerialized(
+            'ATSH ${RenaultKwpRegistry.obdFunctionalHeader}',
+            timeoutMs: 700,
+          );
+          _usingRenaultPhysicalHeader = false;
+          await _sendCommandSerialized('ATSP5', timeoutMs: 700);
+          await _sendCommandSerialized(_pidCmd('010C'), timeoutMs: 900);
+        } catch (_) {}
+      }
+      _scanInProgress = false;
+    }
+  }
+
+  @override
   Future<void> disconnect() async {
     _sessionToken++;
     _pollingActive = false;
     _ecuReady = false;
     _turboConfigured = false;
+    _resetSessionCapabilities();
     _resetFrameToZero();
     _setLinkStatus(ObdLinkStatus.disconnected);
     await _closeSocketSilently();
@@ -1756,6 +2221,65 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
     _simulatedDtcs.clear();
     _appendSimLog(
       'TX: 04 -> RX: 44 (Memoria de fallas Sirius 34 limpiada exitosamente)',
+    );
+  }
+
+  @override
+  Future<RenaultNativeScanResult> scanRenaultNativeBlocks() async {
+    const raw80 = '61 80 82 00 16 15 42 02 13 82 00 05 68 12 01 00 45 00';
+    final rpmUnits = (_currentFrame.rpm * 4).round().clamp(0, 65535);
+    final coolantByte = (_currentFrame.coolantTempC.round() + 40).clamp(0, 255);
+    final iatByte = (_currentFrame.intakeAirTempC.round() + 40).clamp(0, 255);
+    final spdByte = _currentFrame.speedKmh.clamp(0, 255);
+    final tpsByte =
+        ((_currentFrame.throttleTps * 255) / 100).round().clamp(0, 255);
+    final mapByte = _currentFrame.intakeMapKpa.clamp(0, 255);
+    final voltByte = (_currentFrame.batteryVolts * 10).round().clamp(0, 255);
+    final advByte =
+        ((_currentFrame.timingAdvance + 64) * 2).round().clamp(0, 255);
+    final blockBytes = <int>[
+      (rpmUnits >> 8) & 0xFF,
+      rpmUnits & 0xFF,
+      coolantByte,
+      iatByte,
+      spdByte,
+      tpsByte,
+      mapByte,
+      voltByte,
+      advByte,
+      0x00,
+      0x00,
+      0x00,
+    ];
+    final a0Hex = blockBytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
+        .join(' ');
+    _appendSimLog('SCAN 2180 [SIM] => $raw80');
+    _appendSimLog('SCAN 21A0 [SIM] => 61 A0 $a0Hex');
+
+    return RenaultNativeScanResult(
+      scannedAt: DateTime.now(),
+      ecuIdentity: RenaultEcuIdentity.parse(raw80),
+      discoveredBlocks: <RenaultDiscoveredBlock>[
+        const RenaultDiscoveredBlock(
+          localIdentifier: '80',
+          headerUsed: 'SIMULATOR',
+          byteCount: 16,
+          rawHex: '82 00 16 15 42 02 13 82 00 05 68 12 01 00 45 00',
+          previewHex: '82 00 16 15 42 02 13 82 00 05 68 12 01 00...',
+        ),
+        RenaultDiscoveredBlock(
+          localIdentifier: 'A0',
+          headerUsed: 'SIMULATOR',
+          byteCount: blockBytes.length,
+          rawHex: a0Hex,
+          previewHex: a0Hex,
+        ),
+      ],
+      usedPhysicalHeader: false,
+      matchedProfileId: 'sirius34_21a0',
+      summaryText:
+          'Simulador Sirius 34: bloque nativo 21A0 verificado (12 bytes).',
     );
   }
 

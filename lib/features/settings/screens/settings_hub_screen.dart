@@ -1560,6 +1560,49 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               title: Text(
                 l10n.pick(
+                  'Modo Turbo USB / STN',
+                  'USB / STN Turbo mode',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Optimiza latencia FTDI a 1ms, sube baud a 500k en vLinker/STN y reduce P3 K-Line de forma segura.',
+                  'Lowers FTDI latency to 1ms, upgrades vLinker/STN UART baud to 500k and tunes K-Line P3 safely.',
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+              value: obdAdapter.usbTurboModeEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setUsbTurboModeEnabled(v);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                l10n.pick(
+                  'Bloques nativos Renault (KWP2000 21xx)',
+                  'Renault native blocks (KWP2000 21xx)',
+                ),
+              ),
+              subtitle: Text(
+                l10n.pick(
+                  'Usa lectura agrupada Renault 21xx si la ECU coincide con OBD-II Modo 01 (con respaldo automático).',
+                  'Polls grouped Renault 21xx blocks when validated against OBD-II Mode 01 (automatic fallback).',
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+              value: obdAdapter.renaultNativeBlocksEnabled,
+              onChanged: (v) {
+                TactileSoundHook.playTap();
+                obdNotifier.setRenaultNativeBlocksEnabled(v);
+              },
+            ),
+            const Divider(height: 20),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                l10n.pick(
                   'Simulador de telemetría',
                   'Telemetry track simulator',
                 ),
