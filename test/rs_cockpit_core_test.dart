@@ -1999,5 +1999,65 @@ void main() {
       expect(clickCount, equals(1));
       expect(delegate.forwarded.length, equals(2));
     });
+
+    test(
+        'ObdConnectionModeNotifier omite disconnect redundante en estado disconnected y maneja RFCOMM_CONNECT_ERR',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': false,
+        'rs_ecu_bt_enabled': true,
+      });
+
+      const rfcommChannel = MethodChannel('com.renaultsport.clio172/rfcomm');
+      final rfcommCalls = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(rfcommChannel,
+          (MethodCall call) async {
+        rfcommCalls.add(call.method);
+        if (call.method == 'getPairedDevices') {
+          return <dynamic>[];
+        }
+        if (call.method == 'connect') {
+          throw PlatformException(
+            code: 'RFCOMM_CONNECT_ERR',
+            message: 'insecure_spp: read failed',
+          );
+        }
+        if (call.method == 'disconnect') {
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(rfcommChannel, null),
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(obdConnectionModeProvider.notifier);
+      await notifier.connectToBluetoothAdapter(
+        macAddress: '00:1D:A5:0B:10:F2',
+        deviceName: 'OBDII',
+      );
+
+      final socketCalls =
+          rfcommCalls.where((m) => m != 'getPairedDevices').toList();
+      expect(socketCalls, equals(<String>['connect', 'disconnect']));
+      expect(
+        container.read(obdConnectionModeProvider).linkStatus,
+        equals(ObdLinkStatus.reconnecting),
+      );
+      expect(
+        notifier.activeDataSource.currentLogs.any(
+          (line) => line.contains('RFCOMM_CONNECT_ERR'),
+        ),
+        isTrue,
+      );
+
+      await notifier.cancelConnecting();
+    });
   });
 }

@@ -662,7 +662,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     } catch (_) {}
 
     await _simulatorDataSource.disconnect();
-    await _realDataSource.disconnect();
+    if (_realDataSource.currentLinkStatus != ObdLinkStatus.disconnected) {
+      await _realDataSource.disconnect();
+    }
 
     if (attemptId != _connectAttemptId) return;
 

@@ -53,6 +53,9 @@ import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
@@ -85,21 +88,27 @@ class MainActivity : FlutterFragmentActivity() {
     @Volatile
     private var pendingConnectSocket: BluetoothSocket? = null
     @Volatile
+    private var pendingConnectGeneration: Int = 0
+    @Volatile
     private var bluetoothSocket: BluetoothSocket? = null
+    @Volatile
+    private var activeSocketGeneration: Int = 0
     @Volatile
     private var inputStream: InputStream? = null
     @Volatile
     private var outputStream: OutputStream? = null
     private val connectGeneration = AtomicInteger(0)
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val connectExecutor = Executors.newCachedThreadPool()
+    private val connectExecutor = Executors.newSingleThreadExecutor()
     private val disconnectExecutor = Executors.newSingleThreadExecutor()
+    private val connectWatchdog: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val geocodeExecutor = Executors.newSingleThreadExecutor()
     private val toneExecutor = Executors.newSingleThreadExecutor()
     @Volatile
     private var lastButtonSoundAtMs: Long = 0L
     private val appListExecutor = Executors.newSingleThreadExecutor()
     private val ioLock = Any()
+    private val socketStateLock = Any()
 
     private var cabinTts: TextToSpeech? = null
     @Volatile
@@ -243,7 +252,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         connectGeneration.incrementAndGet()
-        abortActiveSockets()
+        abortActiveSockets(Int.MAX_VALUE)
+        try {
+            connectWatchdog.shutdownNow()
+        } catch (_: Exception) {
+        }
         tryUnbindFytToolkit()
         try {
             cabinTts?.stop()
@@ -492,7 +505,9 @@ class MainActivity : FlutterFragmentActivity() {
                             return@setMethodCallHandler
                         }
                         val gen = connectGeneration.incrementAndGet()
-                        abortActiveSockets()
+                        disconnectExecutor.execute {
+                            abortActiveSockets(gen - 1)
+                        }
                         connectExecutor.execute {
                             try {
                                 connectRfcommSocket(address, gen)
@@ -519,11 +534,11 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                     "disconnect" -> {
-                        connectGeneration.incrementAndGet()
+                        val cancelGen = connectGeneration.incrementAndGet()
                         disconnectExecutor.execute {
-                            abortActiveSockets()
+                            abortActiveSockets(cancelGen)
+                            runOnUiThread { result.success(true) }
                         }
-                        runOnUiThread { result.success(true) }
                     }
                     else -> result.notImplemented()
                 }
@@ -1887,6 +1902,20 @@ class MainActivity : FlutterFragmentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun connectRfcommSocket(macAddress: String, gen: Int) {
+        if (connectGeneration.get() != gen) {
+            throw IllegalStateException("Conexión cancelada")
+        }
+        val closedPrevious = abortActiveSockets(gen - 1)
+        if (closedPrevious) {
+            try {
+                Thread.sleep(200L)
+            } catch (_: InterruptedException) {
+            }
+            if (connectGeneration.get() != gen) {
+                throw IllegalStateException("Conexión cancelada")
+            }
+        }
+
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val adapter = btManager.adapter ?: throw IllegalStateException("Bluetooth apagado")
         val device = adapter.getRemoteDevice(macAddress)
@@ -1895,10 +1924,17 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {
         }
 
-        val strategies: List<() -> BluetoothSocket> = listOf(
-            { device.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
-            { device.createRfcommSocketToServiceRecord(SPP_UUID) },
-            {
+        val strategies: List<Pair<String, () -> BluetoothSocket>> = listOf(
+            "insecure_spp" to { device.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
+            "insecure_ch1" to {
+                val createMethod = device.javaClass.getMethod(
+                    "createInsecureRfcommSocket",
+                    Int::class.javaPrimitiveType,
+                )
+                createMethod.invoke(device, 1) as BluetoothSocket
+            },
+            "secure_spp" to { device.createRfcommSocketToServiceRecord(SPP_UUID) },
+            "secure_ch1" to {
                 val createMethod = device.javaClass.getMethod(
                     "createRfcommSocket",
                     Int::class.javaPrimitiveType,
@@ -1908,8 +1944,9 @@ class MainActivity : FlutterFragmentActivity() {
         )
 
         var connectedSocket: BluetoothSocket? = null
-        var lastError: Exception? = null
-        for (strategy in strategies) {
+        val strategyErrors = mutableListOf<String>()
+        for ((index, pair) in strategies.withIndex()) {
+            val (name, strategy) = pair
             if (connectGeneration.get() != gen) {
                 throw IllegalStateException("Conexión cancelada")
             }
@@ -1917,17 +1954,30 @@ class MainActivity : FlutterFragmentActivity() {
                 connectedSocket = tryOpenSocket(gen, strategy)
                 break
             } catch (e: Exception) {
-                lastError = e
                 if (connectGeneration.get() != gen) {
                     throw IllegalStateException("Conexión cancelada")
+                }
+                val errMsg = e.cause?.message ?: e.message ?: e.javaClass.simpleName
+                strategyErrors.add("$name: $errMsg")
+                if (index < strategies.lastIndex) {
+                    try {
+                        Thread.sleep(250L)
+                    } catch (_: InterruptedException) {
+                    }
                 }
             }
         }
 
         val socket = connectedSocket
-            ?: throw (lastError ?: IllegalStateException("No se pudo abrir socket RFCOMM"))
+            ?: throw IllegalStateException(
+                if (strategyErrors.isNotEmpty()) {
+                    strategyErrors.joinToString(" | ")
+                } else {
+                    "No se pudo abrir socket RFCOMM"
+                },
+            )
 
-        synchronized(ioLock) {
+        synchronized(socketStateLock) {
             if (connectGeneration.get() != gen) {
                 try {
                     socket.close()
@@ -1936,6 +1986,7 @@ class MainActivity : FlutterFragmentActivity() {
                 throw IllegalStateException("Conexión cancelada")
             }
             bluetoothSocket = socket
+            activeSocketGeneration = gen
             inputStream = socket.inputStream
             outputStream = socket.outputStream
         }
@@ -1947,17 +1998,7 @@ class MainActivity : FlutterFragmentActivity() {
             throw IllegalStateException("Conexión cancelada")
         }
         val sock = create()
-        pendingConnectSocket = sock
-        if (connectGeneration.get() != gen) {
-            if (pendingConnectSocket === sock) pendingConnectSocket = null
-            try {
-                sock.close()
-            } catch (_: Exception) {
-            }
-            throw IllegalStateException("Conexión cancelada")
-        }
-        try {
-            sock.connect()
+        synchronized(socketStateLock) {
             if (connectGeneration.get() != gen) {
                 try {
                     sock.close()
@@ -1965,32 +2006,85 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 throw IllegalStateException("Conexión cancelada")
             }
-            if (pendingConnectSocket === sock) pendingConnectSocket = null
+            pendingConnectSocket = sock
+            pendingConnectGeneration = gen
+        }
+
+        val timedOut = AtomicBoolean(false)
+        val watchdogFuture = connectWatchdog.schedule(
+            {
+                val shouldClose = synchronized(socketStateLock) {
+                    if (pendingConnectSocket === sock) {
+                        timedOut.set(true)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (shouldClose) {
+                    try {
+                        sock.close()
+                    } catch (_: Exception) {
+                    }
+                }
+            },
+            7500L,
+            TimeUnit.MILLISECONDS,
+        )
+
+        try {
+            sock.connect()
+            if (connectGeneration.get() != gen || timedOut.get()) {
+                try {
+                    sock.close()
+                } catch (_: Exception) {
+                }
+                throw IllegalStateException(
+                    if (timedOut.get()) "timeout 7.5s" else "Conexión cancelada",
+                )
+            }
             return sock
         } catch (e: Exception) {
-            if (pendingConnectSocket === sock) pendingConnectSocket = null
             try {
                 sock.close()
             } catch (_: Exception) {
             }
+            if (timedOut.get()) {
+                throw IllegalStateException("timeout 7.5s", e)
+            }
             throw e
+        } finally {
+            watchdogFuture.cancel(false)
+            synchronized(socketStateLock) {
+                if (pendingConnectSocket === sock) {
+                    pendingConnectSocket = null
+                    pendingConnectGeneration = 0
+                }
+            }
         }
     }
 
     private fun sendRawElmCommand(cmd: String, timeoutMs: Int): String {
         synchronized(ioLock) {
-            val sock = bluetoothSocket
-            val out = outputStream
-            val inp = inputStream
+            val sock: BluetoothSocket?
+            val out: OutputStream?
+            val inp: InputStream?
+            val sockGen: Int
+            synchronized(socketStateLock) {
+                sock = bluetoothSocket
+                out = outputStream
+                inp = inputStream
+                sockGen = activeSocketGeneration
+            }
             if (sock == null || !sock.isConnected || out == null || inp == null) {
-                closeRfcommSocket()
+                abortActiveSockets(sockGen)
                 throw IllegalStateException("OBD2 desconectado")
             }
 
             try {
                 while (inp.available() > 0) {
                     if (inp.read() < 0) {
-                        closeRfcommSocket()
+                        abortActiveSockets(sockGen)
                         throw IllegalStateException("Conexión Bluetooth cerrada (EOF)")
                     }
                 }
@@ -2005,7 +2099,7 @@ class MainActivity : FlutterFragmentActivity() {
                 var promptReceived = false
                 while (System.currentTimeMillis() - startTime < timeoutMs && !promptReceived) {
                     if (!sock.isConnected) {
-                        closeRfcommSocket()
+                        abortActiveSockets(sockGen)
                         throw IllegalStateException("Conexión Bluetooth perdida")
                     }
                     val avail = inp.available()
@@ -2013,7 +2107,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val toRead = if (avail > buffer.size) buffer.size else avail
                         val bytesRead = inp.read(buffer, 0, toRead)
                         if (bytesRead < 0) {
-                            closeRfcommSocket()
+                            abortActiveSockets(sockGen)
                             throw IllegalStateException("Conexión Bluetooth cerrada por el adaptador")
                         }
                         if (bytesRead == 0) break
@@ -2041,22 +2135,38 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 return cleaned
             } catch (e: Exception) {
-                closeRfcommSocket()
+                abortActiveSockets(sockGen)
                 throw e
             }
         }
     }
 
-    private fun abortActiveSockets() {
-        val pending = pendingConnectSocket
-        pendingConnectSocket = null
-        val inp = inputStream
-        inputStream = null
-        val out = outputStream
-        outputStream = null
-        val sock = bluetoothSocket
-        bluetoothSocket = null
+    private fun abortActiveSockets(maxGeneration: Int = Int.MAX_VALUE): Boolean {
+        var pending: BluetoothSocket? = null
+        var inp: InputStream? = null
+        var out: OutputStream? = null
+        var sock: BluetoothSocket? = null
 
+        synchronized(socketStateLock) {
+            if (pendingConnectSocket != null && pendingConnectGeneration <= maxGeneration) {
+                pending = pendingConnectSocket
+                pendingConnectSocket = null
+                pendingConnectGeneration = 0
+            }
+            if ((bluetoothSocket != null || inputStream != null || outputStream != null) &&
+                activeSocketGeneration <= maxGeneration
+            ) {
+                inp = inputStream
+                inputStream = null
+                out = outputStream
+                outputStream = null
+                sock = bluetoothSocket
+                bluetoothSocket = null
+                activeSocketGeneration = 0
+            }
+        }
+
+        val hadAny = pending != null || inp != null || out != null || sock != null
         try {
             pending?.close()
         } catch (_: Exception) {
@@ -2073,9 +2183,6 @@ class MainActivity : FlutterFragmentActivity() {
             sock?.close()
         } catch (_: Exception) {
         }
-    }
-
-    private fun closeRfcommSocket() {
-        abortActiveSockets()
+        return hadAny
     }
 }

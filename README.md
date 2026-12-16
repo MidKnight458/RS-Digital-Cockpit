@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.9.1-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.9.2-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -183,7 +183,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias (46 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco y OTA GitHub)
+# Suite de pruebas unitarias (47 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM y OTA GitHub)
 flutter test
 ```
 

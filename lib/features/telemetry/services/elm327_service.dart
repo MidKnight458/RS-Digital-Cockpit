@@ -477,7 +477,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     try {
       await _rfcommChannel.invokeMethod<bool>('connect', <String, dynamic>{
         'address': targetMac,
-      }).timeout(const Duration(seconds: 18));
+      }).timeout(const Duration(seconds: 36));
 
       if (token != _sessionToken) return;
 
