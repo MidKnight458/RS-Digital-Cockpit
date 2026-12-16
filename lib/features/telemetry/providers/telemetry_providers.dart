@@ -92,7 +92,10 @@ class ZeroToHundredSprintState {
 
 enum ObdConnectionMode {
   realElm327Bluetooth,
-  trackSimulator,
+  realElm327Usb,
+  trackSimulator;
+
+  bool get isRealAdapter => this != ObdConnectionMode.trackSimulator;
 }
 
 /// Dispositivo Bluetooth emparejado en Android (Adaptador OBD2 ELM327)
@@ -115,14 +118,83 @@ class PairedBluetoothObdDevice {
   }
 }
 
+/// Dispositivo USB Serial detectado por Android USB Host (FTDI / vLinker FS, CH340, CP210x, PL2303)
+class UsbObdDevice {
+  final int deviceId;
+  final String deviceName;
+  final String? productName;
+  final String? manufacturerName;
+  final int vendorId;
+  final int productId;
+  final String driverName;
+  final bool hasPermission;
+  final String? serialNumber;
+
+  const UsbObdDevice({
+    required this.deviceId,
+    required this.deviceName,
+    this.productName,
+    this.manufacturerName,
+    required this.vendorId,
+    required this.productId,
+    required this.driverName,
+    this.hasPermission = false,
+    this.serialNumber,
+  });
+
+  String get displayName {
+    final product = productName?.trim();
+    if (product != null && product.isNotEmpty) return product;
+    final manufacturer = manufacturerName?.trim();
+    if (manufacturer != null && manufacturer.isNotEmpty) {
+      return '$manufacturer ($driverName)';
+    }
+    return 'OBD2 USB ($driverName)';
+  }
+
+  String get vidPidHex =>
+      '${vendorId.toRadixString(16).toUpperCase().padLeft(4, '0')}:'
+      '${productId.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+
+  bool get looksLikeObdAdapter {
+    final upper = '$displayName $driverName'.toUpperCase();
+    return upper.contains('FTDI') ||
+        upper.contains('VLINK') ||
+        upper.contains('OBD') ||
+        upper.contains('STN') ||
+        upper.contains('CH34') ||
+        upper.contains('CP210');
+  }
+
+  factory UsbObdDevice.fromChannelMap(Map<dynamic, dynamic> raw) {
+    return UsbObdDevice(
+      deviceId: (raw['deviceId'] as num?)?.toInt() ?? 0,
+      deviceName: (raw['deviceName'] as String?) ?? '/dev/bus/usb',
+      productName: raw['productName'] as String?,
+      manufacturerName: raw['manufacturerName'] as String?,
+      vendorId: (raw['vendorId'] as num?)?.toInt() ?? 0,
+      productId: (raw['productId'] as num?)?.toInt() ?? 0,
+      driverName: (raw['driverName'] as String?) ?? 'Serial',
+      hasPermission: (raw['hasPermission'] as bool?) ?? false,
+      serialNumber: raw['serialNumber'] as String?,
+    );
+  }
+}
+
 class ObdAdapterState {
-  final bool ecuEnabled; // Switch ON/OFF maestro de ECU Bluetooth
+  final bool ecuEnabled; // Switch ON/OFF maestro de ECU OBD2
   final ObdConnectionMode mode;
+  final ObdTransportType transportType;
   final ObdLinkStatus linkStatus;
   final ObdPollingProfile activePollingProfile;
   final List<PairedBluetoothObdDevice> pairedDevices;
   final String? selectedMacAddress;
   final String? selectedDeviceName;
+  final List<UsbObdDevice> usbDevices;
+  final int? selectedUsbDeviceId;
+  final String? selectedUsbDeviceName;
+  final int? activeUsbBaudRate;
+  final int? preferredUsbBaudRate;
   final bool isConnecting;
   final bool isConnected;
   final int reconnectAttempt;
@@ -134,11 +206,17 @@ class ObdAdapterState {
   const ObdAdapterState({
     this.ecuEnabled = true,
     this.mode = ObdConnectionMode.realElm327Bluetooth,
+    this.transportType = ObdTransportType.bluetooth,
     this.linkStatus = ObdLinkStatus.disconnected,
     this.activePollingProfile = ObdPollingProfile.rpmOnly,
     this.pairedDevices = const <PairedBluetoothObdDevice>[],
     this.selectedMacAddress,
     this.selectedDeviceName,
+    this.usbDevices = const <UsbObdDevice>[],
+    this.selectedUsbDeviceId,
+    this.selectedUsbDeviceName,
+    this.activeUsbBaudRate,
+    this.preferredUsbBaudRate,
     this.isConnecting = false,
     this.isConnected = false,
     this.reconnectAttempt = 0,
@@ -148,14 +226,33 @@ class ObdAdapterState {
     this.lastAutoSaveSummary,
   });
 
+  bool get isUsbTransport => transportType == ObdTransportType.usb;
+
+  bool get isRealAdapterMode => mode.isRealAdapter;
+
+  bool get canReconnect =>
+      isRealAdapterMode &&
+      (isUsbTransport
+          ? (selectedUsbDeviceId != null || usbDevices.isNotEmpty)
+          : selectedMacAddress != null);
+
   ObdAdapterState copyWith({
     bool? ecuEnabled,
     ObdConnectionMode? mode,
+    ObdTransportType? transportType,
     ObdLinkStatus? linkStatus,
     ObdPollingProfile? activePollingProfile,
     List<PairedBluetoothObdDevice>? pairedDevices,
     String? selectedMacAddress,
     String? selectedDeviceName,
+    List<UsbObdDevice>? usbDevices,
+    int? selectedUsbDeviceId,
+    bool clearSelectedUsbDevice = false,
+    String? selectedUsbDeviceName,
+    int? activeUsbBaudRate,
+    bool clearActiveUsbBaud = false,
+    int? preferredUsbBaudRate,
+    bool clearPreferredUsbBaud = false,
     bool? isConnecting,
     bool? isConnected,
     int? reconnectAttempt,
@@ -167,11 +264,25 @@ class ObdAdapterState {
     return ObdAdapterState(
       ecuEnabled: ecuEnabled ?? this.ecuEnabled,
       mode: mode ?? this.mode,
+      transportType: transportType ?? this.transportType,
       linkStatus: linkStatus ?? this.linkStatus,
       activePollingProfile: activePollingProfile ?? this.activePollingProfile,
       pairedDevices: pairedDevices ?? this.pairedDevices,
       selectedMacAddress: selectedMacAddress ?? this.selectedMacAddress,
       selectedDeviceName: selectedDeviceName ?? this.selectedDeviceName,
+      usbDevices: usbDevices ?? this.usbDevices,
+      selectedUsbDeviceId: clearSelectedUsbDevice
+          ? null
+          : (selectedUsbDeviceId ?? this.selectedUsbDeviceId),
+      selectedUsbDeviceName: clearSelectedUsbDevice
+          ? null
+          : (selectedUsbDeviceName ?? this.selectedUsbDeviceName),
+      activeUsbBaudRate: clearActiveUsbBaud
+          ? null
+          : (activeUsbBaudRate ?? this.activeUsbBaudRate),
+      preferredUsbBaudRate: clearPreferredUsbBaud
+          ? null
+          : (preferredUsbBaudRate ?? this.preferredUsbBaudRate),
       isConnecting: isConnecting ?? this.isConnecting,
       isConnected: isConnected ?? this.isConnected,
       reconnectAttempt: reconnectAttempt ?? this.reconnectAttempt,
@@ -215,11 +326,13 @@ class TelemetrySessionStats {
   }
 }
 
-/// Gestión reactiva del Adaptador OBD-II Bluetooth (ELM327) con Switch Maestro ON/OFF,
+/// Gestión reactiva del Adaptador OBD-II (USB Serial o Bluetooth RFCOMM) con Switch Maestro ON/OFF,
 /// detección real de desconexión, reconexión automática ante caídas/timeouts y perfil K-Line dinámico.
 class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   static const MethodChannel _rfcommChannel =
       MethodChannel('com.renaultsport.clio172/rfcomm');
+  static const MethodChannel _usbChannel =
+      MethodChannel('com.renaultsport.clio172/obd_usb');
   static const MethodChannel _launcherChannel =
       MethodChannel('com.renaultsport.clio172/launcher');
   static const String _savedMacKey = 'rs_obd_saved_mac';
@@ -227,6 +340,8 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   static const String _savedEcuEnabledKey = 'rs_ecu_bt_enabled';
   static const String _savedAutoConnectKey = 'rs_obd_auto_connect';
   static const String _savedAutoSaveKey = 'rs_blackbox_auto_save';
+  static const String _savedTransportKey = 'rs_obd_transport_type';
+  static const String _savedUsbBaudKey = 'rs_obd_usb_baud';
 
   late final RealElm327BluetoothDataSource _realDataSource;
   late final Clio172TrackSimulatorDataSource _simulatorDataSource;
@@ -235,6 +350,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   int _connectAttemptId = 0;
   ObdLinkStatus _previousRealLinkStatus = ObdLinkStatus.disconnected;
   bool _sessionAutoSavedForCurrentRun = false;
+  bool _hasUserConfigMutation = false;
 
   @override
   ObdAdapterState build() {
@@ -242,11 +358,13 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     _simulatorDataSource = Clio172TrackSimulatorDataSource();
 
     _realLinkSub = _realDataSource.linkStatusStream.listen(_onRealLinkStatus);
+    _usbChannel.setMethodCallHandler(_handleUsbNativeCallback);
 
     ref.onDispose(() {
       _connectAttemptId++;
       _cancelAutoReconnect();
       _realLinkSub?.cancel();
+      _usbChannel.setMethodCallHandler(null);
       _realDataSource.disconnect();
       _simulatorDataSource.disconnect();
     });
@@ -258,6 +376,57 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         'Select your OBD2 adapter in ECU',
       ),
     );
+  }
+
+  Future<dynamic> _handleUsbNativeCallback(MethodCall call) async {
+    if (call.method == 'onUsbDevicesChanged') {
+      final args = call.arguments;
+      final event = args is Map ? (args['event'] as String? ?? '') : '';
+      final deviceId = args is Map ? (args['deviceId'] as num?)?.toInt() : null;
+      await _onUsbHardwareEvent(event, deviceId);
+    }
+    return null;
+  }
+
+  Future<void> _onUsbHardwareEvent(String event, int? deviceId) async {
+    await scanUsbDevices();
+    if (!state.ecuEnabled ||
+        !state.isUsbTransport ||
+        !state.mode.isRealAdapter) {
+      return;
+    }
+
+    if (event == 'attached') {
+      if (state.autoConnectEnabled &&
+          !state.isConnected &&
+          !state.isConnecting &&
+          state.usbDevices.isNotEmpty) {
+        final target = deviceId != null
+            ? state.usbDevices.where((d) => d.deviceId == deviceId).firstOrNull
+            : null;
+        final chosen = target ?? state.usbDevices.first;
+        await connectToUsbAdapter(
+          deviceId: chosen.deviceId,
+          deviceName: chosen.displayName,
+          baudRate: state.preferredUsbBaudRate,
+        );
+      }
+    } else if (event == 'detached') {
+      if (deviceId != null && state.selectedUsbDeviceId == deviceId) {
+        _cancelAutoReconnect();
+        state = state.copyWith(
+          linkStatus: ObdLinkStatus.disconnected,
+          isConnecting: false,
+          isConnected: false,
+          reconnectAttempt: 0,
+          clearActiveUsbBaud: true,
+          statusText: AppL10n.pickSystem(
+            'Adaptador USB OBD2 desconectado',
+            'USB OBD2 adapter unplugged',
+          ),
+        );
+      }
+    }
   }
 
   ObdDataSource get activeDataSource =>
@@ -286,25 +455,33 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     final previousStatus = _previousRealLinkStatus;
     _previousRealLinkStatus = linkStatus;
 
-    if (!state.ecuEnabled ||
-        state.mode != ObdConnectionMode.realElm327Bluetooth) {
+    if (!state.ecuEnabled || !state.mode.isRealAdapter) {
       return;
     }
 
-    final devName = state.selectedDeviceName ?? 'ELM327';
+    final devName = state.isUsbTransport
+        ? (state.selectedUsbDeviceName ?? 'OBD2 USB')
+        : (state.selectedDeviceName ?? 'ELM327');
     switch (linkStatus) {
       case ObdLinkStatus.connectedEcuReady:
         _cancelAutoReconnect();
         _sessionAutoSavedForCurrentRun = false;
+        final usbBaud = _realDataSource.activeUsbBaudRate;
         state = state.copyWith(
           linkStatus: linkStatus,
           isConnecting: false,
           isConnected: true,
           reconnectAttempt: 0,
-          statusText: AppL10n.pickSystem(
-            'Conectado a $devName (KWP2000 10.4 kbps)',
-            'Connected to $devName (KWP2000 10.4 kbps)',
-          ),
+          activeUsbBaudRate: usbBaud,
+          statusText: state.isUsbTransport && usbBaud != null
+              ? AppL10n.pickSystem(
+                  '$devName conectado ($usbBaud bps • KWP2000)',
+                  '$devName connected ($usbBaud bps • KWP2000)',
+                )
+              : AppL10n.pickSystem(
+                  'Conectado a $devName (KWP2000 10.4 kbps)',
+                  'Connected to $devName (KWP2000 10.4 kbps)',
+                ),
         );
       case ObdLinkStatus.adapterConnectedEcuWaiting:
         _cancelAutoReconnect();
@@ -313,9 +490,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           isConnecting: false,
           isConnected: false,
           reconnectAttempt: 0,
+          activeUsbBaudRate: _realDataSource.activeUsbBaudRate,
           statusText: AppL10n.pickSystem(
             '$devName enlazado • Esperando contacto del vehículo (ECU)...',
-            '$devName paired • Waiting for vehicle ignition (ECU)...',
+            '$devName ready • Waiting for vehicle ignition (ECU)...',
           ),
         );
         if (previousStatus == ObdLinkStatus.connectedEcuReady &&
@@ -324,6 +502,21 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           unawaited(_tryAutoSaveSessionToBlackbox());
         }
       case ObdLinkStatus.reconnecting:
+        if (state.isUsbTransport &&
+            state.usbDevices.isEmpty &&
+            state.selectedUsbDeviceId == null) {
+          state = state.copyWith(
+            linkStatus: ObdLinkStatus.disconnected,
+            isConnecting: false,
+            isConnected: false,
+            clearActiveUsbBaud: true,
+            statusText: AppL10n.pickSystem(
+              'Adaptador USB OBD2 desconectado',
+              'USB OBD2 adapter unplugged',
+            ),
+          );
+          return;
+        }
         state = state.copyWith(
           linkStatus: ObdLinkStatus.reconnecting,
           isConnecting: false,
@@ -372,10 +565,13 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   }
 
   void _scheduleAutoReconnect() {
-    if (!state.ecuEnabled ||
-        state.mode != ObdConnectionMode.realElm327Bluetooth ||
-        state.selectedMacAddress == null) {
+    if (!state.ecuEnabled || !state.mode.isRealAdapter) {
       return;
+    }
+    if (state.isUsbTransport) {
+      if (state.usbDevices.isEmpty && state.selectedUsbDeviceId == null) return;
+    } else {
+      if (state.selectedMacAddress == null) return;
     }
     if (_autoReconnectTimer != null && _autoReconnectTimer!.isActive) return;
 
@@ -387,7 +583,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       _ => 10,
     };
 
-    final devName = state.selectedDeviceName ?? 'ELM327';
+    final devName = state.isUsbTransport
+        ? (state.selectedUsbDeviceName ?? 'OBD2 USB')
+        : (state.selectedDeviceName ?? 'ELM327');
     state = state.copyWith(
       linkStatus: ObdLinkStatus.reconnecting,
       isConnecting: false,
@@ -401,99 +599,279 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
 
     _autoReconnectTimer = Timer(Duration(seconds: delaySec), () {
       _autoReconnectTimer = null;
-      if (!state.ecuEnabled ||
-          state.mode != ObdConnectionMode.realElm327Bluetooth ||
-          state.selectedMacAddress == null ||
-          state.isConnected) {
+      if (!state.ecuEnabled || !state.mode.isRealAdapter || state.isConnected) {
         return;
       }
-      connectToBluetoothAdapter(
-        macAddress: state.selectedMacAddress!,
-        deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
-        isAutoRetry: true,
-      );
+      if (state.isUsbTransport) {
+        if (state.usbDevices.isEmpty && state.selectedUsbDeviceId == null) {
+          return;
+        }
+        connectToUsbAdapter(
+          deviceId: state.selectedUsbDeviceId ??
+              state.usbDevices.firstOrNull?.deviceId,
+          deviceName: state.selectedUsbDeviceName ??
+              state.usbDevices.firstOrNull?.displayName,
+          baudRate: state.preferredUsbBaudRate,
+          isAutoRetry: true,
+        );
+      } else {
+        if (state.selectedMacAddress == null) return;
+        connectToBluetoothAdapter(
+          macAddress: state.selectedMacAddress!,
+          deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
+          isAutoRetry: true,
+        );
+      }
     });
   }
 
   Future<void> _loadSavedAdapterAndScan() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (_hasUserConfigMutation) return;
       final ecuEnabled = prefs.getBool(_savedEcuEnabledKey) ?? true;
       final autoConnect = prefs.getBool(_savedAutoConnectKey) ?? true;
       final autoSave = prefs.getBool(_savedAutoSaveKey) ?? true;
       final savedMac = prefs.getString(_savedMacKey);
       final savedName = prefs.getString(_savedNameKey);
+      final rawTransport =
+          ObdTransportType.fromId(prefs.getString(_savedTransportKey));
+      final savedTransport = rawTransport == ObdTransportType.wifi
+          ? ObdTransportType.bluetooth
+          : rawTransport;
+      final rawBaud = prefs.getInt(_savedUsbBaudKey);
+      final savedBaud = (rawBaud != null && rawBaud > 0) ? rawBaud : null;
 
       state = state.copyWith(
         ecuEnabled: ecuEnabled,
         autoConnectEnabled: autoConnect,
         autoSaveOnEngineOff: autoSave,
+        transportType: savedTransport,
+        mode: savedTransport == ObdTransportType.usb
+            ? ObdConnectionMode.realElm327Usb
+            : ObdConnectionMode.realElm327Bluetooth,
+        preferredUsbBaudRate: savedBaud,
+        clearPreferredUsbBaud: savedBaud == null,
         selectedMacAddress: savedMac,
         selectedDeviceName:
             savedName ?? (savedMac != null ? 'ELM327 OBD-II' : null),
         statusText: ecuEnabled
             ? state.statusText
             : AppL10n.pickSystem(
-                'ECU Bluetooth apagado (sin interferencia con audio)',
-                'Bluetooth ECU off (no audio interference)',
+                'ECU OBD2 apagado',
+                'OBD2 ECU off',
               ),
       );
 
       if (!ecuEnabled) return;
 
-      await scanPairedBluetoothDevices();
-      if (!state.ecuEnabled || !autoConnect || _connectAttemptId != 0) return;
-
-      if (savedMac != null) {
-        await connectToBluetoothAdapter(
-          macAddress: savedMac,
-          deviceName: savedName ?? 'ELM327 OBD-II',
-        );
-      } else {
-        final firstObd =
-            state.pairedDevices.where((d) => d.looksLikeObdAdapter).firstOrNull;
-        if (firstObd != null) {
-          await connectToBluetoothAdapter(
-            macAddress: firstObd.macAddress,
-            deviceName: firstObd.name,
+      if (savedTransport == ObdTransportType.usb) {
+        await scanUsbDevices();
+        if (!state.ecuEnabled || !autoConnect || _connectAttemptId != 0) return;
+        if (state.usbDevices.isNotEmpty) {
+          final firstUsb = state.usbDevices.first;
+          await connectToUsbAdapter(
+            deviceId: firstUsb.deviceId,
+            deviceName: firstUsb.displayName,
+            baudRate: savedBaud,
           );
+        }
+      } else {
+        await scanPairedBluetoothDevices();
+        if (!state.ecuEnabled || !autoConnect || _connectAttemptId != 0) return;
+
+        if (savedMac != null) {
+          await connectToBluetoothAdapter(
+            macAddress: savedMac,
+            deviceName: savedName ?? 'ELM327 OBD-II',
+          );
+        } else {
+          final firstObd = state.pairedDevices
+              .where((d) => d.looksLikeObdAdapter)
+              .firstOrNull;
+          if (firstObd != null) {
+            await connectToBluetoothAdapter(
+              macAddress: firstObd.macAddress,
+              deviceName: firstObd.name,
+            );
+          }
         }
       }
     } catch (_) {}
   }
 
-  Future<void> setAutoConnectEnabled(bool enabled) async {
-    state = state.copyWith(autoConnectEnabled: enabled);
+  Future<void> setTransportType(ObdTransportType next) async {
+    if (next == ObdTransportType.wifi) {
+      return;
+    }
+
+    _hasUserConfigMutation = true;
+    final switchAttemptId = ++_connectAttemptId;
+    _cancelAutoReconnect();
+
+    if (next == state.transportType && state.mode.isRealAdapter) {
+      if (next == ObdTransportType.usb) {
+        await scanUsbDevices();
+      } else {
+        await scanPairedBluetoothDevices();
+      }
+      return;
+    }
+
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_savedAutoConnectKey, enabled);
+      await prefs.setString(_savedTransportKey, next.id);
+    } catch (_) {}
+
+    await _simulatorDataSource.disconnect();
+    if (_realDataSource.currentLinkStatus != ObdLinkStatus.disconnected) {
+      await _realDataSource.disconnect();
+    }
+
+    if (_connectAttemptId != switchAttemptId) return;
+
+    final nextMode = next == ObdTransportType.usb
+        ? ObdConnectionMode.realElm327Usb
+        : ObdConnectionMode.realElm327Bluetooth;
+
+    state = state.copyWith(
+      transportType: next,
+      mode: nextMode,
+      linkStatus: ObdLinkStatus.disconnected,
+      isConnecting: false,
+      isConnected: false,
+      reconnectAttempt: 0,
+      clearActiveUsbBaud: true,
+      statusText: !state.ecuEnabled
+          ? AppL10n.pickSystem('ECU OBD2 apagado', 'OBD2 ECU off')
+          : (next == ObdTransportType.usb
+              ? AppL10n.pickSystem(
+                  'Modo USB Serial activo. Buscando adaptador OBD2...',
+                  'USB Serial mode active. Scanning for OBD2 adapter...',
+                )
+              : AppL10n.pickSystem(
+                  'Modo Bluetooth activo. Buscando adaptadores vinculados...',
+                  'Bluetooth mode active. Scanning paired adapters...',
+                )),
+    );
+
+    if (!state.ecuEnabled) return;
+
+    if (next == ObdTransportType.usb) {
+      await scanUsbDevices();
+      if (_connectAttemptId != switchAttemptId || !state.ecuEnabled) return;
+      if (state.autoConnectEnabled && state.usbDevices.isNotEmpty) {
+        final firstUsb = state.usbDevices.first;
+        await connectToUsbAdapter(
+          deviceId: firstUsb.deviceId,
+          deviceName: firstUsb.displayName,
+          baudRate: state.preferredUsbBaudRate,
+        );
+      }
+    } else {
+      await scanPairedBluetoothDevices();
+      if (_connectAttemptId != switchAttemptId || !state.ecuEnabled) return;
+      if (state.autoConnectEnabled) {
+        if (state.selectedMacAddress != null) {
+          await connectToBluetoothAdapter(
+            macAddress: state.selectedMacAddress!,
+            deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
+          );
+        } else {
+          final firstObd = state.pairedDevices
+              .where((d) => d.looksLikeObdAdapter)
+              .firstOrNull;
+          if (firstObd != null) {
+            await connectToBluetoothAdapter(
+              macAddress: firstObd.macAddress,
+              deviceName: firstObd.name,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  Future<void> setPreferredUsbBaudRate(int? baudRate) async {
+    _hasUserConfigMutation = true;
+    final normalized = (baudRate != null && baudRate > 0) ? baudRate : null;
+    state = state.copyWith(
+      preferredUsbBaudRate: normalized,
+      clearPreferredUsbBaud: normalized == null,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (normalized == null) {
+        await prefs.remove(_savedUsbBaudKey);
+      } else {
+        await prefs.setInt(_savedUsbBaudKey, normalized);
+      }
     } catch (_) {}
   }
 
-  Future<void> setAutoSaveOnEngineOff(bool enabled) async {
-    state = state.copyWith(autoSaveOnEngineOff: enabled);
+  Future<void> scanUsbDevices() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_savedAutoSaveKey, enabled);
-    } catch (_) {}
+      final rawList =
+          await _usbChannel.invokeMethod<List<dynamic>>('listDevices');
+      if (rawList == null) return;
+
+      final devices = rawList
+          .whereType<Map<dynamic, dynamic>>()
+          .map(UsbObdDevice.fromChannelMap)
+          .toList();
+
+      final matched = state.selectedUsbDeviceId != null
+          ? devices
+              .where((d) => d.deviceId == state.selectedUsbDeviceId)
+              .firstOrNull
+          : devices.firstOrNull;
+
+      state = state.copyWith(
+        usbDevices: devices,
+        selectedUsbDeviceId: matched?.deviceId ?? state.selectedUsbDeviceId,
+        selectedUsbDeviceName:
+            matched?.displayName ?? state.selectedUsbDeviceName,
+        statusText:
+            state.isConnected || state.isConnecting || !state.isUsbTransport
+                ? state.statusText
+                : (devices.isEmpty
+                    ? AppL10n.pickSystem(
+                        'Conecta tu adaptador USB OBD2 por cable OTG / Host',
+                        'Plug in your USB OBD2 adapter via USB Host / OTG',
+                      )
+                    : AppL10n.pickSystem(
+                        '${devices.length} adaptador(es) USB OBD2 detectado(s)',
+                        '${devices.length} USB OBD2 adapter(s) detected',
+                      )),
+      );
+    } catch (_) {
+      if (!state.isConnected && !state.isConnecting && state.isUsbTransport) {
+        state = state.copyWith(
+          statusText: AppL10n.pickSystem(
+            'No se pudo consultar dispositivos USB Host',
+            'Unable to query Android USB Host devices',
+          ),
+        );
+      }
+    }
   }
 
   Future<void> onAppResumed() async {
     if (!state.ecuEnabled ||
         !state.autoConnectEnabled ||
-        state.mode != ObdConnectionMode.realElm327Bluetooth ||
+        !state.mode.isRealAdapter ||
         state.isConnecting ||
         state.isConnected) {
       return;
     }
-    if (state.linkStatus == ObdLinkStatus.disconnected &&
-        state.selectedMacAddress != null) {
+    if (state.linkStatus == ObdLinkStatus.disconnected && state.canReconnect) {
       await reconnectNow();
     }
   }
 
-  /// Switch Maestro ON / OFF de la ECU Bluetooth (para usar solo multimedia sin interferencias)
+  /// Switch Maestro ON / OFF de la ECU OBD2 (Bluetooth / USB)
   Future<void> setEcuEnabled(bool enabled) async {
+    _hasUserConfigMutation = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_savedEcuEnabledKey, enabled);
@@ -504,14 +882,17 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       _cancelAutoReconnect();
       state = state.copyWith(
         ecuEnabled: false,
-        mode: ObdConnectionMode.realElm327Bluetooth,
+        mode: state.isUsbTransport
+            ? ObdConnectionMode.realElm327Usb
+            : ObdConnectionMode.realElm327Bluetooth,
         linkStatus: ObdLinkStatus.disconnected,
         isConnecting: false,
         isConnected: false,
         reconnectAttempt: 0,
+        clearActiveUsbBaud: true,
         statusText: AppL10n.pickSystem(
-          'ECU Bluetooth apagado (sin interferencia con audio)',
-          'Bluetooth ECU off (no audio interference)',
+          'ECU OBD2 apagado (sin interferencia con audio)',
+          'OBD2 ECU off (no audio interference)',
         ),
       );
       await _realDataSource.disconnect();
@@ -521,6 +902,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
 
     state = state.copyWith(
       ecuEnabled: true,
+      mode: state.isUsbTransport
+          ? ObdConnectionMode.realElm327Usb
+          : ObdConnectionMode.realElm327Bluetooth,
       linkStatus: ObdLinkStatus.disconnected,
       isConnecting: false,
       reconnectAttempt: 0,
@@ -529,12 +913,29 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         'ECU enabled. Scanning for OBD2 adapter...',
       ),
     );
-    await scanPairedBluetoothDevices();
-    if (state.ecuEnabled && state.selectedMacAddress != null) {
-      await connectToBluetoothAdapter(
-        macAddress: state.selectedMacAddress!,
-        deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
-      );
+    if (state.isUsbTransport) {
+      await scanUsbDevices();
+      if (state.ecuEnabled && state.usbDevices.isNotEmpty) {
+        final chosen = state.selectedUsbDeviceId != null
+            ? (state.usbDevices
+                    .where((d) => d.deviceId == state.selectedUsbDeviceId)
+                    .firstOrNull ??
+                state.usbDevices.first)
+            : state.usbDevices.first;
+        await connectToUsbAdapter(
+          deviceId: chosen.deviceId,
+          deviceName: chosen.displayName,
+          baudRate: state.preferredUsbBaudRate,
+        );
+      }
+    } else {
+      await scanPairedBluetoothDevices();
+      if (state.ecuEnabled && state.selectedMacAddress != null) {
+        await connectToBluetoothAdapter(
+          macAddress: state.selectedMacAddress!,
+          deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
+        );
+      }
     }
   }
 
@@ -613,17 +1014,181 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     await _realDataSource.disconnect();
   }
 
+  Future<void> setAutoConnectEnabled(bool enabled) async {
+    _hasUserConfigMutation = true;
+    state = state.copyWith(autoConnectEnabled: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedAutoConnectKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setAutoSaveOnEngineOff(bool enabled) async {
+    _hasUserConfigMutation = true;
+    state = state.copyWith(autoSaveOnEngineOff: enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedAutoSaveKey, enabled);
+    } catch (_) {}
+  }
+
   Future<void> reconnectNow() async {
-    if (!state.ecuEnabled ||
-        state.mode != ObdConnectionMode.realElm327Bluetooth ||
-        state.selectedMacAddress == null) {
+    if (!state.ecuEnabled || !state.mode.isRealAdapter) {
       return;
     }
     state = state.copyWith(reconnectAttempt: 0);
-    await connectToBluetoothAdapter(
-      macAddress: state.selectedMacAddress!,
-      deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
+    if (state.isUsbTransport) {
+      await scanUsbDevices();
+      final chosen = state.selectedUsbDeviceId != null
+          ? (state.usbDevices
+                  .where((d) => d.deviceId == state.selectedUsbDeviceId)
+                  .firstOrNull ??
+              state.usbDevices.firstOrNull)
+          : state.usbDevices.firstOrNull;
+      await connectToUsbAdapter(
+        deviceId: chosen?.deviceId ?? state.selectedUsbDeviceId,
+        deviceName: chosen?.displayName ?? state.selectedUsbDeviceName,
+        baudRate: state.preferredUsbBaudRate,
+      );
+    } else if (state.selectedMacAddress != null) {
+      await connectToBluetoothAdapter(
+        macAddress: state.selectedMacAddress!,
+        deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
+      );
+    }
+  }
+
+  Future<void> connectToUsbAdapter({
+    int? deviceId,
+    String? deviceName,
+    int? baudRate,
+    bool isAutoRetry = false,
+  }) async {
+    _hasUserConfigMutation = true;
+    final attemptId = ++_connectAttemptId;
+    _cancelAutoReconnect();
+
+    final matched = deviceId != null
+        ? state.usbDevices.where((d) => d.deviceId == deviceId).firstOrNull
+        : state.usbDevices.firstOrNull;
+    final resolvedDeviceId = deviceId ?? matched?.deviceId;
+    final resolvedName = (deviceName != null && deviceName.trim().isNotEmpty)
+        ? deviceName.trim()
+        : (matched?.displayName ?? 'OBD2 USB');
+    final resolvedBaud = baudRate ?? state.preferredUsbBaudRate;
+
+    state = state.copyWith(
+      ecuEnabled: true,
+      transportType: ObdTransportType.usb,
+      mode: ObdConnectionMode.realElm327Usb,
+      linkStatus: ObdLinkStatus.connecting,
+      selectedUsbDeviceId: resolvedDeviceId,
+      selectedUsbDeviceName: resolvedName,
+      clearActiveUsbBaud: true,
+      isConnecting: true,
+      isConnected: false,
+      reconnectAttempt: isAutoRetry ? state.reconnectAttempt : 0,
+      statusText: isAutoRetry
+          ? AppL10n.pickSystem(
+              'Reconectando USB ($resolvedName)...',
+              'Reconnecting USB ($resolvedName)...',
+            )
+          : AppL10n.pickSystem(
+              'Conectando por USB a $resolvedName...',
+              'Connecting over USB to $resolvedName...',
+            ),
     );
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_savedEcuEnabledKey, true);
+      await prefs.setString(_savedTransportKey, ObdTransportType.usb.id);
+    } catch (_) {}
+
+    await _simulatorDataSource.disconnect();
+    if (_realDataSource.currentLinkStatus != ObdLinkStatus.disconnected ||
+        _realDataSource.activeTransport != ObdTransportType.usb) {
+      await _realDataSource.disconnect();
+    }
+
+    if (attemptId != _connectAttemptId) return;
+
+    try {
+      await _realDataSource.connectUsb(
+        deviceId: resolvedDeviceId,
+        deviceLabel: resolvedName,
+        baudRate: resolvedBaud,
+      );
+
+      if (attemptId != _connectAttemptId) return;
+
+      if (!state.ecuEnabled || state.mode != ObdConnectionMode.realElm327Usb) {
+        await _realDataSource.disconnect();
+        return;
+      }
+
+      final liveStatus = _realDataSource.currentLinkStatus;
+      final activeBaud = _realDataSource.activeUsbBaudRate;
+      if (liveStatus == ObdLinkStatus.connectedEcuReady) {
+        state = state.copyWith(
+          linkStatus: liveStatus,
+          isConnecting: false,
+          isConnected: true,
+          reconnectAttempt: 0,
+          activeUsbBaudRate: activeBaud,
+          statusText: activeBaud != null
+              ? AppL10n.pickSystem(
+                  '$resolvedName conectado ($activeBaud bps • KWP2000)',
+                  '$resolvedName connected ($activeBaud bps • KWP2000)',
+                )
+              : AppL10n.pickSystem(
+                  '$resolvedName conectado (KWP2000)',
+                  '$resolvedName connected (KWP2000)',
+                ),
+        );
+      } else if (liveStatus == ObdLinkStatus.adapterConnectedEcuWaiting) {
+        state = state.copyWith(
+          linkStatus: liveStatus,
+          isConnecting: false,
+          isConnected: false,
+          reconnectAttempt: 0,
+          activeUsbBaudRate: activeBaud,
+          statusText: AppL10n.pickSystem(
+            '$resolvedName listo • Esperando contacto del vehículo (ECU)...',
+            '$resolvedName ready • Waiting for vehicle ignition (ECU)...',
+          ),
+        );
+      }
+    } catch (e) {
+      if (attemptId != _connectAttemptId) return;
+      if (e is PlatformException &&
+          (e.code == 'USB_PERM_DENIED' || e.code == 'NO_USB_DEVICE')) {
+        state = state.copyWith(
+          linkStatus: ObdLinkStatus.disconnected,
+          isConnecting: false,
+          isConnected: false,
+          reconnectAttempt: 0,
+          clearActiveUsbBaud: true,
+          statusText: e.code == 'USB_PERM_DENIED'
+              ? AppL10n.pickSystem(
+                  'Permiso USB denegado. Toca Reconectar para autorizar.',
+                  'USB permission denied. Tap Reconnect to allow access.',
+                )
+              : AppL10n.pickSystem(
+                  'No se detectó adaptador USB OBD2 conectado.',
+                  'No USB OBD2 adapter detected.',
+                ),
+        );
+        return;
+      }
+      state = state.copyWith(
+        linkStatus: ObdLinkStatus.reconnecting,
+        isConnecting: false,
+        isConnected: false,
+        clearActiveUsbBaud: true,
+      );
+      _scheduleAutoReconnect();
+    }
   }
 
   Future<void> connectToBluetoothAdapter({
@@ -631,15 +1196,18 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     required String deviceName,
     bool isAutoRetry = false,
   }) async {
+    _hasUserConfigMutation = true;
     final attemptId = ++_connectAttemptId;
     _cancelAutoReconnect();
 
     state = state.copyWith(
       ecuEnabled: true,
+      transportType: ObdTransportType.bluetooth,
       mode: ObdConnectionMode.realElm327Bluetooth,
       linkStatus: ObdLinkStatus.connecting,
       selectedMacAddress: macAddress,
       selectedDeviceName: deviceName,
+      clearActiveUsbBaud: true,
       isConnecting: true,
       isConnected: false,
       reconnectAttempt: isAutoRetry ? state.reconnectAttempt : 0,
@@ -657,12 +1225,14 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_savedEcuEnabledKey, true);
+      await prefs.setString(_savedTransportKey, ObdTransportType.bluetooth.id);
       await prefs.setString(_savedMacKey, macAddress);
       await prefs.setString(_savedNameKey, deviceName);
     } catch (_) {}
 
     await _simulatorDataSource.disconnect();
-    if (_realDataSource.currentLinkStatus != ObdLinkStatus.disconnected) {
+    if (_realDataSource.currentLinkStatus != ObdLinkStatus.disconnected ||
+        _realDataSource.activeTransport != ObdTransportType.bluetooth) {
       await _realDataSource.disconnect();
     }
 
@@ -715,6 +1285,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   }
 
   Future<void> setConnectionMode(ObdConnectionMode nextMode) async {
+    _hasUserConfigMutation = true;
     _connectAttemptId++;
     _cancelAutoReconnect();
     if (nextMode == ObdConnectionMode.trackSimulator) {
@@ -727,6 +1298,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         isConnecting: false,
         isConnected: true,
         reconnectAttempt: 0,
+        clearActiveUsbBaud: true,
         statusText: AppL10n.pickSystem(
           'Simulador F4R Activo',
           'F4R Simulator Active',
@@ -734,27 +1306,57 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       );
     } else {
       await _simulatorDataSource.disconnect();
+      final targetTransport = nextMode == ObdConnectionMode.realElm327Usb
+          ? ObdTransportType.usb
+          : ObdTransportType.bluetooth;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_savedTransportKey, targetTransport.id);
+      } catch (_) {}
       state = state.copyWith(
-        mode: ObdConnectionMode.realElm327Bluetooth,
+        transportType: targetTransport,
+        mode: nextMode,
         linkStatus: _realDataSource.currentLinkStatus,
         isConnecting: false,
         isConnected: _realDataSource.isConnected,
         reconnectAttempt: 0,
-        statusText: state.selectedDeviceName != null
+        statusText: targetTransport == ObdTransportType.usb
             ? AppL10n.pickSystem(
-                'Listo para conectar a ${state.selectedDeviceName}',
-                'Ready to connect to ${state.selectedDeviceName}',
+                'Listo para conectar por USB Serial',
+                'Ready to connect over USB Serial',
               )
-            : AppL10n.pickSystem(
-                'Selecciona tu adaptador OBD2 en la pestaña ECU',
-                'Select your OBD2 adapter in the ECU tab',
-              ),
+            : (state.selectedDeviceName != null
+                ? AppL10n.pickSystem(
+                    'Listo para conectar a ${state.selectedDeviceName}',
+                    'Ready to connect to ${state.selectedDeviceName}',
+                  )
+                : AppL10n.pickSystem(
+                    'Selecciona tu adaptador OBD2 en la pestaña ECU',
+                    'Select your OBD2 adapter in the ECU tab',
+                  )),
       );
-      if (state.ecuEnabled && state.selectedMacAddress != null) {
-        await connectToBluetoothAdapter(
-          macAddress: state.selectedMacAddress!,
-          deviceName: state.selectedDeviceName ?? 'ELM327',
-        );
+      if (state.ecuEnabled) {
+        if (targetTransport == ObdTransportType.usb) {
+          await scanUsbDevices();
+          if (state.usbDevices.isNotEmpty) {
+            final chosen = state.selectedUsbDeviceId != null
+                ? (state.usbDevices
+                        .where((d) => d.deviceId == state.selectedUsbDeviceId)
+                        .firstOrNull ??
+                    state.usbDevices.first)
+                : state.usbDevices.first;
+            await connectToUsbAdapter(
+              deviceId: chosen.deviceId,
+              deviceName: chosen.displayName,
+              baudRate: state.preferredUsbBaudRate,
+            );
+          }
+        } else if (state.selectedMacAddress != null) {
+          await connectToBluetoothAdapter(
+            macAddress: state.selectedMacAddress!,
+            deviceName: state.selectedDeviceName ?? 'ELM327',
+          );
+        }
       }
     }
   }
@@ -788,7 +1390,7 @@ final obdTelemetryStreamProvider =
     await dataSource.connect();
   }
 
-  if (mode == ObdConnectionMode.realElm327Bluetooth &&
+  if (mode.isRealAdapter &&
       (linkStatus == ObdLinkStatus.disconnected ||
           linkStatus == ObdLinkStatus.reconnecting)) {
     yield ObdTelemetryFrame.initial(isSimulator: false);

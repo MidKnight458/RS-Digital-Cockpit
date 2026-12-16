@@ -2059,5 +2059,152 @@ void main() {
 
       await notifier.cancelConnecting();
     });
+
+    test('UsbObdDevice parsea mapa nativo FTDI y detecta adaptador OBD2', () {
+      final dev = UsbObdDevice.fromChannelMap(<String, dynamic>{
+        'deviceId': 1002,
+        'deviceName': '/dev/bus/usb/001/002',
+        'productName': 'vLinker FS USB',
+        'manufacturerName': 'FTDI',
+        'vendorId': 0x0403,
+        'productId': 0x6015,
+        'driverName': 'FTDI',
+        'hasPermission': true,
+      });
+
+      expect(dev.deviceId, equals(1002));
+      expect(dev.displayName, equals('vLinker FS USB'));
+      expect(dev.vidPidHex, equals('0403:6015'));
+      expect(dev.looksLikeObdAdapter, isTrue);
+      expect(dev.hasPermission, isTrue);
+    });
+
+    test(
+        'ObdConnectionModeNotifier soporta transporte USB, baud rate, handshake FTDI y USB_PERM_DENIED',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': false,
+        'rs_ecu_bt_enabled': true,
+      });
+
+      const rfcommChannel = MethodChannel('com.renaultsport.clio172/rfcomm');
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var denyUsbPerm = false;
+      messenger.setMockMethodCallHandler(rfcommChannel,
+          (MethodCall call) async {
+        if (call.method == 'getPairedDevices') return <dynamic>[];
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'listDevices') {
+          return <dynamic>[
+            <String, dynamic>{
+              'deviceId': 1002,
+              'deviceName': '/dev/bus/usb/001/002',
+              'productName': 'vLinker FS USB',
+              'manufacturerName': 'FTDI',
+              'vendorId': 0x0403,
+              'productId': 0x6015,
+              'driverName': 'FTDI',
+              'hasPermission': !denyUsbPerm,
+            },
+          ];
+        }
+        if (call.method == 'connect') {
+          if (denyUsbPerm) {
+            throw PlatformException(
+              code: 'USB_PERM_DENIED',
+              message: 'Permiso USB Host denegado',
+            );
+          }
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'deviceName': '/dev/bus/usb/001/002',
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'sendCommand') {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          final cmd =
+              ((args?['command'] as String?) ?? '').trim().toUpperCase();
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'ATRV') return '12.6V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 7A';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(rfcommChannel, null);
+        messenger.setMockMethodCallHandler(usbChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(obdConnectionModeProvider.notifier);
+      final prefs = await SharedPreferences.getInstance();
+
+      await notifier.setPreferredUsbBaudRate(38400);
+      expect(prefs.getInt('rs_obd_usb_baud'), equals(38400));
+      expect(
+        container.read(obdConnectionModeProvider).preferredUsbBaudRate,
+        equals(38400),
+      );
+
+      await notifier.setPreferredUsbBaudRate(null);
+      expect(prefs.containsKey('rs_obd_usb_baud'), isFalse);
+      expect(
+        container.read(obdConnectionModeProvider).preferredUsbBaudRate,
+        isNull,
+      );
+
+      await notifier.setTransportType(ObdTransportType.usb);
+      var state = container.read(obdConnectionModeProvider);
+      expect(state.transportType, equals(ObdTransportType.usb));
+      expect(state.mode, equals(ObdConnectionMode.realElm327Usb));
+      expect(prefs.getString('rs_obd_transport_type'), equals('usb'));
+      expect(state.usbDevices.length, equals(1));
+      expect(state.usbDevices.first.driverName, equals('FTDI'));
+
+      await notifier.connectToUsbAdapter(
+        deviceId: 1002,
+        deviceName: 'vLinker FS USB',
+      );
+      state = container.read(obdConnectionModeProvider);
+      expect(state.linkStatus, equals(ObdLinkStatus.connectedEcuReady));
+      expect(state.isConnected, isTrue);
+      expect(state.activeUsbBaudRate, equals(115200));
+      expect(notifier.activeDataSource.sourceName, contains('FTDI'));
+
+      await notifier.setEcuEnabled(false);
+
+      denyUsbPerm = true;
+      await notifier.connectToUsbAdapter(
+        deviceId: 1002,
+        deviceName: 'vLinker FS USB',
+      );
+      state = container.read(obdConnectionModeProvider);
+      expect(state.linkStatus, equals(ObdLinkStatus.disconnected));
+      expect(state.isConnected, isFalse);
+      expect(state.activeUsbBaudRate, isNull);
+
+      await notifier.setTransportType(ObdTransportType.bluetooth);
+      state = container.read(obdConnectionModeProvider);
+      expect(state.transportType, equals(ObdTransportType.bluetooth));
+      expect(state.mode, equals(ObdConnectionMode.realElm327Bluetooth));
+      expect(prefs.getString('rs_obd_transport_type'), equals('bluetooth'));
+    });
   });
 }

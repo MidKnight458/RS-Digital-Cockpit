@@ -6,10 +6,178 @@ import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
 
+/// Selector compartido de transporte OBD-II (`USB`, `Bluetooth`, `Wi-Fi pronto`).
+class ObdTransportModeSelector extends ConsumerWidget {
+  const ObdTransportModeSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final adapterState = ref.watch(obdConnectionModeProvider);
+    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
+    final primary = retro?.ink ?? Theme.of(context).colorScheme.primary;
+    final subtle = retro?.muted ?? RenaultSportPalette.subtleText(context);
+
+    Widget buildOption({
+      required IconData icon,
+      required String label,
+      required bool selected,
+      String? badge,
+      required VoidCallback onTap,
+    }) {
+      final bgColor = retro != null
+          ? (selected ? retro.inverseBg : retro.panel)
+          : (selected
+              ? primary.withValues(alpha: 0.16)
+              : RenaultSportPalette.cardInsetBg(context));
+      final borderColor = retro != null
+          ? (selected ? retro.ink : retro.line)
+          : (selected ? primary : RenaultSportPalette.cardInsetBorder(context));
+      final fgColor = retro != null
+          ? (selected ? retro.inverseFg : (badge != null ? subtle : retro.ink))
+          : (selected
+              ? primary
+              : (badge != null
+                  ? subtle
+                  : Theme.of(context).colorScheme.onSurface));
+
+      return Expanded(
+        child: InkWell(
+          onTap: () {
+            TactileSoundHook.playTap();
+            onTap();
+          },
+          borderRadius:
+              retro != null ? BorderRadius.zero : BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius:
+                  retro != null ? BorderRadius.zero : BorderRadius.circular(10),
+              border: Border.all(
+                color: borderColor,
+                width: selected ? 1.8 : 1.0,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 17, color: fgColor),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          style: AppTheme.telemetryNumericStyle(
+                            fontSize: 12,
+                            color: fgColor,
+                            fontWeight:
+                                selected ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (badge != null) ...[
+                  const SizedBox(height: 3),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: retro != null
+                          ? BorderRadius.zero
+                          : BorderRadius.circular(4),
+                      border: Border.all(
+                        color: (retro?.line ?? subtle).withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Text(
+                      badge,
+                      style: AppTheme.telemetryNumericStyle(
+                        fontSize: 8.5,
+                        color: subtle,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l10n.pick('TIPO DE CONEXIÓN OBD2', 'OBD2 CONNECTION TYPE'),
+          style: AppTheme.telemetryNumericStyle(
+            fontSize: 10.5,
+            color: subtle,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            buildOption(
+              icon: Icons.usb_rounded,
+              label: 'USB',
+              selected: adapterState.transportType == ObdTransportType.usb,
+              onTap: () => obdNotifier.setTransportType(ObdTransportType.usb),
+            ),
+            const SizedBox(width: 8),
+            buildOption(
+              icon: Icons.bluetooth_rounded,
+              label: 'BLUETOOTH',
+              selected:
+                  adapterState.transportType == ObdTransportType.bluetooth,
+              onTap: () =>
+                  obdNotifier.setTransportType(ObdTransportType.bluetooth),
+            ),
+            const SizedBox(width: 8),
+            buildOption(
+              icon: Icons.wifi_rounded,
+              label: 'WI-FI',
+              badge: l10n.pick('PRONTO', 'SOON'),
+              selected: false,
+              onTap: () {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      duration: const Duration(seconds: 2),
+                      behavior: SnackBarBehavior.floating,
+                      content: Text(
+                        l10n.pick(
+                          'Soporte OBD-II por Wi-Fi TCP disponible en una próxima actualización.',
+                          'Wi-Fi TCP OBD-II support coming in a future update.',
+                        ),
+                      ),
+                    ),
+                  );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// Apartado **ECU**:
-/// 1) Switch Maestro ON/OFF para activar o apagar el Bluetooth OBD2 (evitando interferencia con audio).
-/// 2) Selector desplegable en modal de Adaptador OBD-II Bluetooth (ELM327).
-/// 3) Diagnóstico y borrado de códigos de falla DTC (Modo 03 / Modo 04 Sirius 34) sin bloqueo de inmovilizador.
+/// 1) Switch Maestro ON/OFF para activar o apagar el enlace OBD2 (USB / Bluetooth).
+/// 2) Selector de transporte (USB / Bluetooth / Wi-Fi próximo) y adaptador OBD-II.
+/// 3) Diagnóstico y borrado de códigos de falla DTC (Modo 03 / Modo 04 Sirius 34).
 /// 4) Monitor serial de tramas K-Line (10.4 kbps).
 class DtcDiagnosticSheet extends ConsumerWidget {
   const DtcDiagnosticSheet({super.key});
@@ -30,6 +198,19 @@ class DtcDiagnosticSheet extends ConsumerWidget {
     );
   }
 
+  void _openUsbDevicesSheet(BuildContext context, WidgetRef ref) {
+    ref.read(obdConnectionModeProvider.notifier).scanUsbDevices();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const _UsbDevicesModalSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
@@ -40,8 +221,22 @@ class DtcDiagnosticSheet extends ConsumerWidget {
     final primary = Theme.of(context).colorScheme.primary;
     final shiftGreen = RenaultSportPalette.shiftGreen(context);
     final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
-    final hasSelectedDevice =
+    final isUsb = adapterState.isUsbTransport;
+    final hasSelectedBtDevice =
         adapterState.selectedDeviceName != null && !isSimulator;
+    final activeUsbDevice = adapterState.selectedUsbDeviceId != null
+        ? (adapterState.usbDevices
+                .where((d) => d.deviceId == adapterState.selectedUsbDeviceId)
+                .firstOrNull ??
+            adapterState.usbDevices.firstOrNull)
+        : adapterState.usbDevices.firstOrNull;
+    final hasSelectedUsbDevice = !isSimulator &&
+        (adapterState.selectedUsbDeviceName != null || activeUsbDevice != null);
+    final usbBaudLabel = adapterState.activeUsbBaudRate != null
+        ? '${adapterState.activeUsbBaudRate} bps'
+        : (adapterState.preferredUsbBaudRate != null
+            ? '${adapterState.preferredUsbBaudRate} bps'
+            : 'AUTO baud');
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -63,10 +258,14 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                         children: [
                           Icon(
                             !adapterState.ecuEnabled
-                                ? Icons.bluetooth_disabled_rounded
-                                : (adapterState.isConnected
-                                    ? Icons.bluetooth_connected_rounded
-                                    : Icons.bluetooth_searching_rounded),
+                                ? (isUsb
+                                    ? Icons.usb_off_rounded
+                                    : Icons.bluetooth_disabled_rounded)
+                                : (isUsb
+                                    ? Icons.usb_rounded
+                                    : (adapterState.isConnected
+                                        ? Icons.bluetooth_connected_rounded
+                                        : Icons.bluetooth_searching_rounded)),
                             color: !adapterState.ecuEnabled
                                 ? Colors.grey
                                 : (adapterState.isConnected
@@ -186,8 +385,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                               Expanded(
                                 child: Text(
                                   l10n.pick(
-                                    'Módulo ECU Bluetooth apagado. El socket OBD2 está desconectado para evitar cualquier interferencia mientras escuchas música por Bluetooth.',
-                                    'Bluetooth ECU module disabled. The OBD2 socket is disconnected to avoid interference while playing Bluetooth audio.',
+                                    'Módulo ECU OBD2 apagado. El enlace Bluetooth / USB está desconectado para evitar interferencias.',
+                                    'OBD2 ECU module disabled. Bluetooth / USB link is disconnected.',
                                   ),
                                   style: const TextStyle(fontSize: 12.5),
                                 ),
@@ -198,9 +397,16 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                       ] else ...[
                         const SizedBox(height: 14),
 
-                        // Selector desplegable compacto de dispositivo Bluetooth (abre modal)
+                        // Selector USB / Bluetooth / Wi-Fi (próximo)
+                        const ObdTransportModeSelector(),
+
+                        const SizedBox(height: 12),
+
+                        // Selector desplegable compacto según transporte activo (USB Serial o Bluetooth)
                         InkWell(
-                          onTap: () => _openBluetoothDevicesSheet(context, ref),
+                          onTap: () => isUsb
+                              ? _openUsbDevicesSheet(context, ref)
+                              : _openBluetoothDevicesSheet(context, ref),
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -222,9 +428,11 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             child: Row(
                               children: [
                                 Icon(
-                                  hasSelectedDevice
-                                      ? Icons.directions_car_filled_rounded
-                                      : Icons.bluetooth_searching_rounded,
+                                  isUsb
+                                      ? Icons.usb_rounded
+                                      : (hasSelectedBtDevice
+                                          ? Icons.directions_car_filled_rounded
+                                          : Icons.bluetooth_searching_rounded),
                                   color:
                                       adapterState.isConnected && !isSimulator
                                           ? shiftGreen
@@ -238,12 +446,23 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        hasSelectedDevice
-                                            ? adapterState.selectedDeviceName!
-                                            : l10n.pick(
-                                                'Seleccionar adaptador OBD2 Bluetooth',
-                                                'Select Bluetooth OBD2 adapter',
-                                              ),
+                                        isUsb
+                                            ? (hasSelectedUsbDevice
+                                                ? (adapterState
+                                                        .selectedUsbDeviceName ??
+                                                    activeUsbDevice!
+                                                        .displayName)
+                                                : l10n.pick(
+                                                    'Seleccionar adaptador OBD2 USB',
+                                                    'Select USB OBD2 adapter',
+                                                  ))
+                                            : (hasSelectedBtDevice
+                                                ? adapterState
+                                                    .selectedDeviceName!
+                                                : l10n.pick(
+                                                    'Seleccionar adaptador OBD2 Bluetooth',
+                                                    'Select Bluetooth OBD2 adapter',
+                                                  )),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -252,18 +471,25 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                         ),
                                       ),
                                       Text(
-                                        hasSelectedDevice &&
-                                                adapterState
-                                                        .selectedMacAddress !=
-                                                    null
-                                            ? l10n.pick(
-                                                '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} vinculados',
-                                                '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} paired',
-                                              )
-                                            : l10n.pick(
-                                                '${adapterState.pairedDevices.length} dispositivos Bluetooth vinculados',
-                                                '${adapterState.pairedDevices.length} paired Bluetooth devices',
-                                              ),
+                                        isUsb
+                                            ? (activeUsbDevice != null
+                                                ? '${activeUsbDevice.driverName} · ${activeUsbDevice.vidPidHex} · $usbBaudLabel · ${adapterState.usbDevices.length} ${l10n.pick('conectado(s)', 'detected')}'
+                                                : l10n.pick(
+                                                    'FTDI (vLinker FS), CH340, CP210x · $usbBaudLabel',
+                                                    'FTDI (vLinker FS), CH340, CP210x · $usbBaudLabel',
+                                                  ))
+                                            : (hasSelectedBtDevice &&
+                                                    adapterState
+                                                            .selectedMacAddress !=
+                                                        null
+                                                ? l10n.pick(
+                                                    '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} vinculados',
+                                                    '${adapterState.selectedMacAddress} • ${adapterState.pairedDevices.length} paired',
+                                                  )
+                                                : l10n.pick(
+                                                    '${adapterState.pairedDevices.length} dispositivos Bluetooth vinculados',
+                                                    '${adapterState.pairedDevices.length} paired Bluetooth devices',
+                                                  )),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: AppTheme.telemetryNumericStyle(
@@ -394,7 +620,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        hasSelectedDevice
+                                        (isUsb
+                                                ? hasSelectedUsbDevice
+                                                : hasSelectedBtDevice)
                                             ? l10n.pick('CAMBIAR', 'CHANGE')
                                             : l10n.pick('ELEGIR', 'SELECT'),
                                         style: AppTheme.telemetryNumericStyle(
@@ -417,7 +645,8 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                         ),
 
                         if (!isSimulator &&
-                            adapterState.selectedMacAddress != null &&
+                            (isUsb ||
+                                adapterState.selectedMacAddress != null) &&
                             !adapterState.isConnected) ...[
                           const SizedBox(height: 10),
                           Wrap(
@@ -429,8 +658,10 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                 onPressed: adapterState.isConnecting
                                     ? null
                                     : obdNotifier.reconnectNow,
-                                icon: const Icon(
-                                  Icons.sync_rounded,
+                                icon: Icon(
+                                  isUsb
+                                      ? Icons.usb_rounded
+                                      : Icons.sync_rounded,
                                   size: 17,
                                 ),
                                 label: Text(
@@ -439,12 +670,30 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                                           'CONECTANDO...',
                                           'CONNECTING...',
                                         )
-                                      : l10n.pick(
-                                          'RECONECTAR AHORA',
-                                          'RECONNECT NOW',
-                                        ),
+                                      : (isUsb
+                                          ? l10n.pick(
+                                              'CONECTAR USB',
+                                              'CONNECT USB',
+                                            )
+                                          : l10n.pick(
+                                              'RECONECTAR AHORA',
+                                              'RECONNECT NOW',
+                                            )),
                                 ),
                               ),
+                              if (isUsb)
+                                OutlinedButton.icon(
+                                  onPressed: adapterState.isConnecting
+                                      ? null
+                                      : obdNotifier.scanUsbDevices,
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(
+                                    l10n.pick('BUSCAR USB', 'SCAN USB'),
+                                  ),
+                                ),
                               if (adapterState.isConnecting ||
                                   adapterState.linkStatus ==
                                       ObdLinkStatus.reconnecting)
@@ -481,7 +730,9 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                             obdNotifier.setConnectionMode(
                               val
                                   ? ObdConnectionMode.trackSimulator
-                                  : ObdConnectionMode.realElm327Bluetooth,
+                                  : (isUsb
+                                      ? ObdConnectionMode.realElm327Usb
+                                      : ObdConnectionMode.realElm327Bluetooth),
                             );
                           },
                         ),
@@ -1046,6 +1297,371 @@ class _BluetoothDevicesModalSheet extends ConsumerWidget {
                                       color: RenaultSportPalette.subtleText(
                                         context,
                                       ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Menú desplegable modal de adaptadores USB Serial (Vgate vLinker FS FTDI, CH340, CP210x, PL2303)
+class _UsbDevicesModalSheet extends ConsumerWidget {
+  const _UsbDevicesModalSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final adapterState = ref.watch(obdConnectionModeProvider);
+    final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
+    final retro = RsRetroPalette.maybeOf(context);
+    final primary = retro?.ink ?? Theme.of(context).colorScheme.primary;
+    final shiftGreen = retro?.ink ?? RenaultSportPalette.shiftGreen(context);
+    final subtle = retro?.muted ?? RenaultSportPalette.subtleText(context);
+    final isSimulator = adapterState.mode == ObdConnectionMode.trackSimulator;
+    final devices = adapterState.usbDevices;
+    const baudOptions = <int?>[null, 115200, 38400, 500000, 230400];
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.70,
+      minChildSize: 0.45,
+      maxChildSize: 0.92,
+      expand: false,
+      builder: (context, scrollController) {
+        return Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(Icons.usb_rounded, color: primary),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            l10n.pick(
+                              'ADAPTADORES USB SERIAL (${devices.length})',
+                              'USB SERIAL ADAPTERS (${devices.length})',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.renaultSportHeaderStyle(
+                              fontSize: 16,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: l10n.pick(
+                          'Buscar dispositivos USB',
+                          'Scan USB devices',
+                        ),
+                        onPressed: obdNotifier.scanUsbDevices,
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Text(
+                l10n.pick(
+                  'Compatible con Vgate vLinker FS USB (FTDI), OBDLink SX, CH340, CP210x y PL2303 vía USB Host / OTG.',
+                  'Compatible with Vgate vLinker FS USB (FTDI), OBDLink SX, CH340, CP210x & PL2303 over USB Host / OTG.',
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.pick('VELOCIDAD SERIAL (BAUD RATE)', 'SERIAL BAUD RATE'),
+                style: AppTheme.telemetryNumericStyle(
+                  fontSize: 10.5,
+                  color: subtle,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: baudOptions.map((baud) {
+                  final selected = adapterState.preferredUsbBaudRate == baud;
+                  final label = baud == null ? 'AUTO (115200)' : '$baud bps';
+                  return InkWell(
+                    onTap: () {
+                      TactileSoundHook.playTap();
+                      obdNotifier.setPreferredUsbBaudRate(baud);
+                    },
+                    borderRadius: retro != null
+                        ? BorderRadius.zero
+                        : BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: retro != null
+                            ? (selected ? retro.inverseBg : retro.panel)
+                            : (selected
+                                ? primary.withValues(alpha: 0.18)
+                                : RenaultSportPalette.cardInsetBg(context)),
+                        borderRadius: retro != null
+                            ? BorderRadius.zero
+                            : BorderRadius.circular(8),
+                        border: Border.all(
+                          color: retro != null
+                              ? (selected ? retro.ink : retro.line)
+                              : (selected
+                                  ? primary
+                                  : RenaultSportPalette.cardInsetBorder(
+                                      context,
+                                    )),
+                          width: selected ? 1.6 : 1.0,
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        style: AppTheme.telemetryNumericStyle(
+                          fontSize: 11,
+                          color: retro != null
+                              ? (selected ? retro.inverseFg : retro.ink)
+                              : (selected
+                                  ? primary
+                                  : Theme.of(context).colorScheme.onSurface),
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const Divider(height: 18),
+              Expanded(
+                child: devices.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.usb_off_rounded,
+                              size: 40,
+                              color: subtle,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              l10n.pick(
+                                'No se detectaron adaptadores USB Serial.\nConecta el cable USB del vLinker FS al puerto USB Host/OTG de tu pantalla y presiona Actualizar.',
+                                'No USB Serial adapters detected.\nPlug your vLinker FS USB cable into your head unit USB Host/OTG port and tap Refresh.',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: obdNotifier.scanUsbDevices,
+                                  icon: const Icon(Icons.refresh_rounded,
+                                      size: 18),
+                                  label: Text(
+                                    l10n.pick('BUSCAR USB', 'SCAN USB'),
+                                  ),
+                                ),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    obdNotifier.connectToUsbAdapter(
+                                      baudRate:
+                                          adapterState.preferredUsbBaudRate,
+                                    );
+                                  },
+                                  icon: const Icon(Icons.usb_rounded, size: 18),
+                                  label: Text(
+                                    l10n.pick(
+                                      'INTENTAR CONEXIÓN USB',
+                                      'TRY USB CONNECT',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        itemCount: devices.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, idx) {
+                          final device = devices[idx];
+                          final isSelected = device.deviceId ==
+                                  adapterState.selectedUsbDeviceId &&
+                              adapterState.isUsbTransport &&
+                              !isSimulator;
+                          final isSelectedAndReady =
+                              isSelected && adapterState.isConnected;
+                          return InkWell(
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              obdNotifier.connectToUsbAdapter(
+                                deviceId: device.deviceId,
+                                deviceName: device.displayName,
+                                baudRate: adapterState.preferredUsbBaudRate,
+                              );
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: isSelectedAndReady
+                                    ? shiftGreen.withValues(alpha: 0.14)
+                                    : (isSelected
+                                        ? primary.withValues(alpha: 0.12)
+                                        : RenaultSportPalette.cardInsetBg(
+                                            context)),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelectedAndReady
+                                      ? shiftGreen
+                                      : (isSelected ||
+                                              device.looksLikeObdAdapter
+                                          ? primary
+                                          : RenaultSportPalette.cardInsetBorder(
+                                              context)),
+                                  width: isSelected ? 1.8 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.usb_rounded,
+                                    color: isSelectedAndReady
+                                        ? shiftGreen
+                                        : primary,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                device.displayName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13.5,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: primary.withValues(
+                                                    alpha: 0.18),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                device.driverName,
+                                                style: AppTheme
+                                                    .telemetryNumericStyle(
+                                                  fontSize: 9.5,
+                                                  color: primary,
+                                                ),
+                                              ),
+                                            ),
+                                            if (device.looksLikeObdAdapter) ...[
+                                              const SizedBox(width: 4),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: shiftGreen.withValues(
+                                                      alpha: 0.18),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  'OBD2',
+                                                  style: AppTheme
+                                                      .telemetryNumericStyle(
+                                                    fontSize: 9.5,
+                                                    color: shiftGreen,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${device.vidPidHex} · ${device.hasPermission ? l10n.pick('Permiso USB OK', 'USB Permission OK') : l10n.pick('Pedirá permiso al conectar', 'Will request permission')}',
+                                          style: AppTheme.telemetryNumericStyle(
+                                            fontSize: 11,
+                                            color: subtle,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isSelected && adapterState.isConnecting)
+                                    SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: primary,
+                                      ),
+                                    )
+                                  else if (isSelected &&
+                                      adapterState.isConnected)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      color: shiftGreen,
+                                      size: 20,
+                                    )
+                                  else
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: subtle,
                                     ),
                                 ],
                               ),

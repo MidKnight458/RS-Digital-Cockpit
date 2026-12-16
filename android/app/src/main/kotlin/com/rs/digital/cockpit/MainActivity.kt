@@ -109,6 +109,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val appListExecutor = Executors.newSingleThreadExecutor()
     private val ioLock = Any()
     private val socketStateLock = Any()
+    private var obdUsbBridge: ObdUsbSerialBridge? = null
 
     private var cabinTts: TextToSpeech? = null
     @Volatile
@@ -269,6 +270,8 @@ class MainActivity : FlutterFragmentActivity() {
             unregisterReceiver(mediaBroadcastReceiver)
         } catch (_: Exception) {
         }
+        obdUsbBridge?.dispose()
+        obdUsbBridge = null
         super.onDestroy()
     }
 
@@ -543,6 +546,12 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 4. Canal USB Host Serial para Adaptador OBD2 (FTDI / Vgate vLinker FS / CH340 / CP210x / PL2303)
+        obdUsbBridge?.dispose()
+        obdUsbBridge = ObdUsbSerialBridge(this).also {
+            it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        }
     }
 
     @Suppress("DEPRECATION")

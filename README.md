@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.9.2-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.10.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -50,9 +50,10 @@
 - **Odómetro automático y alertas de servicio**: prioridad de fuente `ECU 01A6` -> `ECU 0131` -> `OBD2 010D` -> `GPS` -> `Manual`, sincronizable con el cuadro físico y con notificaciones locales Android para **Aceite 5W40**, **Bujías** y **Distribución + Polea VVT**.
 - **Mantenimiento y combustible a ancho completo**: bitácora de servicios y cálculo manual de rendimiento en **Fuel & Efficiency** (kilómetros recorridos del viaje y litros repostados para calcular `km/L`, `L/100 km` y costo por kilómetro), dispuestos uno debajo del otro ocupando todo el ancho disponible.
 
-### `ECU`: Enlace OBD-II ELM327 y Diagnóstico Sirius 34
+### `ECU`: Enlace OBD-II ELM327 / USB Serial y Diagnóstico Sirius 34
 
-- **Interruptor maestro `ECU ON / OFF`**: cierra el socket RFCOMM SPP (`00001101-0000-1000-8000-00805F9B34FB`) al instante cuando no se utiliza telemetría.
+- **Selector de transporte OBD-II (`USB` / `Bluetooth` / `Wi-Fi` próximo)**: cambia al instante entre adaptadores Bluetooth Classic RFCOMM y adaptadores **USB Host Serial** (**Vgate vLinker FS USB FTDI**, **OBDLink SX**, **CH340**, **CP210x**, **PL2303**, **CDC/ACM** vía `usb-serial-for-android`) con detección automática de *baud rate* (`115200` bps por defecto y selector manual en modal).
+- **Interruptor maestro `ECU ON / OFF`**: cierra el puerto USB Serial o el socket RFCOMM SPP al instante cuando no se utiliza telemetría.
 - **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`).
 - **Telemetría, DTCs y terminal**: lectura de PIDs Modo 01 (`010C`, `010D`, `0105`, `010F`, `0111`, `010B`, `010E`, `0104`, `0142` / `ATRV`, `01A6`, `0131`), lectura y borrado de códigos de falla (Modos 03 y 04), monitor serial KWP2000 en vivo y Simulador **F4R 736**.
 
@@ -73,7 +74,8 @@ flowchart TD
     UI["Capa UI Flutter y Riverpod (lib/features/)"] --> BIND["RsCockpitWidgetsFlutterBinding + TactileClickBinaryMessenger"]
     UI --> CH1["MethodChannel launcher (com.renaultsport.clio172/launcher)"]
     UI --> CH2["MethodChannel rfcomm (com.renaultsport.clio172/rfcomm)"]
-    UI --> CH3["MethodChannel app_update (com.rs.digital.cockpit/app_update)"]
+    UI --> CH3["MethodChannel obd_usb (com.renaultsport.clio172/obd_usb)"]
+    UI --> CH4["MethodChannel app_update (com.rs.digital.cockpit/app_update)"]
     UI --> IMU["sensors_plus (Acelerometro y Giroscopio)"]
     UI --> CLOUD["Firebase (Auth, Realtime Database, Storage, FCM)"]
     UI --> MAPS["Google Maps SDK + Nominatim / Photon / OSRM"]
@@ -81,16 +83,17 @@ flowchart TD
 
     CH1 --> AND1["MainActivity.kt: Car Launcher, MediaSessionManager, Volumen MCU/FYT, Geocoder, SensorManager, AudioTrack, TTS"]
     CH2 --> AND2["MainActivity.kt: Socket Bluetooth Classic RFCOMM SPP hacia ELM327 / Sirius 34"]
-    CH3 --> AND3["MainActivity.kt: Version instalada y permiso de paquetes desconocidos"]
+    CH3 --> AND3["ObdUsbSerialBridge.kt: Puerto USB Host Serial (FTDI, CH340, CP210x, PL2303) hacia vLinker FS / ELM327"]
+    CH4 --> AND4["MainActivity.kt: Version instalada y permiso de paquetes desconocidos"]
 ```
 
 ### Stack técnico
 
 | Capa | Implementación |
 | :--- | :--- |
-| **Framework y lenguaje** | Flutter 3 / Dart 3 + Kotlin nativo (`MainActivity.kt`) |
+| **Framework y lenguaje** | Flutter 3 / Dart 3 + Kotlin nativo (`MainActivity.kt`, `ObdUsbSerialBridge.kt`) |
 | **Estado** | Flutter Riverpod (`Notifier`, `AsyncNotifier`, `Provider`) |
-| **OBD-II / K-Line** | Bluetooth Classic RFCOMM SPP, ISO 14230-4 KWP2000 (10.4 kbps) |
+| **OBD-II / K-Line** | USB Host Serial (`usb-serial-for-android`: FTDI, CH340, CP210x, PL2303) + Bluetooth Classic RFCOMM SPP, ISO 14230-4 KWP2000 (10.4 kbps) |
 | **Multimedia y audio** | `MediaSessionManager`, `NotificationListenerService`, `AudioManager`, servicio FYT MCU (`com.syu.ms`), `AudioTrack` y `TextToSpeech` |
 | **Mapas y rutas** | `google_maps_flutter`, `geolocator`, Android `Geocoder`, OpenStreetMap Nominatim / Photon y OSRM |
 | **Nube Firebase** | Firebase Auth, Realtime Database (`blackbox_sessions/$uid`, `track_lap_sessions/$uid`, `user_preferences/$uid/rs_monitor_custom_preset`), Storage y Messaging |
@@ -106,7 +109,9 @@ flowchart TD
 │   │   └── src/main/
 │   │       ├── AndroidManifest.xml
 │   │       ├── kotlin/com/rs/digital/cockpit/MainActivity.kt
-│   │       └── res/mipmap-xxxhdpi/ic_launcher.png
+│   │       ├── kotlin/com/rs/digital/cockpit/ObdUsbSerialBridge.kt
+│   │       ├── res/mipmap-xxxhdpi/ic_launcher.png
+│   │       └── res/xml/usb_device_filter.xml
 │   └── key.properties.example
 ├── assets/
 │   └── fonts/
@@ -183,7 +188,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias (47 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM y OTA GitHub)
+# Suite de pruebas unitarias (49 pruebas: parser KWP2000, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

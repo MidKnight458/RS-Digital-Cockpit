@@ -8,6 +8,7 @@ import '../../app_update/widgets/app_update_widgets.dart';
 import '../../auth_profile/screens/pilot_profile_screen.dart';
 import '../../cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
 import '../../cockpit_dashboard/widgets/cockpit_modular_cards.dart';
+import '../../cockpit_dashboard/widgets/dtc_diagnostic_sheet.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
 import '../../rs_monitor/screens/rs_monitor_workspace.dart';
@@ -1477,19 +1478,21 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
+            const ObdTransportModeSelector(),
+            const Divider(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
                 l10n.pick(
-                  'Módulo Bluetooth ECU activo',
-                  'ECU Bluetooth module active',
+                  'Módulo ECU OBD-II activo',
+                  'ECU OBD-II module active',
                 ),
               ),
               subtitle: Text(
                 l10n.pick(
-                  'Apágalo si escuchas música Bluetooth sin usar el adaptador OBD2.',
-                  'Turn off when streaming Bluetooth audio without the OBD2 adapter.',
+                  'Apágalo cuando no utilices el adaptador USB o Bluetooth.',
+                  'Turn off when not using your USB or Bluetooth adapter.',
                 ),
                 style: const TextStyle(fontSize: 12),
               ),
@@ -1509,8 +1512,8 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               ),
               subtitle: Text(
                 l10n.pick(
-                  'Enlaza automáticamente con tu adaptador Bluetooth al iniciar o volver a la app.',
-                  'Automatically connects to your saved Bluetooth adapter on start/resume.',
+                  'Enlaza automáticamente por USB o Bluetooth al iniciar o volver a la app.',
+                  'Automatically connects via USB or Bluetooth on launch/resume.',
                 ),
                 style: const TextStyle(fontSize: 12),
               ),
@@ -1574,7 +1577,9 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 obdNotifier.setConnectionMode(
                   enabled
                       ? ObdConnectionMode.trackSimulator
-                      : ObdConnectionMode.realElm327Bluetooth,
+                      : (obdAdapter.isUsbTransport
+                          ? ObdConnectionMode.realElm327Usb
+                          : ObdConnectionMode.realElm327Bluetooth),
                 );
               },
             ),

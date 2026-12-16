@@ -15,7 +15,24 @@ enum ObdPollingProfile {
   backgroundMinimal,
 }
 
-/// Estado real del enlace Bluetooth RFCOMM + ECU Siemens Sirius 34
+/// Transporte físico hacia el adaptador ELM327 / STN / vLinker.
+enum ObdTransportType {
+  bluetooth('bluetooth'),
+  usb('usb'),
+  wifi('wifi');
+
+  final String id;
+  const ObdTransportType(this.id);
+
+  static ObdTransportType fromId(String? raw) {
+    return ObdTransportType.values.firstWhere(
+      (t) => t.id == raw,
+      orElse: () => ObdTransportType.bluetooth,
+    );
+  }
+}
+
+/// Estado real del enlace OBD-II (Bluetooth RFCOMM / USB Serial) + ECU Siemens Sirius 34
 enum ObdLinkStatus {
   disconnected,
   connecting,
@@ -339,12 +356,14 @@ class Sirius34KwpParser {
 }
 
 // =============================================================================
-// 1. IMPLEMENTACIÓN REAL: BLUETOOTH CLASSIC RFCOMM -> ELM327 (KWP2000 / AUTO)
+// 1. IMPLEMENTACIÓN REAL: BLUETOOTH RFCOMM / USB SERIAL -> ELM327 (KWP2000)
 // =============================================================================
 
 class RealElm327BluetoothDataSource implements ObdDataSource {
   static const MethodChannel _rfcommChannel =
       MethodChannel('com.renaultsport.clio172/rfcomm');
+  static const MethodChannel _usbChannel =
+      MethodChannel('com.renaultsport.clio172/obd_usb');
 
   final StreamController<ObdTelemetryFrame> _telemetryController =
       StreamController<ObdTelemetryFrame>.broadcast();
@@ -356,6 +375,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   final List<String> _terminalLogs = <String>[];
   ObdLinkStatus _linkStatus = ObdLinkStatus.disconnected;
   ObdPollingProfile _pollingProfile = ObdPollingProfile.rpmOnly;
+  ObdTransportType _activeTransport = ObdTransportType.bluetooth;
+  int? _activeUsbBaudRate;
+  String? _activeUsbDriverName;
   bool _includeExtendedPids = false;
   bool _pollingActive = false;
   bool _ecuReady = false;
@@ -365,6 +387,13 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   Future<void> _serialLock = Future<void>.value();
   ObdTelemetryFrame _currentFrame =
       ObdTelemetryFrame.initial(isSimulator: false);
+
+  ObdTransportType get activeTransport => _activeTransport;
+  int? get activeUsbBaudRate => _activeUsbBaudRate;
+  String? get activeUsbDriverName => _activeUsbDriverName;
+
+  MethodChannel get _activeChannel =>
+      _activeTransport == ObdTransportType.usb ? _usbChannel : _rfcommChannel;
 
   static const List<String> kGenuineElm327InitSequence = <String>[
     'ATZ',
@@ -397,7 +426,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   bool get isConnected => _linkStatus == ObdLinkStatus.connectedEcuReady;
 
   @override
-  String get sourceName => 'ELM327 RFCOMM (KWP2000 / Sirius 34)';
+  String get sourceName => _activeTransport == ObdTransportType.usb
+      ? 'ELM327 USB Serial (${_activeUsbDriverName ?? 'USB'})'
+      : 'ELM327 RFCOMM (KWP2000 / Sirius 34)';
 
   @override
   void setPollingProfile(
@@ -458,6 +489,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     return upper.contains('OK') ||
         upper.contains('ELM') ||
         upper.contains('STN') ||
+        upper.contains('VLINK') ||
+        upper.contains('MIC33') ||
         upper.contains('OBD') ||
         upper.contains('V1.') ||
         upper.contains('V2.');
@@ -466,11 +499,18 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   @override
   Future<void> connect({String? macAddress}) async {
     final targetMac = macAddress ?? '00:1D:A5:68:98:8B';
+    final previousTransport = _activeTransport;
     final token = ++_sessionToken;
     _pollingActive = false;
     _ecuReady = false;
     _turboConfigured = false;
     _supportsSingleFrameSuffix = false;
+    if (previousTransport != ObdTransportType.bluetooth) {
+      await _closeChannelSilently(_usbChannel);
+    }
+    _activeTransport = ObdTransportType.bluetooth;
+    _activeUsbBaudRate = null;
+    _activeUsbDriverName = null;
     _setLinkStatus(ObdLinkStatus.connecting);
     _appendLog('Abriendo socket RFCOMM SPP -> $targetMac...');
 
@@ -480,143 +520,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       }).timeout(const Duration(seconds: 36));
 
       if (token != _sessionToken) return;
-
-      var validAtReplies = 0;
-      for (final cmd in kGenuineElm327InitSequence) {
-        if (token != _sessionToken) return;
-        final isReset = cmd == 'ATZ';
-        final resp = await _sendCommandSerialized(
-          cmd,
-          timeoutMs: isReset ? 2500 : 1000,
-          expectedToken: token,
-        );
-        if (token != _sessionToken) return;
-        _appendLog('TX: $cmd  =>  RX: $resp');
-        if (_isValidElmHandshakeReply(resp)) {
-          validAtReplies++;
-        }
-        if (isReset) {
-          await Future<void>.delayed(const Duration(milliseconds: 350));
-        }
-      }
-
-      if (token != _sessionToken) return;
-
-      if (validAtReplies == 0) {
-        _appendLog(
-          'Timeout en puerto Bluetooth: el adaptador ELM327 no respondió a ATZ/ATE0. Cerrando socket.',
-        );
-        await _closeSocketSilently();
-        _resetFrameToZero();
-        _setLinkStatus(ObdLinkStatus.disconnected);
-        throw StateError('Timeout en puerto OBD2: ELM327 sin respuesta.');
-      }
-
-      final rawVolts = await _sendCommandSerialized(
-        'ATRV',
-        timeoutMs: 1200,
-        expectedToken: token,
-      );
-      if (token != _sessionToken) return;
-      _appendLog('TX: ATRV  =>  RX: $rawVolts');
-      final initialVolts = Sirius34KwpParser.parseVoltage(rawVolts);
-      if (initialVolts != null) {
-        _currentFrame = _currentFrame.copyWith(
-          batteryVolts: initialVolts,
-          timestamp: DateTime.now(),
-        );
-        _emitCurrentFrame();
-      }
-
-      var ecuResponding = false;
-
-      await _sendCommandSerialized('ATSP5',
-          timeoutMs: 800, expectedToken: token);
-      if (token != _sessionToken) return;
-      _appendLog('Iniciando K-Line Fast Init (ATSP5)...');
-      final fastInitResp = await _sendCommandSerialized(
-        '010C',
-        timeoutMs: 4200,
-        expectedToken: token,
-      );
-      if (token != _sessionToken) return;
-      _appendLog('TX: 010C (ATSP5)  =>  RX: $fastInitResp');
-      if (Sirius34KwpParser.parseRpm(fastInitResp) != null ||
-          fastInitResp.contains('410C') ||
-          fastInitResp.contains('41 0C')) {
-        ecuResponding = true;
-      }
-
-      if (!ecuResponding && token == _sessionToken) {
-        _appendLog('Probando KWP2000 5-Baud Init (ATSP4)...');
-        await _sendCommandSerialized('ATSP4',
-            timeoutMs: 800, expectedToken: token);
-        if (token != _sessionToken) return;
-        final slowInitResp = await _sendCommandSerialized(
-          '010C',
-          timeoutMs: 5200,
-          expectedToken: token,
-        );
-        if (token != _sessionToken) return;
-        _appendLog('TX: 010C (ATSP4)  =>  RX: $slowInitResp');
-        if (Sirius34KwpParser.parseRpm(slowInitResp) != null ||
-            slowInitResp.contains('410C') ||
-            slowInitResp.contains('41 0C')) {
-          ecuResponding = true;
-        }
-      }
-
-      if (!ecuResponding && token == _sessionToken) {
-        _appendLog('Activando búsqueda automática de protocolo (ATSP0)...');
-        await _sendCommandSerialized('ATSP0',
-            timeoutMs: 800, expectedToken: token);
-        if (token != _sessionToken) return;
-        final autoInitResp = await _sendCommandSerialized(
-          '010C',
-          timeoutMs: 6000,
-          expectedToken: token,
-        );
-        if (token != _sessionToken) return;
-        _appendLog('TX: 010C (ATSP0)  =>  RX: $autoInitResp');
-        if (Sirius34KwpParser.parseRpm(autoInitResp) != null ||
-            autoInitResp.contains('410C') ||
-            autoInitResp.contains('41 0C')) {
-          ecuResponding = true;
-        }
-      }
-
-      if (token != _sessionToken) return;
-
-      final activeProto = await _sendCommandSerialized(
-        'ATDP',
-        timeoutMs: 1000,
-        expectedToken: token,
-      );
-      if (token != _sessionToken) return;
-      _appendLog('Protocolo activo: $activeProto');
-
-      _ecuReady = ecuResponding;
-      if (ecuResponding) {
-        await _configureTurboKLineAndSeedCoolant(token: token);
-        if (token != _sessionToken) return;
-        _setLinkStatus(ObdLinkStatus.connectedEcuReady);
-      } else {
-        _appendLog(
-          'Adaptador ELM327 listo, pero la ECU no responde aún. Esperando contacto (llave en ON)...',
-        );
-        _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
-      }
-
-      _currentFrame = _currentFrame.copyWith(
-        activeProtocol: activeProto.isNotEmpty && activeProto != 'TIMEOUT'
-            ? activeProto
-            : 'ISO 14230-4 KWP2000',
-        timestamp: DateTime.now(),
-      );
-      _emitCurrentFrame();
-
-      _pollingActive = true;
-      unawaited(_startAdaptivePollingLoop(token));
+      await _runElm327HandshakeAndStartPolling(token);
     } catch (e) {
       if (token != _sessionToken) return;
       _appendLog('Error al conectar con adaptador OBD2: $e');
@@ -627,6 +531,204 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       _setLinkStatus(ObdLinkStatus.disconnected);
       rethrow;
     }
+  }
+
+  Future<void> connectUsb({
+    int? deviceId,
+    String? deviceLabel,
+    int? baudRate,
+  }) async {
+    final previousTransport = _activeTransport;
+    final token = ++_sessionToken;
+    _pollingActive = false;
+    _ecuReady = false;
+    _turboConfigured = false;
+    _supportsSingleFrameSuffix = false;
+    if (previousTransport != ObdTransportType.usb) {
+      await _closeChannelSilently(_rfcommChannel);
+    }
+    _activeTransport = ObdTransportType.usb;
+    _activeUsbBaudRate = null;
+    _activeUsbDriverName = null;
+    _setLinkStatus(ObdLinkStatus.connecting);
+
+    final label = (deviceLabel != null && deviceLabel.trim().isNotEmpty)
+        ? deviceLabel.trim()
+        : 'OBD2 USB';
+    final baudLabel = baudRate != null ? '$baudRate bps' : 'AUTO baud';
+    _appendLog('Abriendo puerto USB Serial -> $label ($baudLabel)...');
+
+    try {
+      final connInfo = await _usbChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'connect',
+        <String, dynamic>{
+          if (deviceId != null) 'deviceId': deviceId,
+          if (baudRate != null && baudRate > 0) 'baudRate': baudRate,
+        },
+      ).timeout(const Duration(seconds: 32));
+
+      if (token != _sessionToken) return;
+      final resolvedBaud = (connInfo?['baudRate'] as num?)?.toInt();
+      final resolvedDriver = connInfo?['driverName'] as String?;
+      final rawProduct = (connInfo?['productName'] as String?)?.trim();
+      final resolvedProduct =
+          (rawProduct != null && rawProduct.isNotEmpty) ? rawProduct : label;
+      _activeUsbBaudRate = resolvedBaud;
+      _activeUsbDriverName = resolvedDriver;
+      _appendLog(
+        'Puerto USB Serial listo ($resolvedProduct · ${resolvedDriver ?? 'Serial'} @ ${resolvedBaud ?? 115200} bps)',
+      );
+      await _runElm327HandshakeAndStartPolling(token);
+    } catch (e) {
+      if (token != _sessionToken) return;
+      _appendLog('Error al conectar con adaptador USB OBD2: $e');
+      _pollingActive = false;
+      _ecuReady = false;
+      await _closeSocketSilently();
+      _resetFrameToZero();
+      _setLinkStatus(ObdLinkStatus.disconnected);
+      rethrow;
+    }
+  }
+
+  Future<void> _runElm327HandshakeAndStartPolling(int token) async {
+    var validAtReplies = 0;
+    for (final cmd in kGenuineElm327InitSequence) {
+      if (token != _sessionToken) return;
+      final isReset = cmd == 'ATZ';
+      final resp = await _sendCommandSerialized(
+        cmd,
+        timeoutMs: isReset ? 2500 : 1000,
+        expectedToken: token,
+      );
+      if (token != _sessionToken) return;
+      _appendLog('TX: $cmd  =>  RX: $resp');
+      if (_isValidElmHandshakeReply(resp)) {
+        validAtReplies++;
+      }
+      if (isReset) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
+    }
+
+    if (token != _sessionToken) return;
+
+    if (validAtReplies == 0) {
+      _appendLog(
+        _activeTransport == ObdTransportType.usb
+            ? 'Timeout en puerto USB Serial: el adaptador no respondió a ATZ/ATE0. Cerrando puerto.'
+            : 'Timeout en puerto Bluetooth: el adaptador ELM327 no respondió a ATZ/ATE0. Cerrando socket.',
+      );
+      await _closeSocketSilently();
+      _resetFrameToZero();
+      _setLinkStatus(ObdLinkStatus.disconnected);
+      throw StateError('Timeout en puerto OBD2: ELM327 sin respuesta.');
+    }
+
+    final rawVolts = await _sendCommandSerialized(
+      'ATRV',
+      timeoutMs: 1200,
+      expectedToken: token,
+    );
+    if (token != _sessionToken) return;
+    _appendLog('TX: ATRV  =>  RX: $rawVolts');
+    final initialVolts = Sirius34KwpParser.parseVoltage(rawVolts);
+    if (initialVolts != null) {
+      _currentFrame = _currentFrame.copyWith(
+        batteryVolts: initialVolts,
+        timestamp: DateTime.now(),
+      );
+      _emitCurrentFrame();
+    }
+
+    var ecuResponding = false;
+
+    await _sendCommandSerialized('ATSP5', timeoutMs: 800, expectedToken: token);
+    if (token != _sessionToken) return;
+    _appendLog('Iniciando K-Line Fast Init (ATSP5)...');
+    final fastInitResp = await _sendCommandSerialized(
+      '010C',
+      timeoutMs: 4200,
+      expectedToken: token,
+    );
+    if (token != _sessionToken) return;
+    _appendLog('TX: 010C (ATSP5)  =>  RX: $fastInitResp');
+    if (Sirius34KwpParser.parseRpm(fastInitResp) != null ||
+        fastInitResp.contains('410C') ||
+        fastInitResp.contains('41 0C')) {
+      ecuResponding = true;
+    }
+
+    if (!ecuResponding && token == _sessionToken) {
+      _appendLog('Probando KWP2000 5-Baud Init (ATSP4)...');
+      await _sendCommandSerialized('ATSP4',
+          timeoutMs: 800, expectedToken: token);
+      if (token != _sessionToken) return;
+      final slowInitResp = await _sendCommandSerialized(
+        '010C',
+        timeoutMs: 5200,
+        expectedToken: token,
+      );
+      if (token != _sessionToken) return;
+      _appendLog('TX: 010C (ATSP4)  =>  RX: $slowInitResp');
+      if (Sirius34KwpParser.parseRpm(slowInitResp) != null ||
+          slowInitResp.contains('410C') ||
+          slowInitResp.contains('41 0C')) {
+        ecuResponding = true;
+      }
+    }
+
+    if (!ecuResponding && token == _sessionToken) {
+      _appendLog('Activando búsqueda automática de protocolo (ATSP0)...');
+      await _sendCommandSerialized('ATSP0',
+          timeoutMs: 800, expectedToken: token);
+      if (token != _sessionToken) return;
+      final autoInitResp = await _sendCommandSerialized(
+        '010C',
+        timeoutMs: 6000,
+        expectedToken: token,
+      );
+      if (token != _sessionToken) return;
+      _appendLog('TX: 010C (ATSP0)  =>  RX: $autoInitResp');
+      if (Sirius34KwpParser.parseRpm(autoInitResp) != null ||
+          autoInitResp.contains('410C') ||
+          autoInitResp.contains('41 0C')) {
+        ecuResponding = true;
+      }
+    }
+
+    if (token != _sessionToken) return;
+
+    final activeProto = await _sendCommandSerialized(
+      'ATDP',
+      timeoutMs: 1000,
+      expectedToken: token,
+    );
+    if (token != _sessionToken) return;
+    _appendLog('Protocolo activo: $activeProto');
+
+    _ecuReady = ecuResponding;
+    if (ecuResponding) {
+      await _configureTurboKLineAndSeedCoolant(token: token);
+      if (token != _sessionToken) return;
+      _setLinkStatus(ObdLinkStatus.connectedEcuReady);
+    } else {
+      _appendLog(
+        'Adaptador ELM327 listo, pero la ECU no responde aún. Esperando contacto (llave en ON)...',
+      );
+      _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
+    }
+
+    _currentFrame = _currentFrame.copyWith(
+      activeProtocol: activeProto.isNotEmpty && activeProto != 'TIMEOUT'
+          ? activeProto
+          : 'ISO 14230-4 KWP2000',
+      timestamp: DateTime.now(),
+    );
+    _emitCurrentFrame();
+
+    _pollingActive = true;
+    unawaited(_startAdaptivePollingLoop(token));
   }
 
   Future<void> _configureTurboKLineAndSeedCoolant({int? token}) async {
@@ -679,13 +781,15 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _emitCurrentFrame();
   }
 
-  Future<void> _closeSocketSilently() async {
+  Future<void> _closeChannelSilently(MethodChannel channel) async {
     try {
-      await _rfcommChannel
+      await channel
           .invokeMethod<bool>('disconnect')
           .timeout(const Duration(seconds: 2));
     } catch (_) {}
   }
+
+  Future<void> _closeSocketSilently() => _closeChannelSilently(_activeChannel);
 
   Future<void> _startAdaptivePollingLoop(int token) async {
     var responsesInWindow = 0;
@@ -1244,6 +1348,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             msg.contains('cerrada') ||
             msg.contains('broken pipe') ||
             msg.contains('rfcomm_io_err') ||
+            msg.contains('usb_io_err') ||
             consecutiveIoErrors >= 2;
 
         if (isFatalSocketError) {
@@ -1312,7 +1417,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         return;
       }
       try {
-        final resp = await _rfcommChannel.invokeMethod<String>(
+        final resp = await _activeChannel.invokeMethod<String>(
           'sendCommand',
           <String, dynamic>{
             'command': cmd,
@@ -1370,7 +1475,11 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _resetFrameToZero();
     _setLinkStatus(ObdLinkStatus.disconnected);
     await _closeSocketSilently();
-    _appendLog('Socket RFCOMM cerrado.');
+    _appendLog(
+      _activeTransport == ObdTransportType.usb
+          ? 'Puerto USB Serial cerrado.'
+          : 'Socket RFCOMM cerrado.',
+    );
   }
 }
 
