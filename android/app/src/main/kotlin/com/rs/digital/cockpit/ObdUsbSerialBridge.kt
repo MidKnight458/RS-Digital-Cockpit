@@ -52,8 +52,11 @@ class ObdUsbSerialBridge(
         val granted: AtomicBoolean,
     )
 
-    private val usbManager: UsbManager =
-        context.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val usbManager: UsbManager? = try {
+        context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    } catch (_: Throwable) {
+        null
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val connectExecutor = Executors.newSingleThreadExecutor()
@@ -97,7 +100,12 @@ class ObdUsbSerialBridge(
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     val pending = pendingPermission
                     if (pending != null && (device == null || device.deviceId == pending.deviceId)) {
-                        pending.granted.set(granted || (device != null && usbManager.hasPermission(device)))
+                        val hasPerm = try {
+                            device != null && usbManager?.hasPermission(device) == true
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        pending.granted.set(granted || hasPerm)
                         pending.latch.countDown()
                     }
                 }
@@ -262,15 +270,17 @@ class ObdUsbSerialBridge(
     }
 
     private fun findSortedDrivers(): List<UsbSerialDriver> {
-        val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
+        val manager = usbManager ?: return emptyList()
+        val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
         return drivers.sortedBy { driverPriorityRank(it) }
     }
 
     private fun queryUsbSerialDevices(): List<Map<String, Any?>> {
+        val manager = usbManager ?: return emptyList()
         return try {
             findSortedDrivers().map { driver ->
                 val dev = driver.device
-                val hasPerm = usbManager.hasPermission(dev)
+                val hasPerm = manager.hasPermission(dev)
                 val serial = if (hasPerm) {
                     try {
                         dev.serialNumber
@@ -300,7 +310,8 @@ class ObdUsbSerialBridge(
     }
 
     private fun requestUsbPermissionSync(device: UsbDevice, gen: Int): Boolean {
-        if (usbManager.hasPermission(device)) return true
+        val manager = usbManager ?: return false
+        if (manager.hasPermission(device)) return true
         if (connectGeneration.get() != gen) return false
 
         val latch = CountDownLatch(1)
@@ -317,14 +328,14 @@ class ObdUsbSerialBridge(
                 PendingIntent.FLAG_UPDATE_CURRENT
             }
             val permissionIntent = PendingIntent.getBroadcast(context, device.deviceId, intent, flags)
-            usbManager.requestPermission(device, permissionIntent)
+            manager.requestPermission(device, permissionIntent)
             latch.await(PERMISSION_TIMEOUT_SEC, TimeUnit.SECONDS)
         } catch (_: Exception) {
         } finally {
             pendingPermission = null
         }
 
-        return granted.get() || usbManager.hasPermission(device)
+        return granted.get() || manager.hasPermission(device)
     }
 
     private fun configureSerialPort(port: UsbSerialPort, driver: UsbSerialDriver, baudRate: Int) {
@@ -416,6 +427,9 @@ class ObdUsbSerialBridge(
         if (connectGeneration.get() != gen) {
             throw IllegalStateException("Conexión USB cancelada")
         }
+        val manager = usbManager ?: throw IllegalStateException(
+            "NO_USB_DEVICE: Servicio USB Host no disponible en este dispositivo",
+        )
         closePort(gen - 1)
 
         val drivers = findSortedDrivers()
@@ -443,7 +457,7 @@ class ObdUsbSerialBridge(
             throw IllegalStateException("Conexión USB cancelada")
         }
 
-        val connection = usbManager.openDevice(device)
+        val connection = manager.openDevice(device)
             ?: throw IllegalStateException("No se pudo abrir UsbDeviceConnection")
         val port = ports[0]
         var opened = false

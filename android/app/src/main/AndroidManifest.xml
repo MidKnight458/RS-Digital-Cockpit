@@ -89,6 +89,7 @@
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true"
+        android:largeHeap="true"
         android:hardwareAccelerated="true">
 
         <!-- Fuerza motor Skia en lugar de Impeller/Vulkan para máxima estabilidad y fluidez en pantallas Android automotrices -->

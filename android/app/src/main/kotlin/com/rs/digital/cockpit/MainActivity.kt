@@ -199,31 +199,29 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyImmersiveFullscreen()
-        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
-        volumeControlStream = if (isHeadUnit) {
-            AudioManager.USE_DEFAULT_STREAM_TYPE
-        } else {
-            AudioManager.STREAM_MUSIC
-        }
-        if (platform == "fyt") {
-            ensureFytToolkitBound()
-        }
+        syncHeadUnitAudioConfiguration()
         registerMediaBroadcastReceiver()
     }
 
     override fun onResume() {
         super.onResume()
         applyImmersiveFullscreen()
-        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
-        volumeControlStream = if (isHeadUnit) {
-            AudioManager.USE_DEFAULT_STREAM_TYPE
-        } else {
-            AudioManager.STREAM_MUSIC
-        }
-        if (platform == "fyt" && fytSoundModuleBinder == null) {
-            ensureFytToolkitBound()
+        syncHeadUnitAudioConfiguration()
+    }
+
+    private fun syncHeadUnitAudioConfiguration() {
+        try {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val (platform, isHeadUnit) = detectHeadUnitPlatform(audio)
+            volumeControlStream = if (isHeadUnit) {
+                AudioManager.USE_DEFAULT_STREAM_TYPE
+            } else {
+                AudioManager.STREAM_MUSIC
+            }
+            if (platform == "fyt" && fytSoundModuleBinder == null) {
+                ensureFytToolkitBound()
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -548,9 +546,12 @@ class MainActivity : FlutterFragmentActivity() {
             }
 
         // 4. Canal USB Host Serial para Adaptador OBD2 (FTDI / Vgate vLinker FS / CH340 / CP210x / PL2303)
-        obdUsbBridge?.dispose()
-        obdUsbBridge = ObdUsbSerialBridge(this).also {
-            it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        try {
+            obdUsbBridge?.dispose()
+            obdUsbBridge = ObdUsbSerialBridge(this).also {
+                it.attach(flutterEngine.dartExecutor.binaryMessenger)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -878,7 +879,11 @@ class MainActivity : FlutterFragmentActivity() {
             return "microntek" to true
         }
 
-        val isAutomotiveFeature = packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
+        val isAutomotiveFeature = try {
+            packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
+        } catch (_: Throwable) {
+            false
+        }
         val fingerprintText = listOf(
             Build.MANUFACTURER,
             Build.BRAND,
@@ -898,7 +903,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (topwayHints.any { fingerprintText.contains(it) }) {
             return "topway" to true
         }
-        val xyHints = listOf("8227l", "ac8227", "ac8257", "ac8259", "yt9216", "yt9213", "yt5760", "xyauto", "autochips")
+        val xyHints = listOf("8227l", "ac8227", "ac8257", "ac8259", "yt9216", "yt9213", "yt5760", "xyauto", "autochips", "jcac", "evb3561", "jancar", "mt8227")
         if (xyHints.any { fingerprintText.contains(it) }) {
             return "xyauto" to true
         }
@@ -907,7 +912,12 @@ class MainActivity : FlutterFragmentActivity() {
             return "microntek" to true
         }
 
-        if (isAutomotiveFeature || audio.isVolumeFixed) {
+        val volumeFixed = try {
+            audio.isVolumeFixed
+        } catch (_: Throwable) {
+            false
+        }
+        if (isAutomotiveFeature || volumeFixed) {
             return "generic_headunit" to true
         }
         return "standard_android" to false

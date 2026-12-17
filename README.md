@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.11.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.11.1-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -161,7 +161,7 @@ flowchart TD
   - JDK 17 (`JavaVersion.VERSION_17`)
   - Android SDK con `compileSdk 36`, `targetSdk 36` y `minSdk 26` (Android 8.0+)
 - **Dispositivo y hardware**:
-  - Teléfono, tablet o pantalla Android automotriz (arquitectura `arm64-v8a` recomendada para builds de producción)
+  - Teléfono, tablet o pantalla Android automotriz (APK universal `arm64-v8a` + `armeabi-v7a` de 32 y 64 bits)
   - Adaptador Bluetooth Classic OBD-II ELM327 compatible con K-Line ISO 14230-4 KWP2000 (opcional si se utiliza el simulador F4R 736)
 
 > [!IMPORTANT]
@@ -200,11 +200,11 @@ flutter test
 # APK de depuración
 flutter build apk --debug
 
-# APK release optimizado para pantallas Android automotrices y teléfonos ARM64
-flutter build apk --release --target-platform android-arm64
+# APK release universal para pantallas Android y teléfonos ARM (32-bit armeabi-v7a + 64-bit arm64-v8a)
+flutter build apk --release --target-platform android-arm,android-arm64
 
 # Android App Bundle (AAB) para distribución
-flutter build appbundle --release
+flutter build appbundle --release --target-platform android-arm,android-arm64
 ```
 
 ### Firma de compilaciones release

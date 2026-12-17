@@ -65,6 +65,19 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            listOf(
+                "**/x86_64/*.so",
+                "**/x86/*.so",
+                "lib/x86_64/**",
+                "lib/x86/**",
+            ),
+        )
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
