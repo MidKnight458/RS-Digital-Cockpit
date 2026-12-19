@@ -399,6 +399,36 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         result.success(true)
                     }
+                    "getWindowBrightness" -> {
+                        val current = try {
+                            val winVal = window.attributes.screenBrightness
+                            if (winVal >= 0f) {
+                                winVal.toDouble().coerceIn(0.06, 1.0)
+                            } else {
+                                val sysVal = Settings.System.getInt(
+                                    contentResolver,
+                                    Settings.System.SCREEN_BRIGHTNESS,
+                                    180
+                                )
+                                (sysVal / 255.0).coerceIn(0.06, 1.0)
+                            }
+                        } catch (_: Exception) {
+                            0.7
+                        }
+                        result.success(current)
+                    }
+                    "setWindowBrightness" -> {
+                        val level = (call.argument<Double>("level") ?: 0.7).coerceIn(0.06, 1.0)
+                        runOnUiThread {
+                            try {
+                                val lp = window.attributes
+                                lp.screenBrightness = level.toFloat()
+                                window.attributes = lp
+                            } catch (_: Exception) {
+                            }
+                        }
+                        result.success(level)
+                    }
                     "playCabinTone" -> {
                         val freqHz = call.argument<Int>("frequencyHz") ?: 1480
                         val durationMs = call.argument<Int>("durationMs") ?: 85

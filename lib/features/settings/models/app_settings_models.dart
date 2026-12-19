@@ -495,6 +495,124 @@ class DeviceHardwareProfile {
   }
 }
 
+/// Fuente global autoritativa para lecturas y cálculos de velocidad.
+enum SpeedSourceMode {
+  obd('obd'),
+  gps('gps');
+
+  final String id;
+
+  const SpeedSourceMode(this.id);
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        SpeedSourceMode.obd => 'OBD-II',
+        SpeedSourceMode.gps => 'GPS',
+      };
+
+  String localizedDescription(AppL10n l10n) => switch (this) {
+        SpeedSourceMode.obd => l10n.pick(
+            'Usa el sensor de velocidad del vehículo (PID 010D). Respaldo GPS si el enlace OBD no está activo.',
+            'Uses vehicle speed from ECU (PID 010D). Falls back to GPS when OBD link is inactive.',
+          ),
+        SpeedSourceMode.gps => l10n.pick(
+            'Usa siempre la velocidad satelital GPS en Cockpit, R.S. Monitor, Eco, 0-100, viaje, odómetro y GALA.',
+            'Always uses satellite GPS speed across Cockpit, R.S. Monitor, Eco, 0-100, trip, odometer and GALA.',
+          ),
+      };
+
+  static SpeedSourceMode fromId(String? raw) {
+    return SpeedSourceMode.values.firstWhere(
+      (m) => m.id == raw,
+      orElse: () => SpeedSourceMode.obd,
+    );
+  }
+}
+
+/// Sensibilidad de compensación de volumen por velocidad (GALA / SDVC).
+enum SpeedVolumeSensitivity {
+  low('low', 0.12),
+  medium('medium', 0.22),
+  high('high', 0.34);
+
+  final String id;
+  final double maxBoostPercent;
+
+  const SpeedVolumeSensitivity(this.id, this.maxBoostPercent);
+
+  String localizedLabel(AppL10n l10n) => switch (this) {
+        SpeedVolumeSensitivity.low => l10n.pick('Suave (+12%)', 'Low (+12%)'),
+        SpeedVolumeSensitivity.medium =>
+          l10n.pick('Normal (+22%)', 'Medium (+22%)'),
+        SpeedVolumeSensitivity.high =>
+          l10n.pick('Fuerte (+34%)', 'High (+34%)'),
+      };
+
+  static SpeedVolumeSensitivity fromId(String? raw) {
+    return SpeedVolumeSensitivity.values.firstWhere(
+      (s) => s.id == raw,
+      orElse: () => SpeedVolumeSensitivity.medium,
+    );
+  }
+}
+
+/// Configuración persistente de volumen automático por velocidad (GALA / SDVC).
+class SpeedAutoVolumeSettings {
+  final bool enabled;
+  final SpeedVolumeSensitivity sensitivity;
+  final int activationSpeedKmh;
+
+  const SpeedAutoVolumeSettings({
+    this.enabled = false,
+    this.sensitivity = SpeedVolumeSensitivity.medium,
+    this.activationSpeedKmh = 40,
+  });
+
+  SpeedAutoVolumeSettings normalized() => SpeedAutoVolumeSettings(
+        enabled: enabled,
+        sensitivity: sensitivity,
+        activationSpeedKmh: activationSpeedKmh.clamp(20, 80),
+      );
+
+  SpeedAutoVolumeSettings copyWith({
+    bool? enabled,
+    SpeedVolumeSensitivity? sensitivity,
+    int? activationSpeedKmh,
+  }) {
+    return SpeedAutoVolumeSettings(
+      enabled: enabled ?? this.enabled,
+      sensitivity: sensitivity ?? this.sensitivity,
+      activationSpeedKmh: activationSpeedKmh ?? this.activationSpeedKmh,
+    ).normalized();
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'enabled': enabled,
+        'sensitivity': sensitivity.id,
+        'activationSpeedKmh': activationSpeedKmh.clamp(20, 80),
+      };
+
+  factory SpeedAutoVolumeSettings.fromJson(Map<String, dynamic> json) {
+    return SpeedAutoVolumeSettings(
+      enabled: (json['enabled'] as bool?) ?? false,
+      sensitivity:
+          SpeedVolumeSensitivity.fromId(json['sensitivity'] as String?),
+      activationSpeedKmh:
+          ((json['activationSpeedKmh'] as num?)?.toInt() ?? 40).clamp(20, 80),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is SpeedAutoVolumeSettings &&
+        other.enabled == enabled &&
+        other.sensitivity == sensitivity &&
+        other.activationSpeedKmh == activationSpeedKmh;
+  }
+
+  @override
+  int get hashCode => Object.hash(enabled, sensitivity, activationSpeedKmh);
+}
+
 /// Estado global de ajustes de **RS Digital Cockpit**.
 class AppSettingsState {
   final bool performanceMode;
@@ -502,6 +620,10 @@ class AppSettingsState {
   final bool miniMap2dLite;
   final VolumeControlMode volumeControlMode;
   final bool showMultimediaVolumeBar;
+  final SpeedSourceMode speedSourceMode;
+  final SpeedAutoVolumeSettings speedAutoVolume;
+  final bool multimediaGesturesEnabled;
+  final bool multimediaVisualizerEnabled;
   final KeepScreenOnMode keepScreenOnMode;
   final CockpitLayoutConfig cockpitLayout;
   final bool hasCustomPerformanceSetting;
@@ -514,6 +636,10 @@ class AppSettingsState {
     this.miniMap2dLite = false,
     this.volumeControlMode = VolumeControlMode.auto,
     this.showMultimediaVolumeBar = true,
+    this.speedSourceMode = SpeedSourceMode.obd,
+    this.speedAutoVolume = const SpeedAutoVolumeSettings(),
+    this.multimediaGesturesEnabled = true,
+    this.multimediaVisualizerEnabled = true,
     this.keepScreenOnMode = KeepScreenOnMode.cockpitMediaEcu,
     this.cockpitLayout = CockpitLayoutConfig.classicRs,
     this.hasCustomPerformanceSetting = false,
@@ -533,6 +659,10 @@ class AppSettingsState {
     bool? miniMap2dLite,
     VolumeControlMode? volumeControlMode,
     bool? showMultimediaVolumeBar,
+    SpeedSourceMode? speedSourceMode,
+    SpeedAutoVolumeSettings? speedAutoVolume,
+    bool? multimediaGesturesEnabled,
+    bool? multimediaVisualizerEnabled,
     KeepScreenOnMode? keepScreenOnMode,
     CockpitLayoutConfig? cockpitLayout,
     bool? hasCustomPerformanceSetting,
@@ -546,6 +676,12 @@ class AppSettingsState {
       volumeControlMode: volumeControlMode ?? this.volumeControlMode,
       showMultimediaVolumeBar:
           showMultimediaVolumeBar ?? this.showMultimediaVolumeBar,
+      speedSourceMode: speedSourceMode ?? this.speedSourceMode,
+      speedAutoVolume: speedAutoVolume ?? this.speedAutoVolume,
+      multimediaGesturesEnabled:
+          multimediaGesturesEnabled ?? this.multimediaGesturesEnabled,
+      multimediaVisualizerEnabled:
+          multimediaVisualizerEnabled ?? this.multimediaVisualizerEnabled,
       keepScreenOnMode: keepScreenOnMode ?? this.keepScreenOnMode,
       cockpitLayout: cockpitLayout ?? this.cockpitLayout,
       hasCustomPerformanceSetting:
@@ -562,6 +698,10 @@ class AppSettingsState {
         'miniMap2dLite': miniMap2dLite,
         'volumeControlMode': volumeControlMode.channelValue,
         'showMultimediaVolumeBar': showMultimediaVolumeBar,
+        'speedSourceMode': speedSourceMode.id,
+        'speedAutoVolume': speedAutoVolume.toJson(),
+        'multimediaGesturesEnabled': multimediaGesturesEnabled,
+        'multimediaVisualizerEnabled': multimediaVisualizerEnabled,
         'keepScreenOnMode': keepScreenOnMode.id,
         'cockpitLayout': cockpitLayout.toJson(),
         'hasCustomPerformanceSetting': hasCustomPerformanceSetting,
@@ -576,6 +716,15 @@ class AppSettingsState {
             ? CockpitLayoutConfig.fromJson(Map<String, dynamic>.from(layoutRaw))
             : CockpitLayoutConfig.classicRs);
 
+    final galaRaw = json['speedAutoVolume'];
+    final gala = galaRaw is Map<String, dynamic>
+        ? SpeedAutoVolumeSettings.fromJson(galaRaw)
+        : (galaRaw is Map
+            ? SpeedAutoVolumeSettings.fromJson(
+                Map<String, dynamic>.from(galaRaw),
+              )
+            : const SpeedAutoVolumeSettings());
+
     return AppSettingsState(
       performanceMode: (json['performanceMode'] as bool?) ?? false,
       tachometer30FpsCap: (json['tachometer30FpsCap'] as bool?) ?? false,
@@ -585,6 +734,13 @@ class AppSettingsState {
       ),
       showMultimediaVolumeBar:
           (json['showMultimediaVolumeBar'] as bool?) ?? true,
+      speedSourceMode:
+          SpeedSourceMode.fromId(json['speedSourceMode'] as String?),
+      speedAutoVolume: gala,
+      multimediaGesturesEnabled:
+          (json['multimediaGesturesEnabled'] as bool?) ?? true,
+      multimediaVisualizerEnabled:
+          (json['multimediaVisualizerEnabled'] as bool?) ?? true,
       keepScreenOnMode: KeepScreenOnMode.fromId(
         json['keepScreenOnMode'] as String?,
       ),

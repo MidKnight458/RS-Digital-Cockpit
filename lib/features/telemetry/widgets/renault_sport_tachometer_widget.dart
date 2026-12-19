@@ -4,10 +4,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../settings/models/app_settings_models.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../vehicle_garage/models/vehicle_garage_models.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/obd_telemetry_frame.dart';
+import '../providers/vehicle_speed_provider.dart';
 
 /// Tacómetro Radial Sagem 0-8000 RPM (`CustomPainter` en doble capa `RepaintBoundary`).
 /// Fondo, marcas y tipografía estática cacheados aparte de la aguja móvil.
@@ -142,6 +144,7 @@ class _RenaultSportTachometerWidgetState
     _cap30Fps = ref.watch(
       appSettingsProvider.select((s) => s.effective30FpsCap),
     );
+    final resolvedSpeed = ref.watch(resolvedVehicleSpeedProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isEngineCold = widget.frame.isEngineColdFor(engineConfig);
     final nextInLimiter = widget.frame.shiftLightStageFor(engineConfig) ==
@@ -324,7 +327,12 @@ class _RenaultSportTachometerWidgetState
                                     ),
                                     const SizedBox(width: 10),
                                     Text(
-                                      '${smoothedFrame.speedKmh}',
+                                      resolvedSpeed.configuredSource ==
+                                              SpeedSourceMode.gps
+                                          ? (resolvedSpeed.hasSignal
+                                              ? '${resolvedSpeed.safeSpeedKmh.round()}'
+                                              : '--')
+                                          : '${resolvedSpeed.hasSignal ? resolvedSpeed.safeSpeedKmh.round() : smoothedFrame.speedKmh}',
                                       style: AppTheme.digitalDisplayStyle(
                                         fontSize: 34,
                                         color: isDark

@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
+import '../../settings/models/app_settings_models.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../models/obd_telemetry_frame.dart';
 import '../services/cabin_audio_alert_service.dart';
 import '../services/elm327_service.dart';
@@ -1041,10 +1043,15 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         reconnectAttempt: 0,
         clearActiveUsbBaud: true,
         clearDiagnostics: true,
-        statusText: AppL10n.pickSystem(
-          'ECU OBD2 apagado (sin interferencia con audio)',
-          'OBD2 ECU off (no audio interference)',
-        ),
+        statusText: state.isUsbTransport
+            ? AppL10n.pickSystem(
+                'ECU OBD2 apagado (puerto USB desconectado)',
+                'OBD2 ECU off (USB port disconnected)',
+              )
+            : AppL10n.pickSystem(
+                'ECU OBD2 apagado (sin interferencia con audio BT)',
+                'OBD2 ECU off (no BT audio interference)',
+              ),
       );
       await _realDataSource.disconnect();
       await _simulatorDataSource.disconnect();
@@ -1669,15 +1676,20 @@ class ZeroToHundredSprintNotifier extends Notifier<ZeroToHundredSprintState> {
     } catch (_) {}
   }
 
-  /// Procesa muestras de velocidad (OBD2 prioritario o GPS) para medir 0-100 km/h automáticamente.
+  /// Procesa muestras de velocidad según la fuente global ([SpeedSourceMode]) para medir 0-100 km/h.
   void ingestSpeedSample(
     double speedKmh, {
     DateTime? now,
     bool isObd = false,
     bool isSimulator = false,
+    SpeedSourceMode? speedSourceOverride,
   }) {
     final ts = now ?? DateTime.now();
-    if (isObd) {
+    final mode =
+        speedSourceOverride ?? ref.read(appSettingsProvider).speedSourceMode;
+    if (!isSimulator && mode == SpeedSourceMode.gps) {
+      if (isObd) return;
+    } else if (isObd) {
       _lastObdSampleAt = ts;
     } else if (_lastObdSampleAt != null &&
         ts.difference(_lastObdSampleAt!).inSeconds < 2) {
@@ -1929,20 +1941,30 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
   }
 
   void recordGpsSpeed(int speedKmh) {
+    final mode = ref.read(appSettingsProvider).speedSourceMode;
+    final obdReady = ref.read(obdConnectionModeProvider).linkStatus ==
+        ObdLinkStatus.connectedEcuReady;
+    if (mode != SpeedSourceMode.gps && obdReady) {
+      return;
+    }
     if (speedKmh > state.maxSpeedKmh) {
       state = state.copyWith(maxSpeedKmh: speedKmh);
     }
   }
 
   void recordFrame(ObdTelemetryFrame frame) {
+    final mode = ref.read(appSettingsProvider).speedSourceMode;
+    final useObdSpeed = frame.isSimulator || mode == SpeedSourceMode.obd;
+
     ref.read(zeroToHundredSprintProvider.notifier).ingestSpeedSample(
           frame.speedKmh.toDouble(),
           now: frame.timestamp,
           isObd: true,
           isSimulator: frame.isSimulator,
+          speedSourceOverride: mode,
         );
 
-    if (!frame.isSimulator && frame.speedKmh > 2) {
+    if (!frame.isSimulator && useObdSpeed && frame.speedKmh > 2) {
       if (_lastOdoFrameTime != null) {
         final dtSec =
             frame.timestamp.difference(_lastOdoFrameTime!).inMilliseconds /
@@ -1957,7 +1979,7 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
         }
       }
       _lastOdoFrameTime = frame.timestamp;
-    } else if (!frame.isSimulator) {
+    } else if (!frame.isSimulator && useObdSpeed) {
       _lastOdoFrameTime = frame.timestamp;
     }
 
@@ -1976,7 +1998,7 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
 
     state = state.copyWith(
       peakRpm: frame.rpm > state.peakRpm ? frame.rpm : state.peakRpm,
-      maxSpeedKmh: frame.speedKmh > state.maxSpeedKmh
+      maxSpeedKmh: useObdSpeed && frame.speedKmh > state.maxSpeedKmh
           ? frame.speedKmh
           : state.maxSpeedKmh,
       maxCoolantTempC: frame.coolantTempC > state.maxCoolantTempC

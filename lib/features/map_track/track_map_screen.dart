@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../telemetry/providers/telemetry_providers.dart';
+import '../telemetry/providers/vehicle_speed_provider.dart';
 import 'map_providers.dart';
 
 /// Vista **TRACK** (Mapa 2/3 con filtros simples + ruta azul calculada + Tarjeta Laps GPS 1/3)
@@ -59,6 +60,7 @@ class TrackMapScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final mapState = ref.watch(trackMapTelemetryProvider);
     final mapNotifier = ref.read(trackMapTelemetryProvider.notifier);
+    final resolvedSpeed = ref.watch(resolvedVehicleSpeedProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Theme.of(context).colorScheme.primary;
     final shiftGreen = RenaultSportPalette.shiftGreen(context);
@@ -124,7 +126,9 @@ class TrackMapScreen extends ConsumerWidget {
               child: Center(
                 child: _CenteredVehicleBeacon(
                   hasFix: mapState.hasRealGpsFix,
-                  isMoving: mapState.currentSpeedMps >= 1.2,
+                  isMoving: resolvedSpeed.hasSignal
+                      ? resolvedSpeed.safeSpeedKmh >= 4.3
+                      : mapState.currentSpeedMps >= 1.2,
                 ),
               ),
             ),

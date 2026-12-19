@@ -12,6 +12,7 @@ import '../../settings/models/app_settings_models.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/providers/vehicle_speed_provider.dart';
 import '../../telemetry/widgets/g_force_ball_widget.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import 'launcher_dock_widget.dart';
@@ -732,6 +733,7 @@ class CockpitObdMetricsCard extends ConsumerWidget {
     final l10n = context.l10n;
     final telemetry = ref.watch(obdTelemetryStreamProvider).valueOrNull ??
         ObdTelemetryFrame.initial(isSimulator: false);
+    final resolvedSpeed = ref.watch(resolvedVehicleSpeedProvider);
     final coldThreshold = ref.watch(
       vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
     );
@@ -844,7 +846,9 @@ class CockpitObdMetricsCard extends ConsumerWidget {
                           Expanded(
                             child: _MiniMetricTile(
                               label: l10n.pick('VELOCIDAD', 'SPEED'),
-                              value: '${telemetry.speedKmh} km/h',
+                              value: resolvedSpeed.hasSignal
+                                  ? '${resolvedSpeed.safeSpeedKmh.round()} km/h'
+                                  : '--',
                               color: isDark
                                   ? Colors.white
                                   : const Color(0xFF0F172A),

@@ -219,6 +219,22 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     await _persist(state.copyWith(showMultimediaVolumeBar: visible));
   }
 
+  Future<void> setSpeedSourceMode(SpeedSourceMode mode) async {
+    await _persist(state.copyWith(speedSourceMode: mode));
+  }
+
+  Future<void> setSpeedAutoVolume(SpeedAutoVolumeSettings next) async {
+    await _persist(state.copyWith(speedAutoVolume: next.normalized()));
+  }
+
+  Future<void> setMultimediaGesturesEnabled(bool enabled) async {
+    await _persist(state.copyWith(multimediaGesturesEnabled: enabled));
+  }
+
+  Future<void> setMultimediaVisualizerEnabled(bool enabled) async {
+    await _persist(state.copyWith(multimediaVisualizerEnabled: enabled));
+  }
+
   Future<void> setKeepScreenOnMode(KeepScreenOnMode mode) async {
     await _persist(state.copyWith(keepScreenOnMode: mode));
   }

@@ -385,10 +385,15 @@ class DtcDiagnosticSheet extends ConsumerWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  l10n.pick(
-                                    'Módulo ECU OBD2 apagado. El enlace Bluetooth / USB está desconectado para evitar interferencias.',
-                                    'OBD2 ECU module disabled. Bluetooth / USB link is disconnected.',
-                                  ),
+                                  isUsb
+                                      ? l10n.pick(
+                                          'Módulo ECU OBD2 apagado. El puerto USB Serial está desconectado.',
+                                          'OBD2 ECU module disabled. USB Serial port is disconnected.',
+                                        )
+                                      : l10n.pick(
+                                          'Módulo ECU OBD2 apagado. El enlace Bluetooth está desconectado para evitar interferencias de audio.',
+                                          'OBD2 ECU module disabled. Bluetooth link is disconnected to avoid audio interference.',
+                                        ),
                                   style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),

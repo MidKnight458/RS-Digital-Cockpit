@@ -9,6 +9,7 @@ import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
+import '../multimedia/speed_auto_volume_provider.dart';
 import '../rs_monitor/providers/rs_driving_eco_provider.dart';
 import '../rs_monitor/providers/rs_readout_slots_provider.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
@@ -80,21 +81,21 @@ final cockpitBarsHiddenProvider =
   CockpitBarsHiddenNotifier.new,
 );
 
-/// Sincroniza el perfil de sondeo K-Line con la vista activa para liberar ancho de banda Bluetooth.
-final obdPollingProfileSyncProvider = Provider<void>((ref) {
-  final activeTab = ref.watch(cockpitTabProvider);
-  final clusterPage = ref.watch(cockpitClusterPageProvider);
-  final uiStyle = ref.watch(cockpitUiStyleProvider);
-  final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
-
-  final ObdPollingProfile nextProfile;
+/// Resuelve el perfil de sondeo K-Line diferenciando USB continuo vs coexistencia Bluetooth A2DP.
+({ObdPollingProfile profile, Set<String> extraPriorityPids})
+    resolveObdPollingConfig({
+  required CockpitSectionTab activeTab,
+  required CockpitClusterPage clusterPage,
+  required CockpitUiStyle uiStyle,
+  required bool isUsbTransport,
+  required Map<String, RsMetricId> rsSlotOverrides,
+  required CockpitLayoutConfig cockpitLayout,
+  required bool galaEnabled,
+  required SpeedSourceMode speedSourceMode,
+}) {
   final extraPriorityPids = <String>{};
-  if (uiStyle.isRetroRs &&
-      (activeTab == CockpitSectionTab.cockpitHud ||
-          activeTab == CockpitSectionTab.trackMapGps)) {
-    nextProfile = ObdPollingProfile.rsMonitorFast;
-    final slotOverrides = ref.watch(rsReadoutSlotsProvider);
-    for (final metric in slotOverrides.values) {
+  void collectRsSlotPids() {
+    for (final metric in rsSlotOverrides.values) {
       final pid = switch (metric) {
         RsMetricId.intakeMapKpa => '010B',
         RsMetricId.timingAdvance => '010E',
@@ -108,31 +109,82 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
       };
       if (pid != null) extraPriorityPids.add(pid);
     }
+  }
+
+  final ObdPollingProfile profile;
+  if (uiStyle.isRetroRs) {
+    if (isUsbTransport ||
+        activeTab == CockpitSectionTab.cockpitHud ||
+        activeTab == CockpitSectionTab.trackMapGps) {
+      profile = ObdPollingProfile.rsMonitorFast;
+      collectRsSlotPids();
+    } else {
+      profile = ObdPollingProfile.backgroundMinimal;
+    }
   } else if (activeTab == CockpitSectionTab.cockpitHud) {
-    nextProfile = switch (clusterPage) {
+    profile = switch (clusterPage) {
       CockpitClusterPage.drivingEco => ObdPollingProfile.rsMonitorFast,
       CockpitClusterPage.rpmOnly => ObdPollingProfile.rpmOnly,
       CockpitClusterPage.engineGauges => ObdPollingProfile.engineParameters,
     };
-    if (nextProfile == ObdPollingProfile.rpmOnly) {
-      final layout = ref.watch(
-        appSettingsProvider.select((s) => s.cockpitLayout),
-      );
-      if (layout.activeSideCards.contains(CockpitCardType.obdLiveMetrics)) {
+    if (profile == ObdPollingProfile.rpmOnly) {
+      if (cockpitLayout.activeSideCards
+          .contains(CockpitCardType.obdLiveMetrics)) {
         extraPriorityPids.addAll(
           const <String>['0105', '0111', '010B', '010E', 'ATRV'],
         );
       }
+      if (galaEnabled && speedSourceMode == SpeedSourceMode.obd) {
+        extraPriorityPids.add('010D');
+      }
     }
+  } else if (isUsbTransport) {
+    profile = ObdPollingProfile.rsMonitorFast;
   } else {
-    nextProfile = ObdPollingProfile.backgroundMinimal;
+    profile = ObdPollingProfile.backgroundMinimal;
   }
+
+  return (profile: profile, extraPriorityPids: extraPriorityPids);
+}
+
+/// Sincroniza el perfil de sondeo K-Line con la vista y transporte activo (continuo en USB, protector A2DP en BT).
+final obdPollingProfileSyncProvider = Provider<void>((ref) {
+  final activeTab = ref.watch(cockpitTabProvider);
+  final clusterPage = ref.watch(cockpitClusterPageProvider);
+  final uiStyle = ref.watch(cockpitUiStyleProvider);
+  final isUsbTransport = ref.watch(
+    obdConnectionModeProvider.select((s) => s.isUsbTransport),
+  );
+  final galaEnabled = ref.watch(
+    appSettingsProvider.select((s) => s.speedAutoVolume.enabled),
+  );
+  final speedSourceMode = ref.watch(
+    appSettingsProvider.select((s) => s.speedSourceMode),
+  );
+  final rsSlotOverrides = uiStyle.isRetroRs
+      ? ref.watch(rsReadoutSlotsProvider)
+      : const <String, RsMetricId>{};
+  final cockpitLayout = ref.watch(
+    appSettingsProvider.select((s) => s.cockpitLayout),
+  );
+  final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
+
+  final resolved = resolveObdPollingConfig(
+    activeTab: activeTab,
+    clusterPage: clusterPage,
+    uiStyle: uiStyle,
+    isUsbTransport: isUsbTransport,
+    rsSlotOverrides: rsSlotOverrides,
+    cockpitLayout: cockpitLayout,
+    galaEnabled: galaEnabled,
+    speedSourceMode: speedSourceMode,
+  );
 
   Future.microtask(() {
     obdNotifier.updatePollingProfile(
-      nextProfile,
+      resolved.profile,
       includeExtendedPids: true,
-      extraPriorityPids: extraPriorityPids,
+      extraPriorityPids: resolved.extraPriorityPids,
     );
   });
 });
@@ -248,6 +300,7 @@ class _CockpitDashboardScreenState
     final barsHidden = ref.watch(cockpitBarsHiddenProvider);
     ref.watch(blackboxRealtimeProvider);
     ref.watch(obdPollingProfileSyncProvider);
+    ref.watch(speedAutoVolumeProvider);
     ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
     ref.watch(tripSessionProvider.select((s) => s.startedAt));
     ref.watch(drivingEcoProvider.select((s) => s.hasSamples));

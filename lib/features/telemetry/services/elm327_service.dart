@@ -6,11 +6,13 @@ import 'renault_kwp_native.dart';
 
 export 'renault_kwp_native.dart';
 
-/// Perfil dinámico de sondeo K-Line (10.4 kbps) para evitar saturar el bus Bluetooth:
-/// - `rpmOnly`: 100% del ancho de banda a RPM (`010C1`) cuando el piloto ve el tacómetro.
+/// Perfil dinámico de sondeo K-Line (10.4 kbps):
+/// - Sobre **Bluetooth**, optimiza el ancho de banda compartido con audio A2DP (`backgroundMinimal` en pestañas secundarias).
+/// - Sobre **USB Serial**, mantiene sondeo continuo (`rsMonitorFast`) en todas las pestañas sin pausar la telemetría.
+/// - `rpmOnly`: prioriza RPM (`010C1`) en el tacómetro (en USB refresca velocidad y refrigerante más rápido).
 /// - `engineParameters`: 0% RPM; dedica el bus únicamente a los mini-gauges del motor F4R.
-/// - `rsMonitorFast`: alterna RPM rápido (`010C1`) con velocidad, TPS y refrigerante para R.S. Monitor.
-/// - `backgroundMinimal`: carga mínima en pestañas secundarias (solo velocidad `010D` lenta para odómetro).
+/// - `rsMonitorFast`: alterna RPM rápido (`010C1`) con velocidad, TPS, refrigerante y slots extra.
+/// - `backgroundMinimal`: carga mínima para coexistencia Bluetooth A2DP en pestañas secundarias (solo `010D` lento).
 enum ObdPollingProfile {
   rpmOnly,
   engineParameters,
@@ -1428,10 +1430,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             _emitCurrentFrame();
           }
 
+          final coolantIntervalSec =
+              _activeTransport == ObdTransportType.usb ? 12 : 25;
           if (DateTime.now()
                   .difference(lastCoolantRefreshInRpmMode)
                   .inSeconds >=
-              25) {
+              coolantIntervalSec) {
             lastCoolantRefreshInRpmMode = DateTime.now();
             final rawTemp = await _sendCommandSerialized(
               _pidCmd('0105'),
@@ -1447,10 +1451,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             }
           }
 
+          final speedIntervalMs =
+              _activeTransport == ObdTransportType.usb ? 1000 : 2500;
           if (DateTime.now()
                   .difference(lastSpeedRefreshInRpmMode)
                   .inMilliseconds >=
-              2500) {
+              speedIntervalMs) {
             lastSpeedRefreshInRpmMode = DateTime.now();
             final rawSpd = await _sendCommandSerialized(
               _pidCmd('010D'),

@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.12.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.13.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -35,6 +35,9 @@
 ### `MULTIMEDIA`: Audio del Sistema y Pantallas Automotrices
 
 - **Integración con `MediaSessionManager`**: mediante `RsMediaNotificationListenerService` y respaldo por *broadcasts* (Spotify / Android Music), muestra carátula de fondo, título, artista, barra de progreso interactiva (`seekTo`), Shuffle, Repeat y controles ampliados de conducción en pantalla única sin desplazamiento vertical.
+- **Volumen automático por velocidad (GALA / SDVC)**: compensación global en todas las pestañas basada en la fuente global de velocidad (`OBD-II` o `GPS`), con suavizado EMA, histéresis, cooldown, respeto a cambios manuales del usuario y protección ante `ATT` / silencio.
+- **Gestos táctiles con HUD temporal**: deslizar izquierda/derecha cambia de pista (`next`/`previous`), deslizar vertical en mitad izquierda ajusta brillo de ventana (`window.attributes.screenBrightness`, sin `WRITE_SETTINGS`), deslizar vertical en mitad derecha ajusta volumen y doble toque alterna `Play/Pausa`.
+- **Visualizador de espectro integrado**: sin permiso `RECORD_AUDIO`, con modo de ladrillos LCD retro en R.S. Monitor y barras degradadas con *peak-hold* en RS Modern (`Ticker` detenido en pausa para 0 % CPU).
 - **Control de volumen multi-backend con detección automática**: soporta estrategias `Automático`, `Estándar Android (Silencioso)`, `Pantalla Automotriz (MCU / Híbrido)` compatible con buses FYT (`com.syu.ms`), `CarAudioManager` y teclas físicas SWC, así como `Panel del Sistema` nativo.
 - **Flexibilidad en cabina**: permite ocultar la barra de volumen desde Ajustes si una unidad principal gestiona el audio únicamente por hardware, e incluye botón `ATT` para atenuar el volumen un **75 %** y restaurar el nivel anterior con un toque.
 
@@ -56,7 +59,8 @@
 - **Modo Turbo USB / STN y optimización FTDI**: baja la latencia FTDI a `1 ms`, omite drenajes redundantes en puerto limpio, eleva dinámicamente el enlace UART de chips STN/vLinker a `500000` bps (`STSBR` volátil post-`ATZ`), calibra de forma segura el intervalo `P3` KWP2000 (`STPTRQ` `20 ms` / `12 ms` con respaldo automático a `56 ms`) y muestra la tasa real en `HZ` sobre el monitor serial.
 - **Motor y escáner de bloques nativos Renault (KWP2000 Servicio `21 xx`)**: identifica ECUs vía `21 80`, permite escanear bloques `21 xx` (con respaldo de encabezado físico `81 7A F1` y copia del reporte) y habilita lectura agrupada únicamente cuando los valores coinciden contra OBD-II Modo 01.
 - **Interruptor maestro `ECU ON / OFF`**: cierra el puerto USB Serial o el socket RFCOMM SPP al instante cuando no se utiliza telemetría.
-- **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`).
+- **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`), manteniendo telemetría continua `rsMonitorFast` en todas las pestañas sobre **USB Serial** y reservando `backgroundMinimal` únicamente para coexistencia A2DP sobre **Bluetooth**.
+- **Fuente global de velocidad (`OBD-II` / `GPS`)**: configurable en **Ajustes -> OBD-II y Conexión** y aplicada de forma unificada en Cockpit, R.S. Monitor, marchas JC5, Driving Eco², `0-100 km/h`, viaje, odómetro, Track y GALA.
 - **Telemetría, DTCs y terminal**: lectura de PIDs Modo 01 (`010C`, `010D`, `0105`, `010F`, `0111`, `010B`, `010E`, `0104`, `0142` / `ATRV`, `01A6`, `0131`), lectura y borrado de códigos de falla (Modos 03 y 04), monitor serial KWP2000 en vivo y Simulador **F4R 736**.
 
 ### `BLACKBOX`: Historial de Sesiones en Nube y Local
@@ -190,7 +194,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias (56 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (62 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro y gestos multimedia, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

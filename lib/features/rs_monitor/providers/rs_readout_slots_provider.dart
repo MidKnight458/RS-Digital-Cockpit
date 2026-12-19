@@ -4,8 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
+import '../../settings/models/app_settings_models.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/providers/vehicle_speed_provider.dart';
 import '../../telemetry/services/elm327_service.dart';
 import 'rs_trip_session_provider.dart';
 
@@ -144,6 +146,7 @@ class RsMetricCatalog {
     required ObdTelemetryFrame? frame,
     required bool obdActive,
     bool isUsbTransport = false,
+    SpeedSourceMode speedSourceMode = SpeedSourceMode.obd,
     required GForceTelemetryState gState,
     required ZeroToHundredSprintState sprint,
     required TripSessionState trip,
@@ -159,24 +162,23 @@ class RsMetricCatalog {
     final gpsSpeedKmh = track.hasRealGpsFix
         ? (track.currentSpeedMps * 3.6).clamp(0.0, 320.0)
         : null;
-    final obdSpeedKmh =
-        (liveSignal && f.speedKmh > 0) ? f.speedKmh.toDouble() : null;
-    final effectiveSpeedKmh = obdSpeedKmh ??
-        gpsSpeedKmh ??
-        (liveSignal ? f.speedKmh.toDouble() : null);
+    final resolvedSpeed = resolveVehicleSpeed(
+      sourceMode: speedSourceMode,
+      frame: f,
+      obdActive: obdActive,
+      gpsSpeedKmh: gpsSpeedKmh,
+    );
+    final effectiveSpeedKmh = resolvedSpeed.speedKmh;
 
     String numText(double? v, int digits) =>
         v != null && v.isFinite ? v.toStringAsFixed(digits) : '--';
 
     switch (metric) {
       case RsMetricId.speedKmh:
-        final speedSource = obdSpeedKmh != null
-            ? obdSourceText
-            : (gpsSpeedKmh != null
-                ? 'GPS'
-                : (liveSignal
-                    ? obdSourceText
-                    : l10n.pick('SIN SEÑAL', 'NO SIGNAL')));
+        final speedSource = resolvedSpeed.localizedSourceLabel(
+          l10n,
+          isUsbTransport: isUsbTransport,
+        );
         return RsEvaluatedMetric(
           id: metric,
           valueText: numText(effectiveSpeedKmh, 0),
@@ -188,7 +190,7 @@ class RsMetricCatalog {
           tripPeak: tripStat?.samples != null && tripStat!.samples > 0
               ? tripStat.max
               : null,
-          available: effectiveSpeedKmh != null,
+          available: resolvedSpeed.hasSignal,
           sourceLabel: speedSource,
         );
       case RsMetricId.rpm:
@@ -232,10 +234,15 @@ class RsMetricCatalog {
         );
       case RsMetricId.gear:
         final speedForGear = effectiveSpeedKmh?.round() ?? 0;
+        final useGpsGear =
+            speedSourceMode == SpeedSourceMode.gps && f?.isSimulator != true;
         final g = liveSignal
-            ? (f.estimatedGear > 0
-                ? f.estimatedGear
-                : Sirius34KwpParser.estimateGearJc5129(f.rpm, speedForGear))
+            ? (useGpsGear
+                ? Sirius34KwpParser.estimateGearJc5129(f.rpm, speedForGear)
+                : (f.estimatedGear > 0
+                    ? f.estimatedGear
+                    : Sirius34KwpParser.estimateGearJc5129(
+                        f.rpm, speedForGear)))
             : 0;
         return RsEvaluatedMetric(
           id: metric,

@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
 import '../providers/rs_readout_slots_provider.dart';
@@ -754,11 +755,15 @@ class _RsHoldableReadingCardState extends ConsumerState<RsHoldableReadingCard>
     final trip = ref.watch(tripSessionProvider);
     final track = ref.watch(trackMapTelemetryProvider);
 
+    final speedSourceMode = ref.watch(
+      appSettingsProvider.select((s) => s.speedSourceMode),
+    );
     final evaluated = RsMetricCatalog.evaluate(
       metric: activeMetric,
       frame: frame,
       obdActive: obdActive,
       isUsbTransport: obdAdapter.isUsbTransport,
+      speedSourceMode: speedSourceMode,
       gState: gState,
       sprint: sprint,
       trip: trip,
@@ -836,6 +841,7 @@ Future<void> showRsMetricPickerDialog(
   final sprint = ref.read(zeroToHundredSprintProvider);
   final trip = ref.read(tripSessionProvider);
   final track = ref.read(trackMapTelemetryProvider);
+  final speedSourceMode = ref.read(appSettingsProvider).speedSourceMode;
 
   await showDialog<void>(
     context: context,
@@ -851,6 +857,7 @@ Future<void> showRsMetricPickerDialog(
               frame: frame,
               obdActive: obdActive,
               isUsbTransport: obdAdapter.isUsbTransport,
+              speedSourceMode: speedSourceMode,
               gState: gState,
               sprint: sprint,
               trip: trip,

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
+import '../../settings/models/app_settings_models.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
 import '../../telemetry/services/elm327_service.dart';
@@ -255,15 +257,23 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
     }
   }
 
-  void ingestVehicleSample(ObdTelemetryFrame frame, {DateTime? now}) {
+  void ingestVehicleSample(
+    ObdTelemetryFrame frame, {
+    DateTime? now,
+    SpeedSourceMode? speedSourceOverride,
+  }) {
     if (!frame.isSimulator &&
         frame.rpm <= 0.0 &&
         frame.batteryVolts <= 0.0 &&
         frame.speedKmh <= 0) {
       return;
     }
+    final mode =
+        speedSourceOverride ?? ref.read(appSettingsProvider).speedSourceMode;
+    final useObdSpeed = frame.isSimulator || mode == SpeedSourceMode.obd;
     final ts = now ?? frame.timestamp;
-    final hasRealActivity = frame.rpm > 400.0 || frame.speedKmh >= 5;
+    final hasRealActivity =
+        frame.rpm > 400.0 || (useObdSpeed && frame.speedKmh >= 5);
     if (hasRealActivity) {
       if (_lastActiveDriveAt != null &&
           ts.difference(_lastActiveDriveAt!) >= kSleepInactivityResetDuration) {
@@ -285,12 +295,14 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       );
     }
 
-    if (frame.speedKmh > 0) {
-      _lastNonZeroObdSpeedAt = ts;
-      acc('speedKmh', frame.speedKmh.toDouble());
-    } else if (_lastGpsSpeedSampleAt == null ||
-        ts.difference(_lastGpsSpeedSampleAt!).inSeconds >= 3) {
-      acc('speedKmh', 0.0);
+    if (useObdSpeed) {
+      if (frame.speedKmh > 0) {
+        _lastNonZeroObdSpeedAt = ts;
+        acc('speedKmh', frame.speedKmh.toDouble());
+      } else if (_lastGpsSpeedSampleAt == null ||
+          ts.difference(_lastGpsSpeedSampleAt!).inSeconds >= 3) {
+        acc('speedKmh', 0.0);
+      }
     }
     acc('rpm', frame.rpm);
     acc('throttleTps', frame.throttleTps);
@@ -310,8 +322,14 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
 
   /// Complementa la estadística de velocidad de viaje con GPS cuando la ECU
   /// no reporta el PID `010D` (p. ej. Sirius 34 / vehículos sin señal VSS OBD).
-  void ingestGpsSpeedKmh(double speedKmh, {DateTime? now}) {
+  void ingestGpsSpeedKmh(
+    double speedKmh, {
+    DateTime? now,
+    SpeedSourceMode? speedSourceOverride,
+  }) {
     if (!speedKmh.isFinite || speedKmh < 0) return;
+    final mode =
+        speedSourceOverride ?? ref.read(appSettingsProvider).speedSourceMode;
     final ts = now ?? DateTime.now();
     if (speedKmh >= 5.0) {
       if (_lastActiveDriveAt != null &&
@@ -320,8 +338,10 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       }
       _lastActiveDriveAt = ts;
     }
-    if (_lastNonZeroObdSpeedAt != null &&
-        ts.difference(_lastNonZeroObdSpeedAt!).inSeconds < 3) {
+    if (mode == SpeedSourceMode.obd &&
+        (_wasEcuReady ||
+            (_lastNonZeroObdSpeedAt != null &&
+                ts.difference(_lastNonZeroObdSpeedAt!).inSeconds < 3))) {
       return;
     }
     final dtSec = _lastGpsSpeedSampleAt == null

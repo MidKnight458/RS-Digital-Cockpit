@@ -15,6 +15,9 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_no
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/multimedia/multimedia_hub_screen.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/multimedia/multimedia_spectrum_widget.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/multimedia/speed_auto_volume_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_driving_eco_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_readout_slots_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/rs_monitor/providers/rs_trip_session_provider.dart';
@@ -26,6 +29,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/models/app_s
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/settings/providers/app_settings_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/models/obd_telemetry_frame.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/providers/telemetry_providers.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/providers/vehicle_speed_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/cabin_audio_alert_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/telemetry/services/elm327_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/vehicle_garage/models/vehicle_garage_models.dart';
@@ -1033,7 +1037,8 @@ void main() {
         hasRealGpsFix: true,
         currentSpeedMps: 20.0, // 72.0 km/h GPS real
       );
-      final frameNoObdSpeed = ObdTelemetryFrame.initial().copyWith(
+      final frameNoObdSpeed =
+          ObdTelemetryFrame.initial(isSimulator: false).copyWith(
         rpm: 3730.0,
         speedKmh: 0,
         estimatedGear: 0,
@@ -2756,5 +2761,516 @@ void main() {
       expect(polled.any((c) => c.startsWith('010E')), isTrue);
       await ds.disconnect();
     });
+
+    test(
+        'AppSettingsState serializa velocidad global, GALA, gestos y visualizador de forma retrocompatible',
+        () {
+      final legacy = AppSettingsState.fromJson(<String, dynamic>{
+        'performanceMode': true,
+      });
+      expect(legacy.speedSourceMode, equals(SpeedSourceMode.obd));
+      expect(legacy.speedAutoVolume.enabled, isFalse);
+      expect(
+        legacy.speedAutoVolume.sensitivity,
+        equals(SpeedVolumeSensitivity.medium),
+      );
+      expect(legacy.speedAutoVolume.activationSpeedKmh, equals(40));
+      expect(legacy.multimediaGesturesEnabled, isTrue);
+      expect(legacy.multimediaVisualizerEnabled, isTrue);
+
+      final custom = legacy.copyWith(
+        speedSourceMode: SpeedSourceMode.gps,
+        speedAutoVolume: const SpeedAutoVolumeSettings(
+          enabled: true,
+          sensitivity: SpeedVolumeSensitivity.high,
+          activationSpeedKmh: 95,
+        ).normalized(),
+        multimediaGesturesEnabled: false,
+        multimediaVisualizerEnabled: false,
+      );
+      final roundTrip = AppSettingsState.fromJson(custom.toJson());
+      expect(roundTrip.speedSourceMode, equals(SpeedSourceMode.gps));
+      expect(roundTrip.speedAutoVolume.enabled, isTrue);
+      expect(
+        roundTrip.speedAutoVolume.sensitivity,
+        equals(SpeedVolumeSensitivity.high),
+      );
+      expect(roundTrip.speedAutoVolume.activationSpeedKmh, equals(80));
+      expect(roundTrip.multimediaGesturesEnabled, isFalse);
+      expect(roundTrip.multimediaVisualizerEnabled, isFalse);
+    });
+
+    test(
+        'resolveVehicleSpeed y proveedores propagan SpeedSourceMode.gps vs SpeedSourceMode.obd globalmente',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final t0 = DateTime(2026, 12, 19, 14, 0, 0);
+      final obdFrame = ObdTelemetryFrame(
+        rpm: 2920,
+        speedKmh: 95,
+        throttleTps: 18,
+        engineLoad: 30,
+        timingAdvance: 14,
+        intakeMapKpa: 45,
+        coolantTempC: 88,
+        intakeAirTempC: 24,
+        batteryVolts: 14.1,
+        estimatedGear: 5,
+        vvtDephaserActive: false,
+        kLineHz: 10,
+        activeProtocol: 'ISO 14230-4 KWP',
+        isSimulator: false,
+        timestamp: t0,
+      );
+
+      final resolvedGps = resolveVehicleSpeed(
+        sourceMode: SpeedSourceMode.gps,
+        frame: obdFrame,
+        obdActive: true,
+        gpsSpeedKmh: 40.0,
+      );
+      expect(resolvedGps.isGps, isTrue);
+      expect(resolvedGps.isObd, isFalse);
+      expect(resolvedGps.speedKmh, closeTo(40.0, 0.01));
+
+      final resolvedGpsNoFix = resolveVehicleSpeed(
+        sourceMode: SpeedSourceMode.gps,
+        frame: obdFrame,
+        obdActive: true,
+        gpsSpeedKmh: null,
+      );
+      expect(resolvedGpsNoFix.hasSignal, isFalse);
+
+      final resolvedObd = resolveVehicleSpeed(
+        sourceMode: SpeedSourceMode.obd,
+        frame: obdFrame,
+        obdActive: true,
+        gpsSpeedKmh: 40.0,
+      );
+      expect(resolvedObd.isObd, isTrue);
+      expect(resolvedObd.speedKmh, closeTo(95.0, 0.01));
+
+      const trackGps = TrackMapTelemetryState(
+        currentGpsPosition: LatLng(20.6597, -103.3496),
+        hasRealGpsFix: true,
+        currentSpeedMps: 40.0 / 3.6,
+      );
+      const l10n = AppL10n(Locale('es'));
+      final evalSpeedGps = RsMetricCatalog.evaluate(
+        metric: RsMetricId.speedKmh,
+        frame: obdFrame,
+        obdActive: true,
+        speedSourceMode: SpeedSourceMode.gps,
+        gState: const GForceTelemetryState(),
+        sprint: const ZeroToHundredSprintState(),
+        trip: TripSessionState.initial(now: t0),
+        track: trackGps,
+        l10n: l10n,
+      );
+      expect(evalSpeedGps.valueText, equals('40'));
+      expect(evalSpeedGps.sourceLabel, equals('GPS'));
+
+      final evalGearGps = RsMetricCatalog.evaluate(
+        metric: RsMetricId.gear,
+        frame: obdFrame,
+        obdActive: true,
+        speedSourceMode: SpeedSourceMode.gps,
+        gState: const GForceTelemetryState(),
+        sprint: const ZeroToHundredSprintState(),
+        trip: TripSessionState.initial(now: t0),
+        track: trackGps,
+        l10n: l10n,
+      );
+      // 40 km/h @ 2920 RPM corresponde a 2da en JC5-129, ignorando el estimatedGear=5 OBD
+      expect(evalGearGps.valueText, equals('2'));
+
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      eco.ingestTelemetrySample(
+        frame: obdFrame,
+        obdActive: true,
+        gpsSpeedKmh: 40.0,
+        speedSourceMode: SpeedSourceMode.gps,
+        now: t0,
+      );
+      expect(
+          container.read(drivingEcoProvider).liveSpeedKmh, closeTo(40.0, 0.1));
+      expect(container.read(drivingEcoProvider).activeSourceLabel,
+          equals('OBD+GPS'));
+
+      final trip = container.read(tripSessionProvider.notifier);
+      trip.ingestVehicleSample(
+        obdFrame,
+        now: t0,
+        speedSourceOverride: SpeedSourceMode.gps,
+      );
+      expect(
+          container.read(tripSessionProvider).vehicleStats['speedKmh'], isNull);
+      trip.ingestGpsSpeedKmh(
+        42.0,
+        now: t0,
+        speedSourceOverride: SpeedSourceMode.gps,
+      );
+      expect(
+        container.read(tripSessionProvider).vehicleStats['speedKmh']?.max,
+        closeTo(42.0, 0.1),
+      );
+
+      final sprint = container.read(zeroToHundredSprintProvider.notifier);
+      sprint.ingestSpeedSample(
+        0.0,
+        now: t0,
+        isObd: false,
+        speedSourceOverride: SpeedSourceMode.gps,
+      );
+      sprint.ingestSpeedSample(
+        110.0,
+        now: t0.add(const Duration(seconds: 1)),
+        isObd: true,
+        speedSourceOverride: SpeedSourceMode.gps,
+      );
+      expect(
+        container.read(zeroToHundredSprintProvider).liveSpeedKmh,
+        closeTo(0.0, 0.1),
+      );
+      sprint.ingestSpeedSample(
+        35.0,
+        now: t0.add(const Duration(seconds: 2)),
+        isObd: false,
+        speedSourceOverride: SpeedSourceMode.gps,
+      );
+      expect(
+        container.read(zeroToHundredSprintProvider).liveSpeedKmh,
+        closeTo(35.0, 0.1),
+      );
+      expect(
+          container.read(zeroToHundredSprintProvider).usingObdSpeed, isFalse);
+    });
+
+    test(
+        'SpeedAutoVolumeController aplica rampa suave, respeta override manual, mute/ATT y retorno al frenar',
+        () {
+      final ctrl = SpeedAutoVolumeController();
+      const settings = SpeedAutoVolumeSettings(
+        enabled: true,
+        sensitivity: SpeedVolumeSensitivity.high,
+        activationSpeedKmh: 40,
+      );
+      final t0 = DateTime(2026, 12, 19, 15, 0, 0);
+      var currentStep = 8;
+      const maxStep = 15;
+
+      // Arranque a 120 km/h: debe subir suavemente de 1 en 1 respetando cooldown
+      var totalUp = 0;
+      for (var i = 0; i < 16; i++) {
+        final d = ctrl.evaluate(
+          speedKmh: 120.0,
+          hasSpeedSignal: true,
+          settings: settings,
+          currentSystemStep: currentStep,
+          maxStep: maxStep,
+          isMuted: false,
+          isAttenuated: false,
+          now: t0.add(Duration(seconds: i)),
+        );
+        if (d.stepDelta != 0) {
+          currentStep = (currentStep + d.stepDelta).clamp(0, maxStep);
+          totalUp += d.stepDelta;
+        }
+      }
+      expect(totalUp, greaterThanOrEqualTo(2));
+      expect(ctrl.appliedBoostSteps, equals(totalUp));
+
+      // Bloqueado en ATT o mute
+      final mutedDecision = ctrl.evaluate(
+        speedKmh: 120.0,
+        hasSpeedSignal: true,
+        settings: settings,
+        currentSystemStep: currentStep,
+        maxStep: maxStep,
+        isMuted: true,
+        isAttenuated: false,
+        now: t0.add(const Duration(seconds: 20)),
+      );
+      expect(mutedDecision.stepDelta, equals(0));
+
+      final attDecision = ctrl.evaluate(
+        speedKmh: 120.0,
+        hasSpeedSignal: true,
+        settings: settings,
+        currentSystemStep: currentStep,
+        maxStep: maxStep,
+        isMuted: false,
+        isAttenuated: true,
+        now: t0.add(const Duration(seconds: 21)),
+      );
+      expect(attDecision.stepDelta, equals(0));
+
+      // Usuario baja el volumen manualmente: se detecta override y no pelea durante gracia
+      final manualStep = (currentStep - 2).clamp(1, maxStep);
+      currentStep = manualStep;
+      final afterManual = ctrl.evaluate(
+        speedKmh: 120.0,
+        hasSpeedSignal: true,
+        settings: settings,
+        currentSystemStep: currentStep,
+        maxStep: maxStep,
+        isMuted: false,
+        isAttenuated: false,
+        now: t0.add(const Duration(seconds: 25)),
+      );
+      expect(afterManual.manualOverrideDetected, isTrue);
+      expect(afterManual.stepDelta, equals(0));
+
+      // Al frenar a 0 km/h o perder señal, regresa los pasos aplicados
+      var stepDownTotal = 0;
+      for (var i = 26; i < 55; i++) {
+        final d = ctrl.evaluate(
+          speedKmh: 0.0,
+          hasSpeedSignal: false,
+          settings: settings,
+          currentSystemStep: currentStep,
+          maxStep: maxStep,
+          isMuted: false,
+          isAttenuated: false,
+          now: t0.add(Duration(seconds: i)),
+        );
+        if (d.stepDelta != 0) {
+          currentStep = (currentStep + d.stepDelta).clamp(0, maxStep);
+          stepDownTotal += d.stepDelta;
+        }
+      }
+      expect(stepDownTotal, lessThan(0));
+      expect(ctrl.appliedBoostSteps, equals(0));
+    });
+
+    test(
+        'resolveObdPollingConfig mantiene rsMonitorFast continuo en USB y protege BT A2DP en pestanas secundarias',
+        () {
+      const layout = CockpitLayoutConfig.classicRs;
+      final usbMedia = resolveObdPollingConfig(
+        activeTab: CockpitSectionTab.multimediaHub,
+        clusterPage: CockpitClusterPage.rpmOnly,
+        uiStyle: CockpitUiStyle.modern,
+        isUsbTransport: true,
+        rsSlotOverrides: const <String, RsMetricId>{},
+        cockpitLayout: layout,
+        galaEnabled: false,
+        speedSourceMode: SpeedSourceMode.obd,
+      );
+      expect(usbMedia.profile, equals(ObdPollingProfile.rsMonitorFast));
+
+      final usbRetroSettings = resolveObdPollingConfig(
+        activeTab: CockpitSectionTab.settingsHub,
+        clusterPage: CockpitClusterPage.rpmOnly,
+        uiStyle: CockpitUiStyle.rsMonitor,
+        isUsbTransport: true,
+        rsSlotOverrides: const <String, RsMetricId>{
+          'slot_a': RsMetricId.intakeMapKpa,
+        },
+        cockpitLayout: layout,
+        galaEnabled: false,
+        speedSourceMode: SpeedSourceMode.obd,
+      );
+      expect(usbRetroSettings.profile, equals(ObdPollingProfile.rsMonitorFast));
+      expect(usbRetroSettings.extraPriorityPids, contains('010B'));
+
+      final btMedia = resolveObdPollingConfig(
+        activeTab: CockpitSectionTab.multimediaHub,
+        clusterPage: CockpitClusterPage.rpmOnly,
+        uiStyle: CockpitUiStyle.modern,
+        isUsbTransport: false,
+        rsSlotOverrides: const <String, RsMetricId>{},
+        cockpitLayout: layout,
+        galaEnabled: true,
+        speedSourceMode: SpeedSourceMode.obd,
+      );
+      expect(btMedia.profile, equals(ObdPollingProfile.backgroundMinimal));
+
+      final rpmWithGalaObd = resolveObdPollingConfig(
+        activeTab: CockpitSectionTab.cockpitHud,
+        clusterPage: CockpitClusterPage.rpmOnly,
+        uiStyle: CockpitUiStyle.modern,
+        isUsbTransport: false,
+        rsSlotOverrides: const <String, RsMetricId>{},
+        cockpitLayout: layout,
+        galaEnabled: true,
+        speedSourceMode: SpeedSourceMode.obd,
+      );
+      expect(rpmWithGalaObd.profile, equals(ObdPollingProfile.rpmOnly));
+      expect(rpmWithGalaObd.extraPriorityPids, contains('010D'));
+
+      final rpmWithGalaGps = resolveObdPollingConfig(
+        activeTab: CockpitSectionTab.cockpitHud,
+        clusterPage: CockpitClusterPage.rpmOnly,
+        uiStyle: CockpitUiStyle.modern,
+        isUsbTransport: false,
+        rsSlotOverrides: const <String, RsMetricId>{},
+        cockpitLayout: layout,
+        galaEnabled: true,
+        speedSourceMode: SpeedSourceMode.gps,
+      );
+      expect(rpmWithGalaGps.extraPriorityPids.contains('010D'), isFalse);
+    });
+
+    test('computeSpectrumBands responde a volumen y devuelve ceros en reposo',
+        () {
+      final silent = computeSpectrumBands(
+        barCount: 16,
+        timeSec: 1.2,
+        volumeGain: 0.0,
+        trackSeed: 42,
+      );
+      expect(silent.length, equals(16));
+      expect(silent.every((v) => v == 0.0), isTrue);
+
+      final loud = computeSpectrumBands(
+        barCount: 16,
+        timeSec: 1.2,
+        volumeGain: 0.9,
+        trackSeed: 42,
+      );
+      final quiet = computeSpectrumBands(
+        barCount: 16,
+        timeSec: 1.2,
+        volumeGain: 0.25,
+        trackSeed: 42,
+      );
+      expect(loud.length, equals(16));
+      expect(loud.every((v) => v >= 0.0 && v <= 1.0), isTrue);
+      final loudAvg = loud.reduce((a, b) => a + b) / loud.length;
+      final quietAvg = quiet.reduce((a, b) => a + b) / quiet.length;
+      expect(loudAvg, greaterThan(quietAvg));
+    });
+
+    testWidgets(
+        'MultimediaHubScreen renderiza espectro sin overflow y ejecuta gestos tactiles en RS Modern y R.S. Monitor',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const launcherChannel =
+          MethodChannel('com.renaultsport.clio172/launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final mediaCommands = <String>[];
+
+      messenger.setMockMethodCallHandler(
+        launcherChannel,
+        (MethodCall call) async {
+          if (call.method == 'getSystemMediaSession') {
+            return <String, dynamic>{
+              'hasPermission': true,
+              'hasActiveSession': true,
+              'title': 'Turbo Test Track',
+              'artist': 'RS Soundlab',
+              'album': 'Clio 172',
+              'durationMs': 180000,
+              'positionMs': 45000,
+              'isPlaying': true,
+              'sourcePackage': 'com.spotify.music',
+              'sourceAppName': 'Spotify',
+              'volume': <String, dynamic>{
+                'current': 8,
+                'max': 15,
+                'percent': 8 / 15.0,
+                'isMuted': false,
+                'isVolumeFixed': false,
+                'isHeadUnit': false,
+              },
+            };
+          }
+          if (call.method == 'sendMediaKey') {
+            final cmd = ((call.arguments as Map<dynamic, dynamic>?)?['command']
+                    as String?) ??
+                '';
+            mediaCommands.add(cmd);
+            return null;
+          }
+          if (call.method == 'getVolumeState' ||
+              call.method == 'adjustVolumeStep') {
+            return <String, dynamic>{
+              'current': 8,
+              'max': 15,
+              'percent': 8 / 15.0,
+              'isMuted': false,
+              'isVolumeFixed': false,
+              'isHeadUnit': false,
+            };
+          }
+          if (call.method == 'getWindowBrightness') return 0.7;
+          if (call.method == 'setWindowBrightness') {
+            return (call.arguments as Map<dynamic, dynamic>?)?['level'] ?? 0.7;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      for (final isRetro in <bool>[false, true]) {
+        mediaCommands.clear();
+        final theme =
+            isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme;
+        tester.view.physicalSize = const Size(1024, 600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              cockpitTabProvider.overrideWith(_TestMultimediaTabNotifier.new),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: MultimediaHubScreen(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(find.byType(MultimediaSpectrumWidget), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        final center = tester.getCenter(find.byType(Card).first);
+        final gestureOrigin = Offset(center.dx, center.dy - 90);
+
+        // Swipe izquierda (fuera del Slider) -> next
+        await tester.dragFrom(gestureOrigin, const Offset(-160, 0));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(mediaCommands, contains('next'));
+
+        // Swipe derecha (fuera del Slider) -> previous
+        await tester.dragFrom(gestureOrigin, const Offset(160, 0));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(mediaCommands, contains('previous'));
+
+        // Doble toque -> play_pause
+        await tester.tapAt(gestureOrigin);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(gestureOrigin);
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(mediaCommands, contains('play_pause'));
+      }
+    });
   });
+}
+
+class _TestMultimediaTabNotifier extends CockpitTabNotifier {
+  @override
+  CockpitSectionTab build() => CockpitSectionTab.multimediaHub;
 }

@@ -10,6 +10,8 @@ import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../rs_monitor/services/tactile_sound_service.dart';
 import '../settings/models/app_settings_models.dart';
 import '../settings/providers/app_settings_provider.dart';
+import 'multimedia_spectrum_widget.dart';
+import 'speed_auto_volume_provider.dart';
 
 enum MediaRepeatMode { off, all, one }
 
@@ -377,29 +379,33 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     } catch (_) {}
   }
 
-  /// Ajusta el volumen multimedia de forma adaptativa según el tipo de dispositivo.
-  Future<void> setTabletVolume(double nextPercent) async {
-    final clamped = nextPercent.clamp(0.0, 1.0);
-    state = state.copyWith(
-      volumePercent: clamped,
-      currentStep: (clamped * state.maxStep).round(),
-      isMuted: clamped == 0.0,
-      isAttenuated: false,
-    );
+  Future<double> readWindowBrightness() async {
     try {
-      await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'setVolume',
-        <String, dynamic>{
-          'percent': clamped,
-          'volumeMode': _currentVolumeModeValue,
-        },
-      );
+      final raw = await _channel.invokeMethod<num>('getWindowBrightness');
+      if (raw != null && raw.isFinite) {
+        return raw.toDouble().clamp(0.06, 1.0);
+      }
     } catch (_) {}
+    return 0.7;
   }
 
-  Future<void> adjustVolumeStep(int delta) async {
-    HapticFeedback.selectionClick();
-    state = state.copyWith(isAttenuated: false);
+  Future<double> setWindowBrightness(double level) async {
+    final clamped = level.clamp(0.06, 1.0);
+    try {
+      final raw = await _channel.invokeMethod<num>(
+        'setWindowBrightness',
+        <String, dynamic>{'level': clamped},
+      );
+      if (raw != null && raw.isFinite) {
+        return raw.toDouble().clamp(0.06, 1.0);
+      }
+    } catch (_) {}
+    return clamped;
+  }
+
+  /// Ajuste automático GALA sin hápticos ni sobrescribir la preferencia manual base.
+  Future<void> applyAutoVolumeDelta(int delta) async {
+    if (delta == 0) return;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'adjustVolumeStep',
@@ -415,6 +421,63 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
         final pct = (raw['percent'] as num?)?.toDouble() ?? state.volumePercent;
         final isFixed = (raw['isVolumeFixed'] as bool?) ?? state.isVolumeFixed;
         final isHu = (raw['isHeadUnit'] as bool?) ?? state.isHeadUnitVolume;
+        final isMuted = (raw['isMuted'] as bool?) ?? state.isMuted;
+        state = state.copyWith(
+          currentStep: current,
+          maxStep: max,
+          volumePercent: pct.clamp(0.0, 1.0),
+          isMuted: isMuted,
+          isVolumeFixed: isFixed,
+          isHeadUnitVolume: isHu,
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Ajusta el volumen multimedia de forma adaptativa según el tipo de dispositivo.
+  Future<void> setTabletVolume(double nextPercent) async {
+    final clamped = nextPercent.clamp(0.0, 1.0);
+    final nextStep = (clamped * state.maxStep).round();
+    state = state.copyWith(
+      volumePercent: clamped,
+      currentStep: nextStep,
+      isMuted: clamped == 0.0,
+      isAttenuated: false,
+    );
+    ref
+        .read(speedAutoVolumeProvider.notifier)
+        .notifyManualVolumeChange(nextStep, state.maxStep);
+    try {
+      await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'setVolume',
+        <String, dynamic>{
+          'percent': clamped,
+          'volumeMode': _currentVolumeModeValue,
+        },
+      );
+    } catch (_) {}
+  }
+
+  Future<void> adjustVolumeStep(int delta) async {
+    HapticFeedback.selectionClick();
+    state = state.copyWith(isAttenuated: false);
+    final fallbackStep = (state.currentStep + delta)
+        .clamp(0, state.maxStep > 0 ? state.maxStep : 15);
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'adjustVolumeStep',
+        <String, dynamic>{
+          'delta': delta,
+          'toggleMute': false,
+          'volumeMode': _currentVolumeModeValue,
+        },
+      );
+      if (raw != null) {
+        final current = (raw['current'] as num?)?.toInt() ?? fallbackStep;
+        final max = (raw['max'] as num?)?.toInt() ?? state.maxStep;
+        final pct = (raw['percent'] as num?)?.toDouble() ?? state.volumePercent;
+        final isFixed = (raw['isVolumeFixed'] as bool?) ?? state.isVolumeFixed;
+        final isHu = (raw['isHeadUnit'] as bool?) ?? state.isHeadUnitVolume;
         state = state.copyWith(
           currentStep: current,
           maxStep: max,
@@ -422,8 +485,21 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
           isVolumeFixed: isFixed,
           isHeadUnitVolume: isHu,
         );
+      } else {
+        final max = state.maxStep > 0 ? state.maxStep : 15;
+        state = state.copyWith(
+          currentStep: fallbackStep,
+          volumePercent: (fallbackStep / max).clamp(0.0, 1.0),
+        );
       }
-    } catch (_) {}
+      ref
+          .read(speedAutoVolumeProvider.notifier)
+          .notifyManualVolumeChange(state.currentStep, state.maxStep);
+    } catch (_) {
+      ref
+          .read(speedAutoVolumeProvider.notifier)
+          .notifyManualVolumeChange(state.currentStep, state.maxStep);
+    }
   }
 
   /// Botón **ATT** al lado izquierdo:
@@ -465,6 +541,9 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
         maxStep: maxStep,
         isMuted: targetStep == 0,
       );
+      ref
+          .read(speedAutoVolumeProvider.notifier)
+          .notifyManualVolumeChange(targetStep, maxStep);
       try {
         await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'setVolume',
@@ -485,6 +564,9 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
         currentStep: restoredStep,
         isMuted: restoredStep == 0,
       );
+      ref
+          .read(speedAutoVolumeProvider.notifier)
+          .notifyManualVolumeChange(restoredStep, maxStep);
       try {
         await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'setVolume',
@@ -523,6 +605,16 @@ class MultimediaHubScreen extends ConsumerWidget {
     final showVolumeBar = ref.watch(
       appSettingsProvider.select((s) => s.showMultimediaVolumeBar),
     );
+    final gesturesEnabled = ref.watch(
+      appSettingsProvider.select((s) => s.multimediaGesturesEnabled),
+    );
+    final visualizerEnabled = ref.watch(
+      appSettingsProvider.select((s) => s.multimediaVisualizerEnabled),
+    );
+    final cap30Fps = ref.watch(
+      appSettingsProvider.select((s) => s.effective30FpsCap),
+    );
+    final galaState = ref.watch(speedAutoVolumeProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -532,6 +624,10 @@ class MultimediaHubScreen extends ConsumerWidget {
             state: mediaState,
             notifier: mediaNotifier,
             reduceGpuEffects: reduceGpuEffects,
+            cap30Fps: cap30Fps,
+            gesturesEnabled: gesturesEnabled,
+            visualizerEnabled: visualizerEnabled,
+            galaState: galaState,
           ),
         ),
         if (showVolumeBar) ...[
@@ -548,15 +644,23 @@ class MultimediaHubScreen extends ConsumerWidget {
   }
 }
 
-class _FullArtworkCenteredPlayerCard extends StatelessWidget {
+class _FullArtworkCenteredPlayerCard extends StatefulWidget {
   final MultimediaHubState state;
   final MultimediaHubNotifier notifier;
   final bool reduceGpuEffects;
+  final bool cap30Fps;
+  final bool gesturesEnabled;
+  final bool visualizerEnabled;
+  final SpeedAutoVolumeLiveState galaState;
 
   const _FullArtworkCenteredPlayerCard({
     required this.state,
     required this.notifier,
     required this.reduceGpuEffects,
+    required this.cap30Fps,
+    required this.gesturesEnabled,
+    required this.visualizerEnabled,
+    required this.galaState,
   });
 
   static String _formatMs(int ms) {
@@ -567,7 +671,57 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
   }
 
   @override
+  State<_FullArtworkCenteredPlayerCard> createState() =>
+      _FullArtworkCenteredPlayerCardState();
+}
+
+class _FullArtworkCenteredPlayerCardState
+    extends State<_FullArtworkCenteredPlayerCard> {
+  String? _hudLabel;
+  IconData? _hudIcon;
+  double? _hudProgress;
+  bool _hudVisible = false;
+  Timer? _hudHideTimer;
+
+  double _horizDragAccum = 0.0;
+  bool _vertIsBrightness = false;
+  double _brightnessLevel = 0.7;
+  double _vertVolAccum = 0.0;
+  bool _vertDidAdjust = false;
+  int _brightnessDragGen = 0;
+
+  @override
+  void dispose() {
+    _hudHideTimer?.cancel();
+    _hudHideTimer = null;
+    super.dispose();
+  }
+
+  void _showHud({
+    required String label,
+    required IconData icon,
+    double? progress,
+  }) {
+    _hudHideTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _hudLabel = label;
+      _hudIcon = icon;
+      _hudProgress = progress;
+      _hudVisible = true;
+    });
+    _hudHideTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        setState(() => _hudVisible = false);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final notifier = widget.notifier;
+    final reduceGpuEffects = widget.reduceGpuEffects;
     final l10n = context.l10n;
     final retro = RsRetroPalette.maybeOf(context);
     final primary = retro?.accent ?? Theme.of(context).colorScheme.primary;
@@ -579,57 +733,58 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 1. Fondo completo con el arte de la canción
-          if (state.albumArtBytes != null)
-            Image.memory(
-              state.albumArtBytes!,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-            )
-          else if (state.albumArtUri != null &&
-              (state.albumArtUri!.startsWith('http://') ||
-                  state.albumArtUri!.startsWith('https://')))
-            CachedNetworkImage(
-              imageUrl: state.albumArtUri!,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => _FallbackBackdrop(
-                primary: primary,
-                isDark: isDark,
-                retro: retro,
-              ),
-            )
-          else
-            _FallbackBackdrop(
-              primary: primary,
-              isDark: isDark,
-              retro: retro,
-            ),
+      child: LayoutBuilder(
+        builder: (context, cardConstraints) {
+          final maxW = cardConstraints.maxWidth;
+          final maxH = cardConstraints.maxHeight;
+          final isNarrow = maxW < 460;
+          final scale = (maxH / 430.0).clamp(0.54, 1.15);
+          final padH = isNarrow ? 14.0 : 26.0;
+          final padV = (12.0 * scale).clamp(6.0, 18.0);
+          final contentW = (maxW - padH * 2).clamp(240.0, 780.0);
+          final titleSize = (28.0 * scale).clamp(17.0, 32.0);
+          final artistSize = (14.5 * scale).clamp(11.0, 16.5);
+          final gapLg = (14.0 * scale).clamp(5.0, 20.0);
+          final gapSm = (8.0 * scale).clamp(4.0, 12.0);
+          final playSize = (96.0 * scale).clamp(54.0, 108.0);
+          final skipSize = (74.0 * scale).clamp(42.0, 82.0);
+          final auxSize = (60.0 * scale).clamp(36.0, 68.0);
+          final specHeight = (42.0 * scale).clamp(22.0, 50.0);
 
-          // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento / Retro)
-          _buildScrimLayer(isDark, retro),
+          final stackBody = Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Fondo completo con el arte de la canción
+              if (state.albumArtBytes != null)
+                Image.memory(
+                  state.albumArtBytes!,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                )
+              else if (state.albumArtUri != null &&
+                  (state.albumArtUri!.startsWith('http://') ||
+                      state.albumArtUri!.startsWith('https://')))
+                CachedNetworkImage(
+                  imageUrl: state.albumArtUri!,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => _FallbackBackdrop(
+                    primary: primary,
+                    isDark: isDark,
+                    retro: retro,
+                  ),
+                )
+              else
+                _FallbackBackdrop(
+                  primary: primary,
+                  isDark: isDark,
+                  retro: retro,
+                ),
 
-          // 3. Interfaz Centrada de Metadatos, Progreso y Controles (sin scroll; todo cabe en pantalla)
-          LayoutBuilder(
-            builder: (context, cardConstraints) {
-              final maxW = cardConstraints.maxWidth;
-              final maxH = cardConstraints.maxHeight;
-              final isNarrow = maxW < 460;
-              final scale = (maxH / 410.0).clamp(0.56, 1.15);
-              final padH = isNarrow ? 14.0 : 26.0;
-              final padV = (14.0 * scale).clamp(6.0, 18.0);
-              final contentW = (maxW - padH * 2).clamp(240.0, 780.0);
-              final titleSize = (30.0 * scale).clamp(18.0, 33.0);
-              final artistSize = (15.0 * scale).clamp(11.5, 17.0);
-              final gapLg = (18.0 * scale).clamp(6.0, 22.0);
-              final gapSm = (10.0 * scale).clamp(4.0, 14.0);
-              final playSize = (104.0 * scale).clamp(58.0, 112.0);
-              final skipSize = (80.0 * scale).clamp(46.0, 86.0);
-              final auxSize = (64.0 * scale).clamp(38.0, 70.0);
+              // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento / Retro)
+              _buildScrimLayer(isDark, retro, reduceGpuEffects),
 
-              return Center(
+              // 3. Interfaz Centrada de Metadatos, Espectro, Progreso y Controles (sin scroll; todo cabe en pantalla)
+              Center(
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: padH,
@@ -643,7 +798,7 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          // Fuente activa + botón de permiso si aún no se habilita
+                          // Fuente activa + badge GALA + botón de permiso si aún no se habilita
                           Wrap(
                             spacing: 10,
                             runSpacing: 6,
@@ -709,6 +864,37 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (widget.galaState.isBoosting)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: retro != null
+                                        ? retro.inverseBg
+                                        : primary.withValues(alpha: 0.22),
+                                    borderRadius: retro != null
+                                        ? BorderRadius.zero
+                                        : BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: retro?.ink ?? primary,
+                                      width: retro != null ? 1.5 : 1.2,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'GALA +${widget.galaState.appliedBoostSteps}',
+                                    style: retro != null
+                                        ? AppTheme.rsMatrixStyle(
+                                            fontSize: 11,
+                                            color: retro.inverseFg,
+                                          )
+                                        : AppTheme.telemetryNumericStyle(
+                                            fontSize: 11,
+                                            color: primary,
+                                          ),
+                                  ),
+                                ),
                               if (!state.hasMediaPermission)
                                 ElevatedButton.icon(
                                   style: retro != null
@@ -795,7 +981,32 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                                   ),
                           ),
 
-                          SizedBox(height: gapLg),
+                          if (widget.visualizerEnabled) ...[
+                            SizedBox(height: gapSm),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: contentW.clamp(220.0, 520.0),
+                              ),
+                              child: MultimediaSpectrumWidget(
+                                isActive: state.isPlaying &&
+                                    !state.isMuted &&
+                                    state.volumePercent > 0.01,
+                                volumePercent: state.volumePercent,
+                                isAttenuated: state.isAttenuated,
+                                trackSeed:
+                                    '${state.title}|${state.artist}'.hashCode,
+                                reduceGpuEffects: reduceGpuEffects,
+                                cap30Fps: widget.cap30Fps,
+                                primaryColor: primary,
+                                inkColor: inkColor,
+                                retro: retro,
+                                isDark: isDark,
+                                height: specHeight,
+                              ),
+                            ),
+                          ],
+
+                          SizedBox(height: gapSm),
 
                           // Barra de progreso interactiva centrada
                           SliderTheme(
@@ -839,14 +1050,16 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  _formatMs(state.positionMs),
+                                  _FullArtworkCenteredPlayerCard._formatMs(
+                                      state.positionMs),
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 13,
                                     color: mutedInkColor,
                                   ),
                                 ),
                                 Text(
-                                  _formatMs(state.durationMs),
+                                  _FullArtworkCenteredPlayerCard._formatMs(
+                                      state.durationMs),
                                   style: AppTheme.telemetryNumericStyle(
                                     fontSize: 13,
                                     color: mutedInkColor,
@@ -944,20 +1157,230 @@ class _FullArtworkCenteredPlayerCard extends StatelessWidget {
                               ],
                             ),
                           ),
+
+                          if (widget.gesturesEnabled) ...[
+                            SizedBox(height: gapSm),
+                            Text(
+                              l10n.pick(
+                                '<< >> PISTA · BRILLO | VOL · 2X PLAY',
+                                '<< >> TRACK · BRIGHT | VOL · 2X PLAY',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: retro != null
+                                  ? AppTheme.rsMatrixStyle(
+                                      fontSize: 10.0,
+                                      color: mutedInkColor.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                    )
+                                  : TextStyle(
+                                      fontSize: 10.0,
+                                      letterSpacing: 0.6,
+                                      fontWeight: FontWeight.w600,
+                                      color: mutedInkColor.withValues(
+                                        alpha: 0.68,
+                                      ),
+                                    ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                 ),
+              ),
+
+              // 4. HUD temporal de gestos (solo lectura, no intercepta toques)
+              if (_hudLabel != null)
+                IgnorePointer(
+                  child: Center(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 160),
+                      opacity: _hudVisible ? 1.0 : 0.0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: retro != null
+                              ? retro.bg.withValues(alpha: 0.94)
+                              : (isDark
+                                  ? const Color(0xE60F1115)
+                                  : const Color(0xE6FFFFFF)),
+                          borderRadius: retro != null
+                              ? BorderRadius.zero
+                              : BorderRadius.circular(14),
+                          border: Border.all(
+                            color: retro?.ink ?? primary,
+                            width: retro != null ? 2.0 : 1.4,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_hudIcon != null) ...[
+                                  Icon(
+                                    _hudIcon,
+                                    size: 20,
+                                    color: retro?.ink ?? primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Text(
+                                  _hudLabel!,
+                                  style: retro != null
+                                      ? AppTheme.rsMatrixStyle(
+                                          fontSize: 14,
+                                          color: retro.ink,
+                                        )
+                                      : AppTheme.renaultSportHeaderStyle(
+                                          fontSize: 14,
+                                          color: inkColor,
+                                        ),
+                                ),
+                              ],
+                            ),
+                            if (_hudProgress != null) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: 150,
+                                child: LinearProgressIndicator(
+                                  value: _hudProgress!.clamp(0.0, 1.0),
+                                  minHeight: 6,
+                                  borderRadius: retro != null
+                                      ? BorderRadius.zero
+                                      : BorderRadius.circular(4),
+                                  backgroundColor: retro != null
+                                      ? retro.line.withValues(alpha: 0.4)
+                                      : inkColor.withValues(alpha: 0.16),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    retro?.ink ?? primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+
+          if (!widget.gesturesEnabled) {
+            return stackBody;
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onDoubleTap: () {
+              TactileSoundHook.playTap();
+              unawaited(notifier.sendMediaTransportCommand('play_pause'));
+              _showHud(
+                label: state.isPlaying ? l10n.pick('PAUSA', 'PAUSE') : 'PLAY',
+                icon: state.isPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
               );
             },
-          ),
-        ],
+            onHorizontalDragStart: (_) {
+              _horizDragAccum = 0.0;
+            },
+            onHorizontalDragUpdate: (details) {
+              _horizDragAccum += details.delta.dx;
+            },
+            onHorizontalDragEnd: (details) {
+              final vx = details.primaryVelocity ?? 0.0;
+              if (_horizDragAccum <= -52.0 || vx <= -300.0) {
+                TactileSoundHook.playTap();
+                unawaited(notifier.sendMediaTransportCommand('next'));
+                _showHud(
+                  label: l10n.pick('>> SIGUIENTE', '>> NEXT'),
+                  icon: Icons.skip_next_rounded,
+                );
+              } else if (_horizDragAccum >= 52.0 || vx >= 300.0) {
+                TactileSoundHook.playTap();
+                unawaited(notifier.sendMediaTransportCommand('previous'));
+                _showHud(
+                  label: l10n.pick('<< ANTERIOR', '<< PREV'),
+                  icon: Icons.skip_previous_rounded,
+                );
+              }
+            },
+            onVerticalDragStart: (details) {
+              _vertIsBrightness = details.localPosition.dx < (maxW * 0.5);
+              _vertVolAccum = 0.0;
+              _vertDidAdjust = false;
+              if (_vertIsBrightness) {
+                final gen = ++_brightnessDragGen;
+                notifier.readWindowBrightness().then((val) {
+                  if (mounted && gen == _brightnessDragGen && !_vertDidAdjust) {
+                    _brightnessLevel = val;
+                  }
+                });
+              }
+            },
+            onVerticalDragUpdate: (details) {
+              if (_vertIsBrightness) {
+                final delta = -details.delta.dy / 220.0;
+                _brightnessLevel = (_brightnessLevel + delta).clamp(0.06, 1.0);
+                _vertDidAdjust = true;
+                unawaited(notifier.setWindowBrightness(_brightnessLevel));
+                _showHud(
+                  label:
+                      '${l10n.pick('BRILLO', 'BRIGHT')} ${(_brightnessLevel * 100).round()}%',
+                  icon: Icons.brightness_6_rounded,
+                  progress: _brightnessLevel,
+                );
+              } else {
+                _vertVolAccum += details.delta.dy;
+                var stepped = false;
+                while (_vertVolAccum <= -26.0) {
+                  _vertVolAccum += 26.0;
+                  stepped = true;
+                  _vertDidAdjust = true;
+                  unawaited(notifier.adjustVolumeStep(1));
+                }
+                while (_vertVolAccum >= 26.0) {
+                  _vertVolAccum -= 26.0;
+                  stepped = true;
+                  _vertDidAdjust = true;
+                  unawaited(notifier.adjustVolumeStep(-1));
+                }
+                if (stepped) {
+                  final pct = (widget.state.volumePercent * 100).round();
+                  _showHud(
+                    label: '${l10n.pick('VOL', 'VOL')} $pct%',
+                    icon: Icons.volume_up_rounded,
+                    progress: widget.state.volumePercent,
+                  );
+                }
+              }
+            },
+            onVerticalDragEnd: (_) {
+              if (_vertDidAdjust) {
+                TactileSoundHook.playTap();
+              }
+            },
+            child: stackBody,
+          );
+        },
       ),
     );
   }
 
-  Widget _buildScrimLayer(bool isDark, RsRetroPalette? retro) {
+  Widget _buildScrimLayer(
+    bool isDark,
+    RsRetroPalette? retro,
+    bool reduceGpuEffects,
+  ) {
     if (retro != null) {
       return Container(
         color: retro.bg.withValues(alpha: 0.88),

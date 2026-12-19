@@ -11,9 +11,11 @@ import '../../cockpit_dashboard/widgets/cockpit_modular_cards.dart';
 import '../../cockpit_dashboard/widgets/dtc_diagnostic_sheet.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
+import '../../multimedia/speed_auto_volume_provider.dart';
 import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/providers/vehicle_speed_provider.dart';
 import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import '../models/app_settings_models.dart';
@@ -1391,6 +1393,36 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             const ObdTransportModeSelector(),
+            if (obdAdapter.isUsbTransport) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: RenaultSportPalette.shiftGreen(context)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: RenaultSportPalette.shiftGreen(context)
+                        .withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  l10n.pick(
+                    'USB Serial activo: la telemetría continúa sin pausas en Multimedia y demás pestañas.',
+                    'USB Serial active: telemetry keeps running continuously in Multimedia and all other tabs.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: RenaultSportPalette.shiftGreen(context),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
               l10n.pick(
@@ -1401,6 +1433,57 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 fontSize: 11.5,
                 color: RenaultSportPalette.subtleText(context),
               ),
+            ),
+            const Divider(height: 20),
+            Consumer(
+              builder: (context, innerRef, _) {
+                final speedMode = innerRef.watch(
+                  appSettingsProvider.select((s) => s.speedSourceMode),
+                );
+                final settingsNotifier = innerRef.read(
+                  appSettingsProvider.notifier,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.pick(
+                        'FUENTE GLOBAL DE VELOCIDAD',
+                        'GLOBAL SPEED SOURCE',
+                      ),
+                      style: AppTheme.renaultSportHeaderStyle(
+                        fontSize: 13,
+                        color: primary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: SpeedSourceMode.values.map((mode) {
+                        final selected = speedMode == mode;
+                        return ChoiceChip(
+                          key: ValueKey<String>('speed_source_${mode.id}'),
+                          label: Text(mode.localizedLabel(l10n)),
+                          selected: selected,
+                          onSelected: (_) {
+                            TactileSoundHook.playTap();
+                            settingsNotifier.setSpeedSourceMode(mode);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      speedMode.localizedDescription(l10n),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: RenaultSportPalette.subtleText(context),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const Divider(height: 20),
             SwitchListTile(
@@ -1504,6 +1587,8 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
     final launcherService = ref.read(carLauncherServiceProvider);
     final tactile = ref.watch(tactileSoundProvider);
     final tactileNotifier = ref.read(tactileSoundProvider.notifier);
+    final galaState = ref.watch(speedAutoVolumeProvider);
+    final resolvedSpeed = ref.watch(resolvedVehicleSpeedProvider);
     final retro = RsRetroPalette.maybeOf(context);
     final hw = settings.hardwareProfile;
     final primary = Theme.of(context).colorScheme.primary;
@@ -1641,6 +1726,207 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                       'OPEN VOLUME PANEL',
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.graphic_eq_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'MULTIMEDIA, GESTOS Y VOLUMEN AUTOMÁTICO (GALA)',
+                          'MULTIMEDIA, GESTURES & AUTO VOLUME (GALA)',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  key: const ValueKey<String>('gala_enabled_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Volumen automático por velocidad (GALA)',
+                      'Speed-sensitive auto volume (GALA)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Aumenta gradualmente el volumen al acelerar usando la fuente global OBD-II / GPS.',
+                      'Gradually raises volume with speed using the global OBD-II / GPS source.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.speedAutoVolume.enabled,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setSpeedAutoVolume(
+                      settings.speedAutoVolume.copyWith(enabled: v),
+                    );
+                  },
+                ),
+                if (settings.speedAutoVolume.enabled) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: RenaultSportPalette.cardInsetBg(context),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${l10n.pick('Fuente global', 'Global source')}: '
+                          '${settings.speedSourceMode.localizedLabel(l10n)} · '
+                          '${resolvedSpeed.hasSignal ? '${resolvedSpeed.safeSpeedKmh.round()} km/h' : '--'} · '
+                          '${l10n.pick('Ajuste', 'Boost')} +${galaState.appliedBoostSteps}',
+                          style: AppTheme.telemetryNumericStyle(
+                            fontSize: 11.5,
+                            color: primary,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => ref
+                              .read(selectedSettingsCategoryProvider.notifier)
+                              .select(SettingsCategory.obdConnection),
+                          icon: const Icon(Icons.speed_rounded, size: 15),
+                          label: Text(
+                            l10n.pick('CAMBIAR FUENTE', 'CHANGE SOURCE'),
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.pick('Sensibilidad', 'Sensitivity'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: SpeedVolumeSensitivity.values.map((sens) {
+                      final selected =
+                          settings.speedAutoVolume.sensitivity == sens;
+                      return ChoiceChip(
+                        key: ValueKey<String>('gala_sens_${sens.id}'),
+                        label: Text(sens.localizedLabel(l10n)),
+                        selected: selected,
+                        onSelected: (_) {
+                          TactileSoundHook.playTap();
+                          settingsNotifier.setSpeedAutoVolume(
+                            settings.speedAutoVolume
+                                .copyWith(sensitivity: sens),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Text(
+                        l10n.pick('Velocidad de inicio', 'Activation speed'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${settings.speedAutoVolume.activationSpeedKmh} km/h',
+                        style: AppTheme.telemetryNumericStyle(
+                          fontSize: 13,
+                          color: primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value:
+                        settings.speedAutoVolume.activationSpeedKmh.toDouble(),
+                    min: 20,
+                    max: 80,
+                    divisions: 6,
+                    onChanged: (v) => settingsNotifier.setSpeedAutoVolume(
+                      settings.speedAutoVolume
+                          .copyWith(activationSpeedKmh: v.round()),
+                    ),
+                    onChangeEnd: (_) => TactileSoundHook.playTap(),
+                  ),
+                ],
+                const Divider(height: 18),
+                SwitchListTile(
+                  key: const ValueKey<String>('multimedia_gestures_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Gestos táctiles en Multimedia',
+                      'Touch gestures in Multimedia',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Deslizar izq/der cambia pista, vertical izq brillo, vertical der volumen y doble toque Play/Pausa.',
+                      'Swipe left/right skips tracks, vertical left adjusts brightness, vertical right volume, double tap Play/Pause.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.multimediaGesturesEnabled,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setMultimediaGesturesEnabled(v);
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey<String>('multimedia_visualizer_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Visualizador de espectro en Multimedia',
+                      'Spectrum visualizer in Multimedia',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Barras LCD retro en R.S. Monitor y barras degradadas con peak-hold en RS Modern (sin permiso de micrófono).',
+                      'Retro LCD blocks in R.S. Monitor and gradient bars with peak-hold in RS Modern (no microphone permission).',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.multimediaVisualizerEnabled,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setMultimediaVisualizerEnabled(v);
+                  },
                 ),
               ],
             ),

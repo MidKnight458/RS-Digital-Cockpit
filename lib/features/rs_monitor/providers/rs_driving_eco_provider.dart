@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
+import '../../settings/models/app_settings_models.dart';
+import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/providers/vehicle_speed_provider.dart';
 import '../../telemetry/services/elm327_service.dart';
 import '../../vehicle_garage/providers/vehicle_garage_providers.dart';
 import 'rs_trip_session_provider.dart';
@@ -344,11 +347,13 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     final coldThreshold = ref.read(
       vehicleGarageProvider.select((s) => s.engineConfig.coldTempThresholdC),
     );
+    final speedSourceMode = ref.read(appSettingsProvider).speedSourceMode;
 
     ingestTelemetrySample(
       frame: frame,
       obdActive: obdActive,
       gpsSpeedKmh: gpsSpeedKmh,
+      speedSourceMode: speedSourceMode,
       gState: gState,
       coldThresholdC: coldThreshold,
     );
@@ -426,6 +431,7 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     required ObdTelemetryFrame? frame,
     required bool obdActive,
     double? gpsSpeedKmh,
+    SpeedSourceMode speedSourceMode = SpeedSourceMode.obd,
     GForceTelemetryState? gState,
     double coldThresholdC = 75.0,
     DateTime? now,
@@ -455,11 +461,19 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     final load = hasObd ? f.engineLoad : 0.0;
     final coolantTempC = hasObd ? f.coolantTempC : 0.0;
 
-    final effectiveSpeed = (hasObd && f.speedKmh > 0)
-        ? f.speedKmh.toDouble()
-        : (gpsSpeedKmh ?? (hasObd ? f.speedKmh.toDouble() : 0.0));
+    final resolvedSpeed = resolveVehicleSpeed(
+      sourceMode: speedSourceMode,
+      frame: f,
+      obdActive: hasObd,
+      gpsSpeedKmh: gpsSpeedKmh,
+    );
+    final effectiveSpeed = resolvedSpeed.safeSpeedKmh;
 
-    final sourceLabel = hasObd ? (f.isSimulator ? 'SIM' : 'OBD2') : 'GPS+IMU';
+    final sourceLabel = hasObd
+        ? (f.isSimulator
+            ? 'SIM'
+            : (speedSourceMode == SpeedSourceMode.gps ? 'OBD+GPS' : 'OBD2'))
+        : 'GPS+IMU';
 
     if (hasObd && tps > 0.5) {
       _hasSeenNonZeroTps = true;
@@ -483,7 +497,8 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
 
     final int gear;
     if (hasObd) {
-      if (f.estimatedGear > 0) {
+      if ((speedSourceMode == SpeedSourceMode.obd || f.isSimulator) &&
+          f.estimatedGear > 0) {
         gear = f.estimatedGear;
       } else if (rpm > 400.0 && effectiveSpeed >= 5.0) {
         gear = _gearTracker.update(
