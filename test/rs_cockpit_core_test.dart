@@ -2305,6 +2305,7 @@ void main() {
           };
         }
         if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
           final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
                       as String?) ??
                   '')
@@ -2401,6 +2402,7 @@ void main() {
           return <String, dynamic>{'upgraded': true, 'baudRate': 500000};
         }
         if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
           final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
                       as String?) ??
                   '')
@@ -2469,6 +2471,290 @@ void main() {
       expect(activeHeader, equals('8110F1'));
       expect(sentCommands, contains('ATSH 817AF1'));
       expect(sentCommands, contains('ATSH 8110F1'));
+    });
+
+    test(
+        'Jc5GearTracker evita falsos saltos a 3ra/4ta/5ta al pisar embrague y confirma reduccion a 1ra',
+        () {
+      final tracker = Jc5GearTracker();
+      final t0 = DateTime(2026, 12, 19, 10, 0, 0);
+
+      // En 2ª estabilizada (40 km/h @ 2920 RPM)
+      expect(tracker.update(rpm: 2920, speedKmh: 40, now: t0), equals(0));
+      expect(
+        tracker.update(
+          rpm: 2920,
+          speedKmh: 40,
+          now: t0.add(const Duration(milliseconds: 450)),
+        ),
+        equals(2),
+      );
+
+      // Pisar embrague: RPM cae rápido manteniendo velocidad
+      final seenDuringClutch = <int>[
+        tracker.update(
+          rpm: 2050,
+          speedKmh: 40,
+          now: t0.add(const Duration(milliseconds: 650)),
+        ),
+        tracker.update(
+          rpm: 1500,
+          speedKmh: 38,
+          now: t0.add(const Duration(milliseconds: 850)),
+        ),
+        tracker.update(
+          rpm: 900,
+          speedKmh: 36,
+          now: t0.add(const Duration(milliseconds: 1050)),
+        ),
+      ];
+      expect(seenDuringClutch.any((g) => g >= 3), isFalse);
+      expect(seenDuringClutch.last, equals(0));
+      expect(tracker.isClutchDisengaged, isTrue);
+
+      // Engranar 1ª estabilizada (18 km/h @ 2170 RPM): la 1ra muestra absorbe el salto de RPM,
+      // y dos muestras estables separadas >=380ms confirman 1ª.
+      tracker.update(
+        rpm: 2170,
+        speedKmh: 18,
+        now: t0.add(const Duration(milliseconds: 1500)),
+      );
+      expect(
+        tracker.update(
+          rpm: 2170,
+          speedKmh: 18,
+          now: t0.add(const Duration(milliseconds: 2000)),
+        ),
+        equals(0),
+      );
+      expect(
+        tracker.update(
+          rpm: 2170,
+          speedKmh: 18,
+          now: t0.add(const Duration(milliseconds: 2450)),
+        ),
+        equals(1),
+      );
+      expect(tracker.isClutchDisengaged, isFalse);
+    });
+
+    test(
+        'DrivingEcoNotifier solicita upshift en crucero constante y bloquea coasting/upshift con embrague',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 19, 11, 0, 0);
+
+      ObdTelemetryFrame frameAt(
+        DateTime ts, {
+        required double rpm,
+        required int speedKmh,
+        required double tps,
+        required int gear,
+        double load = 35.0,
+      }) {
+        return ObdTelemetryFrame(
+          rpm: rpm,
+          speedKmh: speedKmh,
+          throttleTps: tps,
+          engineLoad: load,
+          timingAdvance: 14.0,
+          intakeMapKpa: 45,
+          coolantTempC: 88.0,
+          intakeAirTempC: 24.0,
+          batteryVolts: 14.1,
+          estimatedGear: gear,
+          vvtDephaserActive: false,
+          kLineHz: 10,
+          activeProtocol: 'ISO 14230-4 KWP',
+          isSimulator: false,
+          timestamp: ts,
+        );
+      }
+
+      // 2ª constante a 2350 RPM (por debajo de 2500 RPM): tras >=2s pide subir marcha
+      for (var i = 0; i < 4; i++) {
+        final ts = t0.add(Duration(seconds: i));
+        eco.ingestTelemetrySample(
+          frame: frameAt(ts, rpm: 2350, speedKmh: 32, tps: 15, gear: 2),
+          obdActive: true,
+          now: ts,
+        );
+      }
+      expect(
+        container.read(drivingEcoProvider).shiftAdvice,
+        equals(EcoShiftAdvice.shiftUp),
+      );
+
+      // Caída rápida de RPM (embrague): no debe marcar inercia ni upshift
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(milliseconds: 3500)),
+          rpm: 1700,
+          speedKmh: 32,
+          tps: 2,
+          gear: 0,
+          load: 12.0,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(milliseconds: 3500)),
+      );
+      eco.ingestTelemetrySample(
+        frame: frameAt(
+          t0.add(const Duration(milliseconds: 4000)),
+          rpm: 1100,
+          speedKmh: 31,
+          tps: 2,
+          gear: 0,
+          load: 12.0,
+        ),
+        obdActive: true,
+        now: t0.add(const Duration(milliseconds: 4000)),
+      );
+      final afterClutch = container.read(drivingEcoProvider);
+      expect(afterClutch.isCoastingNow, isFalse);
+      expect(afterClutch.shiftAdvice, equals(EcoShiftAdvice.idle));
+    });
+
+    test(
+        'TripSessionNotifier reinicia sesión y Driving Eco tras suspensión >=15min o motor apagado >=10min',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer(
+        overrides: [
+          gForceSensorProvider.overrideWith(_TestGForceNotifier.new),
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final trip = container.read(tripSessionProvider.notifier);
+      final eco = container.read(drivingEcoProvider.notifier);
+      final t0 = DateTime(2026, 12, 19, 12, 0, 0);
+
+      ObdTelemetryFrame makeFrame(DateTime ts) => ObdTelemetryFrame(
+            rpm: 2400,
+            speedKmh: 45,
+            throttleTps: 18,
+            engineLoad: 30,
+            timingAdvance: 14,
+            intakeMapKpa: 45,
+            coolantTempC: 88,
+            intakeAirTempC: 24,
+            batteryVolts: 14.1,
+            estimatedGear: 3,
+            vvtDephaserActive: false,
+            kLineHz: 10,
+            activeProtocol: 'ISO 14230-4 KWP',
+            isSimulator: false,
+            timestamp: ts,
+          );
+
+      trip.ingestVehicleSample(makeFrame(t0), now: t0);
+      eco.ingestTelemetrySample(frame: makeFrame(t0), obdActive: true, now: t0);
+      eco.ingestTelemetrySample(
+        frame: makeFrame(t0.add(const Duration(seconds: 2))),
+        obdActive: true,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      expect(container.read(tripSessionProvider).vehicleStats, isNotEmpty);
+      expect(container.read(drivingEcoProvider).hasSamples, isTrue);
+
+      trip.onAppPaused(now: t0.add(const Duration(seconds: 10)));
+      final resumeAt = t0.add(const Duration(minutes: 21));
+      trip.onAppResumed(now: resumeAt);
+      expect(container.read(tripSessionProvider).vehicleStats, isEmpty);
+      expect(container.read(tripSessionProvider).startedAt, equals(resumeAt));
+      expect(container.read(drivingEcoProvider).hasSamples, isFalse);
+
+      // Reinicio por corte de contacto prolongado (>=10 min)
+      final t1 = resumeAt.add(const Duration(minutes: 1));
+      trip.onObdLinkStatusChanged(ObdLinkStatus.connectedEcuReady, now: t1);
+      trip.ingestVehicleSample(makeFrame(t1), now: t1);
+      trip.onObdLinkStatusChanged(
+        ObdLinkStatus.adapterConnectedEcuWaiting,
+        now: t1.add(const Duration(minutes: 1)),
+      );
+      final reconnectAt = t1.add(const Duration(minutes: 12));
+      trip.onObdLinkStatusChanged(
+        ObdLinkStatus.connectedEcuReady,
+        now: reconnectAt,
+      );
+      expect(container.read(tripSessionProvider).vehicleStats, isEmpty);
+      expect(
+        container.read(tripSessionProvider).startedAt,
+        equals(reconnectAt),
+      );
+    });
+
+    test(
+        'RealElm327BluetoothDataSource sondea PIDs extra prioritarios (010B MAP y 010E avance) en rsMonitorFast',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      final polled = <String>[];
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'connect') {
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          polled.add(cmd);
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '14.0V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          if (cmd == '010B' || cmd == '010B1') return '41 0B 48'; // 72 kPa
+          if (cmd == '010E' || cmd == '010E1') return '41 0E A0'; // 16.0 deg
+          if (cmd == '010D' || cmd == '010D1') return '41 0D 28'; // 40 km/h
+          if (cmd == '0111' || cmd == '01111') return '41 11 33';
+          if (cmd == '0104' || cmd == '01041') return '41 04 40';
+          if (cmd == '010F' || cmd == '010F1') return '41 0F 41';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(usbChannel, null));
+
+      final ds = RealElm327BluetoothDataSource();
+      ds.setPollingProfile(
+        ObdPollingProfile.rsMonitorFast,
+        includeExtendedPids: true,
+        extraPriorityPids: const <String>{'010B', '010E'},
+      );
+      await ds.connectUsb(deviceId: 1002, deviceLabel: 'vLinker FS USB');
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      expect(ds.currentFrame.intakeMapKpa, equals(72));
+      expect(ds.currentFrame.timingAdvance, closeTo(16.0, 0.1));
+      expect(polled.any((c) => c.startsWith('010B')), isTrue);
+      expect(polled.any((c) => c.startsWith('010E')), isTrue);
+      await ds.disconnect();
     });
   });
 }

@@ -5,6 +5,7 @@ import '../../map_track/map_providers.dart';
 import '../../sensors/g_force_sensor_service.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
+import '../../telemetry/services/elm327_service.dart';
 
 /// Estadísticas ponderadas por tiempo de una métrica OBD durante el viaje actual.
 class MetricTripStats {
@@ -154,9 +155,18 @@ class TripSessionState {
   }
 }
 
-/// Controlador único de estadísticas de viaje (acumula aunque cambies de pestaña).
+/// Controlador único de estadísticas de viaje (acumula aunque cambies de pestaña
+/// y reinicia automáticamente tras suspensión prolongada o motor apagado).
 class TripSessionNotifier extends Notifier<TripSessionState> {
+  static const Duration kSleepInactivityResetDuration = Duration(minutes: 15);
+  static const Duration kEngineOffResetDuration = Duration(minutes: 10);
+
   Timer? _clockTimer;
+  DateTime _lastTickWallTime = DateTime.now();
+  DateTime? _lastPausedAt;
+  DateTime? _lastActiveDriveAt;
+  DateTime? _ecuOffSince;
+  bool _wasEcuReady = false;
   DateTime? _lastVehicleSampleAt;
   DateTime? _lastGSampleAt;
   DateTime? _lastNonZeroObdSpeedAt;
@@ -164,13 +174,25 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
 
   @override
   TripSessionState build() {
+    _lastTickWallTime = DateTime.now();
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final elapsed = DateTime.now().difference(state.startedAt).inSeconds;
+      final now = DateTime.now();
+      if (now.difference(_lastTickWallTime) >= kSleepInactivityResetDuration) {
+        resetTrip(now: now);
+        return;
+      }
+      _lastTickWallTime = now;
+      final elapsed = now.difference(state.startedAt).inSeconds;
       if (elapsed != state.elapsedSec && elapsed >= 0) {
         state = state.copyWith(elapsedSec: elapsed);
       }
     });
+
+    ref.listen<ObdLinkStatus>(
+      obdConnectionModeProvider.select((s) => s.linkStatus),
+      (_, next) => onObdLinkStatusChanged(next),
+    );
 
     ref.listen<AsyncValue<ObdTelemetryFrame>>(obdTelemetryStreamProvider,
         (_, next) {
@@ -197,7 +219,40 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       _clockTimer = null;
     });
 
-    return TripSessionState.initial();
+    return TripSessionState.initial(now: _lastTickWallTime);
+  }
+
+  void onAppPaused({DateTime? now}) {
+    _lastPausedAt = now ?? DateTime.now();
+  }
+
+  void onAppResumed({DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    final pausedRef = _lastPausedAt ?? _lastTickWallTime;
+    final longPause = ts.difference(pausedRef) >= kSleepInactivityResetDuration;
+    final longIdle = _lastActiveDriveAt != null &&
+        ts.difference(_lastActiveDriveAt!) >= kSleepInactivityResetDuration;
+    _lastPausedAt = null;
+    _lastTickWallTime = ts;
+    if (longPause || longIdle) {
+      resetTrip(now: ts);
+    }
+  }
+
+  void onObdLinkStatusChanged(ObdLinkStatus status, {DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    if (status == ObdLinkStatus.connectedEcuReady) {
+      if (!_wasEcuReady &&
+          _ecuOffSince != null &&
+          ts.difference(_ecuOffSince!) >= kEngineOffResetDuration) {
+        resetTrip(now: ts);
+      }
+      _wasEcuReady = true;
+      _ecuOffSince = null;
+    } else if (_wasEcuReady) {
+      _wasEcuReady = false;
+      _ecuOffSince = ts;
+    }
   }
 
   void ingestVehicleSample(ObdTelemetryFrame frame, {DateTime? now}) {
@@ -208,6 +263,14 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
       return;
     }
     final ts = now ?? frame.timestamp;
+    final hasRealActivity = frame.rpm > 400.0 || frame.speedKmh >= 5;
+    if (hasRealActivity) {
+      if (_lastActiveDriveAt != null &&
+          ts.difference(_lastActiveDriveAt!) >= kSleepInactivityResetDuration) {
+        resetTrip(now: ts);
+      }
+      _lastActiveDriveAt = ts;
+    }
     final dtSec = _lastVehicleSampleAt == null
         ? 0.5
         : ts.difference(_lastVehicleSampleAt!).inMilliseconds / 1000.0;
@@ -250,6 +313,13 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
   void ingestGpsSpeedKmh(double speedKmh, {DateTime? now}) {
     if (!speedKmh.isFinite || speedKmh < 0) return;
     final ts = now ?? DateTime.now();
+    if (speedKmh >= 5.0) {
+      if (_lastActiveDriveAt != null &&
+          ts.difference(_lastActiveDriveAt!) >= kSleepInactivityResetDuration) {
+        resetTrip(now: ts);
+      }
+      _lastActiveDriveAt = ts;
+    }
     if (_lastNonZeroObdSpeedAt != null &&
         ts.difference(_lastNonZeroObdSpeedAt!).inSeconds < 3) {
       return;
@@ -289,11 +359,16 @@ class TripSessionNotifier extends Notifier<TripSessionState> {
   }
 
   void resetTrip({DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    _lastTickWallTime = ts;
+    _lastPausedAt = null;
+    _lastActiveDriveAt = null;
+    _ecuOffSince = null;
     _lastVehicleSampleAt = null;
     _lastGSampleAt = null;
     _lastNonZeroObdSpeedAt = null;
     _lastGpsSpeedSampleAt = null;
-    state = TripSessionState.initial(now: now);
+    state = TripSessionState.initial(now: ts);
   }
 }
 

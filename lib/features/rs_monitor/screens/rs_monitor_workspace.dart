@@ -1196,14 +1196,14 @@ class _RsInstrumentsTab extends ConsumerWidget {
                   slotId: 'race_gear',
                   defaultMetric: RsMetricId.gear,
                   padding: const EdgeInsets.all(6),
-                  builder: (_, r, __, eval) {
+                  builder: (_, r, metric, eval) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            l10n.pick('MARCHA', 'GEAR'),
+                            metric.localizedLabel(l10n).toUpperCase(),
                             style: AppTheme.rsMatrixStyle(
                               fontSize: 14,
                               color: r.ink,
@@ -1448,7 +1448,9 @@ class _RsInstrumentsTab extends ConsumerWidget {
               child: RsHorizontalBarGauge(
                 value: eval.numericValue,
                 minScale: metric.minScale,
-                maxScale: dynamicMax ?? metric.maxScale,
+                maxScale: (metric == RsMetricId.rpm && dynamicMax != null)
+                    ? dynamicMax
+                    : metric.maxScale,
                 tripAverage: eval.tripAverage,
                 tripPeak: eval.tripPeak,
                 available: eval.available,
@@ -1548,12 +1550,18 @@ class _RsGForcesTab extends ConsumerWidget {
                   builder: (_, r, metric, eval) => _GCardBody(
                     label: metric.localizedLabel(l10n),
                     value: eval.valueText,
-                    avgAbs: trip.forwardG.samples > 0
-                        ? trip.forwardG.averageAbs.toStringAsFixed(2)
-                        : '--',
-                    peak: trip.forwardG.samples > 0
-                        ? trip.forwardG.peakAbs.toStringAsFixed(2)
-                        : '--',
+                    avgAbs: metric == RsMetricId.forwardG
+                        ? (trip.forwardG.samples > 0
+                            ? trip.forwardG.averageAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripAverage?.toStringAsFixed(metric.digits) ??
+                            '--'),
+                    peak: metric == RsMetricId.forwardG
+                        ? (trip.forwardG.samples > 0
+                            ? trip.forwardG.peakAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripPeak?.toStringAsFixed(metric.digits) ??
+                            '--'),
                     retro: r,
                     l10n: l10n,
                   ),
@@ -1567,12 +1575,18 @@ class _RsGForcesTab extends ConsumerWidget {
                   builder: (_, r, metric, eval) => _GCardBody(
                     label: metric.localizedLabel(l10n),
                     value: eval.valueText,
-                    avgAbs: trip.lateralG.samples > 0
-                        ? trip.lateralG.averageAbs.toStringAsFixed(2)
-                        : '--',
-                    peak: trip.lateralG.samples > 0
-                        ? trip.lateralG.peakAbs.toStringAsFixed(2)
-                        : '--',
+                    avgAbs: metric == RsMetricId.lateralG
+                        ? (trip.lateralG.samples > 0
+                            ? trip.lateralG.averageAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripAverage?.toStringAsFixed(metric.digits) ??
+                            '--'),
+                    peak: metric == RsMetricId.lateralG
+                        ? (trip.lateralG.samples > 0
+                            ? trip.lateralG.peakAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripPeak?.toStringAsFixed(metric.digits) ??
+                            '--'),
                     retro: r,
                     l10n: l10n,
                   ),
@@ -1586,12 +1600,18 @@ class _RsGForcesTab extends ConsumerWidget {
                   builder: (_, r, metric, eval) => _GCardBody(
                     label: metric.localizedLabel(l10n),
                     value: eval.valueText,
-                    avgAbs: trip.verticalG.samples > 0
-                        ? trip.verticalG.averageAbs.toStringAsFixed(2)
-                        : '--',
-                    peak: trip.verticalG.samples > 0
-                        ? trip.verticalG.peakAbs.toStringAsFixed(2)
-                        : '--',
+                    avgAbs: metric == RsMetricId.verticalG
+                        ? (trip.verticalG.samples > 0
+                            ? trip.verticalG.averageAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripAverage?.toStringAsFixed(metric.digits) ??
+                            '--'),
+                    peak: metric == RsMetricId.verticalG
+                        ? (trip.verticalG.samples > 0
+                            ? trip.verticalG.peakAbs.toStringAsFixed(2)
+                            : '--')
+                        : (eval.tripPeak?.toStringAsFixed(metric.digits) ??
+                            '--'),
                     retro: r,
                     l10n: l10n,
                   ),

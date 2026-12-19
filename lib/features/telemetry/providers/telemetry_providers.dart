@@ -491,14 +491,17 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   void updatePollingProfile(
     ObdPollingProfile profile, {
     required bool includeExtendedPids,
+    Set<String> extraPriorityPids = const <String>{},
   }) {
     _realDataSource.setPollingProfile(
       profile,
       includeExtendedPids: includeExtendedPids,
+      extraPriorityPids: extraPriorityPids,
     );
     _simulatorDataSource.setPollingProfile(
       profile,
       includeExtendedPids: includeExtendedPids,
+      extraPriorityPids: extraPriorityPids,
     );
     if (state.activePollingProfile != profile) {
       state = state.copyWith(activePollingProfile: profile);

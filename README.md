@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.11.1-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.12.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -27,8 +27,8 @@
   - **RS Moderno**: paletas *Night Stage* y *Daylight Cup*, 3 carátulas de tacómetro (*Sagem OEM 2004 Phase 2*, *172 Cup / Jean Ragnotti Edition*, *Clio V6 255 Phase 2 Titanium*) y 2 ranuras laterales modulares intercambiables (`CockpitCardType`: Fuerzas G, Mini Mapa GPS, Control Multimedia, Telemetría Motor F4R, Viaje/Reloj/Picos, Apps Rápidas o ranura vacía) con detección automática de hardware IMU.
   - **R.S. Monitor**: tipografía LCD matricial y segmentada (`VehicleLcdMatrix` / `VehicleLcdSegments`), personalización RGB completa de fondo y tinta para modo claro y oscuro, presets `NARANJA OEM` (fondo `R0 G0 B0` / tinta `R255 G65 B26`), `ÁMBAR VDO`, `BLANCO / NEGRO` y `MI PRESET` sincronizado en la nube, asignación de 25 métricas (`RsMetricId`) mediante pulsación prolongada de 3 s y panel derecho intercambiable entre Fuerzas G y Mini Mapa GPS.
 - **Tres páginas horizontales en cabina**:
-  - **Driving Eco²** (izquierda): entrenador de conducción eficiente inspirado en Renault con puntuación de 0 a 100 (0 a 5 hojas) ponderada en **Aceleración (35 %)**, **Cambio de marcha + GSI en vivo (35 %)** y **Anticipación (30 %)**, medición de distancia recorrida en inercia sin inyección (DFCO) y respaldo por GPS e IMU cuando no hay enlace OBD-II.
-  - **Instrumentos / Tacómetro** (centro por defecto): protección térmica configurable en frío y caliente con Shift-Light progresivo, activación VVT y marcha estimada para caja `JC5-129`.
+  - **Driving Eco²** (izquierda): entrenador de conducción eficiente inspirado en Renault con puntuación de 0 a 100 (0 a 5 hojas) ponderada en **Aceleración (35 %)**, **Cambio de marcha + GSI en vivo (35 %)** y **Anticipación (30 %)**, aviso de subida de marcha tanto sobre 2,500 RPM como en crucero constante, filtro de embrague para caja `JC5-129` (`Jc5GearTracker`), medición de distancia en inercia sin inyección (DFCO) y reinicio automático de sesión tras suspensión o contacto apagado.
+  - **Instrumentos / Tacómetro** (centro por defecto): protección térmica configurable en frío y caliente con Shift-Light progresivo, activación VVT, marcha filtrada `JC5-129` y sondeo dinámico de PIDs prioritarios al personalizar lecturas (mantener pulsado 3 s en R.S. Monitor).
   - **Performance / Parámetros de motor** (derecha): aceleraciones `0-30`, `0-60`, `0-100 km/h`, `1/8` y `1/4` de milla, medias/picos del viaje y acceso directo a la vista detallada de Fuerzas G con calibración a cero (`0.00 G`).
 - **Pantalla completa in-app**: botón dedicado para ocultar las barras superior e inferior de la aplicación (`cockpitBarsHiddenProvider`), independiente del modo inmersivo permanente del sistema Android (`MainActivity.applyImmersiveFullscreen`).
 
@@ -190,7 +190,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias (52 pruebas: parser KWP2000, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, Driving Eco, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias (56 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

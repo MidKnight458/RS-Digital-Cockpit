@@ -11,7 +11,6 @@ import '../../cockpit_dashboard/widgets/cockpit_modular_cards.dart';
 import '../../cockpit_dashboard/widgets/dtc_diagnostic_sheet.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
-import '../../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../rs_monitor/widgets/rs_retro_widgets.dart';
 import '../../telemetry/providers/telemetry_providers.dart';
@@ -464,300 +463,92 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     );
                   }).toList(),
                 ),
-                const Divider(height: 22),
-                Text(
-                  l10n.pick(
-                    'COLORES R.S. MONITOR (RGB)',
-                    'R.S. MONITOR COLORS (RGB)',
+                if (uiStyle == CockpitUiStyle.rsMonitor) ...[
+                  const Divider(height: 22),
+                  Text(
+                    l10n.pick(
+                      'COLORES R.S. MONITOR (RGB)',
+                      'R.S. MONITOR COLORS (RGB)',
+                    ),
+                    style: AppTheme.renaultSportHeaderStyle(
+                      fontSize: 13.5,
+                      color: primary,
+                    ),
                   ),
-                  style: AppTheme.renaultSportHeaderStyle(
-                    fontSize: 13.5,
-                    color: primary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final pair in <(String, Color, Color)>[
-                      (
-                        l10n.pick('Oscuro', 'Dark'),
-                        rsColors.darkBg,
-                        rsColors.darkInk,
-                      ),
-                      (
-                        l10n.pick('Claro', 'Light'),
-                        rsColors.lightBg,
-                        rsColors.lightInk,
-                      ),
-                    ])
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final pair in <(String, Color, Color)>[
+                        (
+                          l10n.pick('Oscuro', 'Dark'),
+                          rsColors.darkBg,
+                          rsColors.darkInk,
                         ),
-                        decoration: BoxDecoration(
-                          color: pair.$2,
-                          borderRadius: retro != null
-                              ? BorderRadius.zero
-                              : BorderRadius.circular(8),
-                          border: Border.all(color: pair.$3, width: 1.5),
+                        (
+                          l10n.pick('Claro', 'Light'),
+                          rsColors.lightBg,
+                          rsColors.lightInk,
                         ),
-                        child: Text(
-                          '${pair.$1}: ${RsMonitorCustomColors.toHexRgb(pair.$3)}',
-                          style: AppTheme.rsMatrixStyle(
-                            fontSize: 11,
-                            color: pair.$3,
+                      ])
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pair.$2,
+                            borderRadius: retro != null
+                                ? BorderRadius.zero
+                                : BorderRadius.circular(8),
+                            border: Border.all(color: pair.$3, width: 1.5),
+                          ),
+                          child: Text(
+                            '${pair.$1}: ${RsMonitorCustomColors.toHexRgb(pair.$3)}',
+                            style: AppTheme.rsMatrixStyle(
+                              fontSize: 11,
+                              color: pair.$3,
+                            ),
                           ),
                         ),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        tactileNotifier.playTap();
-                        showRsMonitorColorCustomizerDialog(context, ref);
-                      },
-                      icon: const Icon(Icons.palette_outlined, size: 16),
-                      label: Text(
-                        l10n.pick('PERSONALIZAR RGB', 'CUSTOMIZE RGB'),
-                      ),
-                    ),
-                    if (!rsColors.isDefault)
-                      TextButton.icon(
+                      OutlinedButton.icon(
                         onPressed: () {
                           tactileNotifier.playTap();
-                          ref
-                              .read(rsMonitorColorsProvider.notifier)
-                              .resetDefaults();
+                          showRsMonitorColorCustomizerDialog(context, ref);
                         },
-                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                        label: Text(l10n.pick('RESTAURAR', 'RESET')),
+                        icon: const Icon(Icons.palette_outlined, size: 16),
+                        label: Text(
+                          l10n.pick('PERSONALIZAR RGB', 'CUSTOMIZE RGB'),
+                        ),
                       ),
-                  ],
-                ),
+                      if (!rsColors.isDefault)
+                        TextButton.icon(
+                          onPressed: () {
+                            tactileNotifier.playTap();
+                            ref
+                                .read(rsMonitorColorsProvider.notifier)
+                                .resetDefaults();
+                          },
+                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                          label: Text(l10n.pick('RESTAURAR', 'RESET')),
+                        ),
+                    ],
+                  ),
+                ],
                 const Divider(height: 22),
                 Text(
                   l10n.pick(
-                    'PANEL DERECHO EN R.S. MONITOR',
-                    'R.S. MONITOR RIGHT PANEL',
+                    'TEMA DE ILUMINACIÓN',
+                    'LIGHTING THEME',
                   ),
                   style: AppTheme.renaultSportHeaderStyle(
                     fontSize: 13.5,
                     color: primary,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Builder(
-                  builder: (ctx) {
-                    final rightPanel =
-                        ref.watch(rsInstrumentsRightPanelProvider);
-                    final rightNotifier =
-                        ref.read(rsInstrumentsRightPanelProvider.notifier);
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final entry in <(
-                          RsInstrumentsRightPanel,
-                          String,
-                          IconData,
-                        )>[
-                          (
-                            RsInstrumentsRightPanel.gForces,
-                            l10n.pick('Fuerzas G', 'G Forces'),
-                            Icons.radar_rounded,
-                          ),
-                          (
-                            RsInstrumentsRightPanel.miniMap,
-                            l10n.pick('Mini Mapa GPS', 'GPS Mini Map'),
-                            Icons.map_rounded,
-                          ),
-                        ])
-                          ChoiceChip(
-                            showCheckmark: false,
-                            selected: rightPanel == entry.$1,
-                            selectedColor: retro != null
-                                ? retro.inverseBg
-                                : primary.withValues(alpha: 0.22),
-                            side: BorderSide(
-                              color: retro != null
-                                  ? (rightPanel == entry.$1
-                                      ? retro.ink
-                                      : retro.line)
-                                  : (rightPanel == entry.$1
-                                      ? primary
-                                      : (isDark
-                                          ? Colors.white24
-                                          : Colors.black26)),
-                            ),
-                            avatar: Icon(
-                              entry.$3,
-                              size: 16,
-                              color: retro != null
-                                  ? (rightPanel == entry.$1
-                                      ? retro.inverseFg
-                                      : retro.ink)
-                                  : (rightPanel == entry.$1 ? primary : null),
-                            ),
-                            label: Text(
-                              entry.$2,
-                              style: retro != null
-                                  ? TextStyle(
-                                      color: rightPanel == entry.$1
-                                          ? retro.inverseFg
-                                          : retro.ink,
-                                    )
-                                  : null,
-                            ),
-                            onSelected: (_) => rightNotifier.setPanel(entry.$1),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.speed_rounded, color: primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.pick(
-                          'RENDIMIENTO EN PANTALLA AUTOMOTRIZ',
-                          'CAR HEAD UNIT PERFORMANCE',
-                        ),
-                        style: AppTheme.renaultSportHeaderStyle(
-                          fontSize: 15,
-                          color: primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  l10n.pick(
-                    'Optimizado para pantallas Android con GPUs básicas: elimina desenfoques pesados, limita sombras en tiempo real y reduce la carga gráfica.',
-                    'Optimized for low-power automotive GPUs: disables heavy blurs, simplifies shadows and reduces frame overhead.',
-                  ),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Modo Pantalla Automotriz / Rendimiento',
-                      'Car Display / Performance Mode',
-                    ),
-                  ),
-                  subtitle: Text(
-                    settings.hardwareProfile.isHeadUnit
-                        ? l10n.pick(
-                            'Recomendado automáticamente para ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
-                            'Automatically recommended for ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
-                          )
-                        : l10n.pick(
-                            'Desactiva blurs GPU, suaviza animaciones y prioriza fluidez constante.',
-                            'Disables GPU blurs, simplifies animations and prioritizes smooth framerates.',
-                          ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: settings.performanceMode,
-                  onChanged: (v) {
-                    TactileSoundHook.playTap();
-                    notifier.setPerformanceMode(v);
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Limitar tacómetro a 30 FPS estables',
-                      'Cap tachometer to steady 30 FPS',
-                    ),
-                  ),
-                  subtitle: Text(
-                    settings.performanceMode
-                        ? l10n.pick(
-                            'Activo automáticamente por el Modo Rendimiento.',
-                            'Enabled automatically by Performance Mode.',
-                          )
-                        : l10n.pick(
-                            'Reduce el consumo de GPU/CPU durante conducción continua.',
-                            'Reduces GPU/CPU load during continuous driving.',
-                          ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: settings.effective30FpsCap,
-                  onChanged: settings.performanceMode
-                      ? null
-                      : (v) {
-                          TactileSoundHook.playTap();
-                          notifier.setTachometer30FpsCap(v);
-                        },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Mini-Mapa 2D ligero (sin edificios 3D)',
-                      'Lite 2D Mini Map (no 3D buildings)',
-                    ),
-                  ),
-                  subtitle: Text(
-                    settings.performanceMode
-                        ? l10n.pick(
-                            'Activo automáticamente por el Modo Rendimiento.',
-                            'Enabled automatically by Performance Mode.',
-                          )
-                        : l10n.pick(
-                            'Vista plana sin inclinación 3D para evitar tirones al mover el mapa.',
-                            'Flat top-down map without 3D tilt to prevent stutter.',
-                          ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: settings.effectiveMiniMap2dLite,
-                  onChanged: settings.performanceMode
-                      ? null
-                      : (v) {
-                          TactileSoundHook.playTap();
-                          notifier.setMiniMap2dLite(v);
-                        },
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.pick(
-                    'TEMA Y PANTALLA SIEMPRE ACTIVA',
-                    'THEME & KEEP SCREEN ON',
-                  ),
-                  style: AppTheme.renaultSportHeaderStyle(
-                    fontSize: 15,
-                    color: primary,
-                  ),
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -933,7 +724,130 @@ class _DisplayPerformanceSettingsSection extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const Divider(height: 24),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.speed_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'RENDIMIENTO Y PANTALLA',
+                          'PERFORMANCE & SCREEN',
+                        ),
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.pick(
+                    'Optimizado para pantallas Android con GPUs básicas: elimina desenfoques pesados, limita sombras en tiempo real y reduce la carga gráfica.',
+                    'Optimized for low-power automotive GPUs: disables heavy blurs, simplifies shadows and reduces frame overhead.',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Modo Pantalla Automotriz / Rendimiento',
+                      'Car Display / Performance Mode',
+                    ),
+                  ),
+                  subtitle: Text(
+                    settings.hardwareProfile.isHeadUnit
+                        ? l10n.pick(
+                            'Recomendado automáticamente para ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
+                            'Automatically recommended for ${settings.hardwareProfile.localizedPlatformName(l10n)}.',
+                          )
+                        : l10n.pick(
+                            'Desactiva blurs GPU, suaviza animaciones y prioriza fluidez constante.',
+                            'Disables GPU blurs, simplifies animations and prioritizes smooth framerates.',
+                          ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.performanceMode,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    notifier.setPerformanceMode(v);
+                  },
+                ),
+                if (settings.performanceMode)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      l10n.pick(
+                        'Incluye automáticamente: tacómetro a 30 FPS y Mini-Mapa 2D ligero.',
+                        'Automatically enables: 30 FPS tachometer cap and lite 2D Mini Map.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: RenaultSportPalette.shiftGreen(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                else ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.pick(
+                        'Limitar tacómetro a 30 FPS estables',
+                        'Cap tachometer to steady 30 FPS',
+                      ),
+                    ),
+                    subtitle: Text(
+                      l10n.pick(
+                        'Reduce el consumo de GPU/CPU durante conducción continua.',
+                        'Reduces GPU/CPU load during continuous driving.',
+                      ),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    value: settings.effective30FpsCap,
+                    onChanged: (v) {
+                      TactileSoundHook.playTap();
+                      notifier.setTachometer30FpsCap(v);
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.pick(
+                        'Mini-Mapa 2D ligero (sin edificios 3D)',
+                        'Lite 2D Mini Map (no 3D buildings)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      l10n.pick(
+                        'Vista plana sin inclinación 3D para evitar tirones al mover el mapa.',
+                        'Flat top-down map without 3D tilt to prevent stutter.',
+                      ),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    value: settings.effectiveMiniMap2dLite,
+                    onChanged: (v) {
+                      TactileSoundHook.playTap();
+                      notifier.setMiniMap2dLite(v);
+                    },
+                  ),
+                ],
+                const Divider(height: 20),
                 Text(
                   l10n.pick(
                     'Bloqueo de suspensión de pantalla',
@@ -1296,120 +1210,117 @@ class _VehicleEngineSettingsSection extends ConsumerWidget {
                     );
                   },
                 ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Shift-Light sonoro progresivo',
-                      'Audible Shift-Light tones',
-                    ),
-                  ),
-                  subtitle: Text(
-                    l10n.pick(
-                      'Tono al entrar en zona de cambio, frío o corte de inyección.',
-                      'Beep on cold protection, optimal shift or fuel cut.',
-                    ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: audioAlerts.shiftBeepEnabled,
-                  onChanged: audioAlerts.enabled
-                      ? (v) {
-                          TactileSoundHook.playTap();
-                          audioAlertsNotifier.updateSettings(
-                            audioAlerts.copyWith(shiftBeepEnabled: v),
-                          );
-                        }
-                      : null,
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Aviso de voz por sobrecalentamiento',
-                      'Overheat voice warning',
-                    ),
-                  ),
-                  value: audioAlerts.overheatVoiceEnabled,
-                  onChanged: audioAlerts.enabled
-                      ? (v) {
-                          TactileSoundHook.playTap();
-                          audioAlertsNotifier.updateSettings(
-                            audioAlerts.copyWith(overheatVoiceEnabled: v),
-                          );
-                        }
-                      : null,
-                ),
-                if (audioAlerts.overheatVoiceEnabled)
-                  _SettingsSliderRow(
-                    label: l10n.pick(
-                      'Umbral de alerta térmica',
-                      'Overheat warning threshold',
-                    ),
-                    valueLabel: '${audioAlerts.overheatThresholdC.round()} °C',
-                    value: audioAlerts.overheatThresholdC,
-                    min: 95,
-                    max: 112,
-                    divisions: 17,
-                    accentColor: Theme.of(context).colorScheme.error,
-                    onChanged: (v) => audioAlertsNotifier.updateSettings(
-                      audioAlerts.copyWith(
-                        overheatThresholdC: v.roundToDouble(),
+                if (audioAlerts.enabled) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.pick(
+                        'Shift-Light sonoro progresivo',
+                        'Audible Shift-Light tones',
                       ),
                     ),
-                  ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l10n.pick(
-                      'Aviso de voz por voltaje bajo',
-                      'Low voltage voice warning',
+                    subtitle: Text(
+                      l10n.pick(
+                        'Tono al entrar en zona de cambio, frío o corte de inyección.',
+                        'Beep on cold protection, optimal shift or fuel cut.',
+                      ),
+                      style: const TextStyle(fontSize: 12),
                     ),
+                    value: audioAlerts.shiftBeepEnabled,
+                    onChanged: (v) {
+                      TactileSoundHook.playTap();
+                      audioAlertsNotifier.updateSettings(
+                        audioAlerts.copyWith(shiftBeepEnabled: v),
+                      );
+                    },
                   ),
-                  value: audioAlerts.lowVoltageVoiceEnabled,
-                  onChanged: audioAlerts.enabled
-                      ? (v) {
-                          TactileSoundHook.playTap();
-                          audioAlertsNotifier.updateSettings(
-                            audioAlerts.copyWith(lowVoltageVoiceEnabled: v),
-                          );
-                        }
-                      : null,
-                ),
-                if (audioAlerts.lowVoltageVoiceEnabled)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.pick(
+                        'Aviso de voz por sobrecalentamiento',
+                        'Overheat voice warning',
+                      ),
+                    ),
+                    value: audioAlerts.overheatVoiceEnabled,
+                    onChanged: (v) {
+                      TactileSoundHook.playTap();
+                      audioAlertsNotifier.updateSettings(
+                        audioAlerts.copyWith(overheatVoiceEnabled: v),
+                      );
+                    },
+                  ),
+                  if (audioAlerts.overheatVoiceEnabled)
+                    _SettingsSliderRow(
+                      label: l10n.pick(
+                        'Umbral de alerta térmica',
+                        'Overheat warning threshold',
+                      ),
+                      valueLabel:
+                          '${audioAlerts.overheatThresholdC.round()} °C',
+                      value: audioAlerts.overheatThresholdC,
+                      min: 95,
+                      max: 112,
+                      divisions: 17,
+                      accentColor: Theme.of(context).colorScheme.error,
+                      onChanged: (v) => audioAlertsNotifier.updateSettings(
+                        audioAlerts.copyWith(
+                          overheatThresholdC: v.roundToDouble(),
+                        ),
+                      ),
+                    ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.pick(
+                        'Aviso de voz por voltaje bajo',
+                        'Low voltage voice warning',
+                      ),
+                    ),
+                    value: audioAlerts.lowVoltageVoiceEnabled,
+                    onChanged: (v) {
+                      TactileSoundHook.playTap();
+                      audioAlertsNotifier.updateSettings(
+                        audioAlerts.copyWith(lowVoltageVoiceEnabled: v),
+                      );
+                    },
+                  ),
+                  if (audioAlerts.lowVoltageVoiceEnabled)
+                    _SettingsSliderRow(
+                      label: l10n.pick(
+                        'Umbral de voltaje bajo',
+                        'Low voltage threshold',
+                      ),
+                      valueLabel:
+                          '${audioAlerts.lowVoltageThresholdV.toStringAsFixed(1)} V',
+                      value: audioAlerts.lowVoltageThresholdV,
+                      min: 11.0,
+                      max: 12.6,
+                      divisions: 16,
+                      accentColor: RenaultSportPalette.accentGold(context),
+                      onChanged: (v) => audioAlertsNotifier.updateSettings(
+                        audioAlerts.copyWith(
+                          lowVoltageThresholdV:
+                              double.parse(v.toStringAsFixed(1)),
+                        ),
+                      ),
+                    ),
                   _SettingsSliderRow(
                     label: l10n.pick(
-                      'Umbral de voltaje bajo',
-                      'Low voltage threshold',
+                      'Volumen de tonos de cabina',
+                      'Cabin alert tone volume',
                     ),
-                    valueLabel:
-                        '${audioAlerts.lowVoltageThresholdV.toStringAsFixed(1)} V',
-                    value: audioAlerts.lowVoltageThresholdV,
-                    min: 11.0,
-                    max: 12.6,
+                    valueLabel: '${(audioAlerts.beepVolume * 100).round()}%',
+                    value: audioAlerts.beepVolume,
+                    min: 0.2,
+                    max: 1.0,
                     divisions: 16,
-                    accentColor: RenaultSportPalette.accentGold(context),
+                    accentColor: primary,
                     onChanged: (v) => audioAlertsNotifier.updateSettings(
-                      audioAlerts.copyWith(
-                        lowVoltageThresholdV:
-                            double.parse(v.toStringAsFixed(1)),
-                      ),
+                      audioAlerts.copyWith(beepVolume: v),
                     ),
                   ),
-                _SettingsSliderRow(
-                  label: l10n.pick(
-                    'Volumen de tonos de cabina',
-                    'Cabin alert tone volume',
-                  ),
-                  valueLabel: '${(audioAlerts.beepVolume * 100).round()}%',
-                  value: audioAlerts.beepVolume,
-                  min: 0.2,
-                  max: 1.0,
-                  divisions: 16,
-                  accentColor: primary,
-                  onChanged: (v) => audioAlertsNotifier.updateSettings(
-                    audioAlerts.copyWith(beepVolume: v),
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1480,28 +1391,18 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             const ObdTransportModeSelector(),
-            const Divider(height: 20),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                l10n.pick(
-                  'Módulo ECU OBD-II activo',
-                  'ECU OBD-II module active',
-                ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.pick(
+                'El interruptor ECU ON/OFF, Modo Turbo USB/STN, códigos DTC y escáner 21xx están en la pestaña ECU.',
+                'ECU ON/OFF toggle, USB/STN Turbo mode, DTC codes and the 21xx scanner live in the ECU tab.',
               ),
-              subtitle: Text(
-                l10n.pick(
-                  'Apágalo cuando no utilices el adaptador USB o Bluetooth.',
-                  'Turn off when not using your USB or Bluetooth adapter.',
-                ),
-                style: const TextStyle(fontSize: 12),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: RenaultSportPalette.subtleText(context),
               ),
-              value: obdAdapter.ecuEnabled,
-              onChanged: (v) {
-                TactileSoundHook.playTap();
-                obdNotifier.setEcuEnabled(v);
-              },
             ),
+            const Divider(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
@@ -1560,49 +1461,6 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               title: Text(
                 l10n.pick(
-                  'Modo Turbo USB / STN',
-                  'USB / STN Turbo mode',
-                ),
-              ),
-              subtitle: Text(
-                l10n.pick(
-                  'Optimiza latencia FTDI a 1ms, sube baud a 500k en vLinker/STN y reduce P3 K-Line de forma segura.',
-                  'Lowers FTDI latency to 1ms, upgrades vLinker/STN UART baud to 500k and tunes K-Line P3 safely.',
-                ),
-                style: const TextStyle(fontSize: 12),
-              ),
-              value: obdAdapter.usbTurboModeEnabled,
-              onChanged: (v) {
-                TactileSoundHook.playTap();
-                obdNotifier.setUsbTurboModeEnabled(v);
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                l10n.pick(
-                  'Bloques nativos Renault (KWP2000 21xx)',
-                  'Renault native blocks (KWP2000 21xx)',
-                ),
-              ),
-              subtitle: Text(
-                l10n.pick(
-                  'Usa lectura agrupada Renault 21xx si la ECU coincide con OBD-II Modo 01 (con respaldo automático).',
-                  'Polls grouped Renault 21xx blocks when validated against OBD-II Mode 01 (automatic fallback).',
-                ),
-                style: const TextStyle(fontSize: 12),
-              ),
-              value: obdAdapter.renaultNativeBlocksEnabled,
-              onChanged: (v) {
-                TactileSoundHook.playTap();
-                obdNotifier.setRenaultNativeBlocksEnabled(v);
-              },
-            ),
-            const Divider(height: 20),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                l10n.pick(
                   'Simulador de telemetría',
                   'Telemetry track simulator',
                 ),
@@ -1626,17 +1484,6 @@ class _ObdConnectionSettingsSection extends ConsumerWidget {
                 );
               },
             ),
-            if (isSimulator)
-              OutlinedButton.icon(
-                onPressed: obdNotifier.toggleSimulatorEngineWarmth,
-                icon: const Icon(Icons.thermostat_rounded, size: 17),
-                label: Text(
-                  l10n.pick(
-                    'ALTERNAR MOTOR FRÍO / CALIENTE',
-                    'TOGGLE COLD / WARM ENGINE',
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -1719,22 +1566,13 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${l10n.pick('Flujo fijo Android', 'Fixed Android volume')}: ${hw.isVolumeFixed ? l10n.pick('Sí (MCU/DSP externo)', 'Yes (external MCU/DSP)') : l10n.pick('No (Software Android)', 'No (Android mixer)')} • '
-                        '${l10n.pick('Paso actual', 'Step')}: ${mediaState.currentStep}/${mediaState.maxStep}',
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
-                      Text(
-                        '${l10n.pick('Canal de audio activo', 'Active audio channel')}: ${hw.localizedVolumeBackendName(l10n)}',
+                        '${l10n.pick('Canal', 'Channel')}: ${hw.localizedVolumeBackendName(l10n)} · ${l10n.pick('Paso', 'Step')} ${mediaState.currentStep}/${mediaState.maxStep} · '
+                        '${l10n.pick('IMU', 'IMU')}: ${hw.hasAccelerometer ? l10n.pick('Sí', 'Yes') : 'No'}',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                           color: RenaultSportPalette.shiftGreen(context),
                         ),
-                      ),
-                      Text(
-                        '${l10n.pick('Acelerómetro', 'Accelerometer')}: ${hw.hasAccelerometer ? l10n.pick('Sí', 'Yes') : 'No'} • '
-                        '${l10n.pick('Giroscopio', 'Gyroscope')}: ${hw.hasGyroscope ? l10n.pick('Sí', 'Yes') : 'No'}',
-                        style: const TextStyle(fontSize: 11.5),
                       ),
                     ],
                   ),
@@ -1761,62 +1599,48 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     settingsNotifier.setShowMultimediaVolumeBar(v);
                   },
                 ),
-                const Divider(height: 18),
-                RadioGroup<VolumeControlMode>(
-                  groupValue: settings.volumeControlMode,
-                  onChanged: (next) {
-                    if (next != null) {
-                      TactileSoundHook.playTap();
-                      settingsNotifier.setVolumeControlMode(next);
-                    }
-                  },
-                  child: Column(
-                    children: VolumeControlMode.values.map((mode) {
-                      return RadioListTile<VolumeControlMode>(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text(
-                          mode.localizedLabel(l10n),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                if (settings.showMultimediaVolumeBar) ...[
+                  const Divider(height: 18),
+                  RadioGroup<VolumeControlMode>(
+                    groupValue: settings.volumeControlMode,
+                    onChanged: (next) {
+                      if (next != null) {
+                        TactileSoundHook.playTap();
+                        settingsNotifier.setVolumeControlMode(next);
+                      }
+                    },
+                    child: Column(
+                      children: VolumeControlMode.values.map((mode) {
+                        return RadioListTile<VolumeControlMode>(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(
+                            mode.localizedLabel(l10n),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        subtitle: Text(
-                          mode.localizedDescription(l10n),
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        value: mode,
-                      );
-                    }).toList(),
+                          subtitle: Text(
+                            mode.localizedDescription(l10n),
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          value: mode,
+                        );
+                      }).toList(),
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => mediaNotifier.adjustVolumeStep(-1),
-                      icon: const Icon(Icons.volume_down_rounded, size: 18),
-                      label: Text(l10n.pick('BAJAR (-)', 'VOL DOWN (-)')),
+                ElevatedButton.icon(
+                  onPressed: settingsNotifier.openSystemVolumePanel,
+                  icon: const Icon(Icons.speaker_rounded, size: 18),
+                  label: Text(
+                    l10n.pick(
+                      'ABRIR PANEL DE VOLUMEN',
+                      'OPEN VOLUME PANEL',
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => mediaNotifier.adjustVolumeStep(1),
-                      icon: const Icon(Icons.volume_up_rounded, size: 18),
-                      label: Text(l10n.pick('SUBIR (+)', 'VOL UP (+)')),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: settingsNotifier.openSystemVolumePanel,
-                      icon: const Icon(Icons.speaker_rounded, size: 18),
-                      label: Text(
-                        l10n.pick(
-                          'ABRIR PANEL DE VOLUMEN',
-                          'OPEN VOLUME PANEL',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),

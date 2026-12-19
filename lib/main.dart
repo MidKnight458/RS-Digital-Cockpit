@@ -18,6 +18,7 @@ import 'features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'features/map_track/map_providers.dart';
 import 'features/onboarding/onboarding_provider.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/rs_monitor/providers/rs_trip_session_provider.dart';
 import 'features/rs_monitor/services/tactile_sound_service.dart';
 import 'features/splash/rs_splash_screen.dart';
 import 'features/telemetry/providers/telemetry_providers.dart';
@@ -84,10 +85,12 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        ref.read(tripSessionProvider.notifier).onAppResumed();
         ref.read(obdConnectionModeProvider.notifier).onAppResumed();
         ref.read(appUpdateProvider.notifier).refreshInstallPermissionOnResume();
       },
       onPause: () {
+        ref.read(tripSessionProvider.notifier).onAppPaused();
         ref.read(fcmTopicsProvider.notifier).flushOdometerPersistence();
       },
       onInactive: () {

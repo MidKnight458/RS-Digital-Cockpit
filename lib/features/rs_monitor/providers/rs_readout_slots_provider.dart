@@ -143,6 +143,7 @@ class RsMetricCatalog {
     required RsMetricId metric,
     required ObdTelemetryFrame? frame,
     required bool obdActive,
+    bool isUsbTransport = false,
     required GForceTelemetryState gState,
     required ZeroToHundredSprintState sprint,
     required TripSessionState trip,
@@ -154,7 +155,7 @@ class RsMetricCatalog {
     final tripStat = trip.vehicleStats[metric.id];
     final obdSourceText = f?.isSimulator == true
         ? l10n.pick('SIMULADOR F4R', 'F4R SIMULATOR')
-        : l10n.pick('BLUETOOTH OBD2', 'BLUETOOTH OBD2');
+        : (isUsbTransport ? 'USB OBD2' : 'BLUETOOTH OBD2');
     final gpsSpeedKmh = track.hasRealGpsFix
         ? (track.currentSpeedMps * 3.6).clamp(0.0, 320.0)
         : null;
@@ -223,7 +224,7 @@ class RsMetricCatalog {
         return _signalEval(
           metric,
           val,
-          val != null,
+          liveSignal,
           tripStat,
           obdSourceText,
           l10n,
@@ -238,7 +239,7 @@ class RsMetricCatalog {
             : 0;
         return RsEvaluatedMetric(
           id: metric,
-          valueText: g > 0 ? '$g' : '--',
+          valueText: g > 0 ? '$g' : (liveSignal ? 'N' : '--'),
           unitText: 'JC5',
           numericValue: g > 0 ? g.toDouble() : null,
           tripAverage: null,

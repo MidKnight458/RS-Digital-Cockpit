@@ -10,11 +10,13 @@ import '../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../map_track/track_map_screen.dart';
 import '../multimedia/multimedia_hub_screen.dart';
 import '../rs_monitor/providers/rs_driving_eco_provider.dart';
+import '../rs_monitor/providers/rs_readout_slots_provider.dart';
 import '../rs_monitor/providers/rs_trip_session_provider.dart';
 import '../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../rs_monitor/services/tactile_sound_service.dart';
 import '../rs_monitor/widgets/driving_eco_modern_panel.dart';
 import '../rs_monitor/widgets/rs_retro_widgets.dart';
+import '../settings/models/app_settings_models.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../settings/screens/settings_hub_screen.dart';
 import '../telemetry/models/obd_telemetry_frame.dart';
@@ -86,16 +88,42 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
   final obdNotifier = ref.read(obdConnectionModeProvider.notifier);
 
   final ObdPollingProfile nextProfile;
+  final extraPriorityPids = <String>{};
   if (uiStyle.isRetroRs &&
       (activeTab == CockpitSectionTab.cockpitHud ||
           activeTab == CockpitSectionTab.trackMapGps)) {
     nextProfile = ObdPollingProfile.rsMonitorFast;
+    final slotOverrides = ref.watch(rsReadoutSlotsProvider);
+    for (final metric in slotOverrides.values) {
+      final pid = switch (metric) {
+        RsMetricId.intakeMapKpa => '010B',
+        RsMetricId.timingAdvance => '010E',
+        RsMetricId.intakeAirTempC => '010F',
+        RsMetricId.engineLoad => '0104',
+        RsMetricId.coolantTempC => '0105',
+        RsMetricId.batteryVolts => 'ATRV',
+        RsMetricId.throttleTps => '0111',
+        RsMetricId.speedKmh => '010D',
+        _ => null,
+      };
+      if (pid != null) extraPriorityPids.add(pid);
+    }
   } else if (activeTab == CockpitSectionTab.cockpitHud) {
     nextProfile = switch (clusterPage) {
       CockpitClusterPage.drivingEco => ObdPollingProfile.rsMonitorFast,
       CockpitClusterPage.rpmOnly => ObdPollingProfile.rpmOnly,
       CockpitClusterPage.engineGauges => ObdPollingProfile.engineParameters,
     };
+    if (nextProfile == ObdPollingProfile.rpmOnly) {
+      final layout = ref.watch(
+        appSettingsProvider.select((s) => s.cockpitLayout),
+      );
+      if (layout.activeSideCards.contains(CockpitCardType.obdLiveMetrics)) {
+        extraPriorityPids.addAll(
+          const <String>['0105', '0111', '010B', '010E', 'ATRV'],
+        );
+      }
+    }
   } else {
     nextProfile = ObdPollingProfile.backgroundMinimal;
   }
@@ -104,6 +132,7 @@ final obdPollingProfileSyncProvider = Provider<void>((ref) {
     obdNotifier.updatePollingProfile(
       nextProfile,
       includeExtendedPids: true,
+      extraPriorityPids: extraPriorityPids,
     );
   });
 });

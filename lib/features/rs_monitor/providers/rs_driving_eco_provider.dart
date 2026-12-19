@@ -84,8 +84,8 @@ enum EcoCoachTip {
             'Rolling in gear off-throttle: fuel injection cut-off active (0 L/100).',
           ),
         EcoCoachTip.shiftUpEarly => l10n.pick(
-            'Cambia antes de 2,500 RPM para ahorrar combustible y reducir fricción.',
-            'Shift up before 2,500 RPM to save fuel and cut engine friction.',
+            'En crucero constante o sobre 2,500 RPM, sube una marcha para ahorrar combustible.',
+            'At steady cruise or above 2,500 RPM, shift up a gear to save fuel.',
           ),
         EcoCoachTip.shiftDownLug => l10n.pick(
             'Mucha carga a bajas RPM: baja una marcha para evitar esfuerzo excesivo.',
@@ -278,6 +278,10 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
   double? _idleClosedTps;
   bool _hasSeenNonZeroTps = false;
   double _coastingStreakSec = 0.0;
+  final Jc5GearTracker _gearTracker = Jc5GearTracker();
+  double _steadyUpshiftEligibleSec = 0.0;
+  bool _steadyUpshiftLatched = false;
+  int _lastGearForUpshift = 0;
 
   final List<({DateTime ts, double value})> _speedHistory =
       <({DateTime ts, double value})>[];
@@ -455,20 +459,6 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
         ? f.speedKmh.toDouble()
         : (gpsSpeedKmh ?? (hasObd ? f.speedKmh.toDouble() : 0.0));
 
-    final int gear;
-    if (hasObd) {
-      if (f.estimatedGear > 0) {
-        gear = f.estimatedGear;
-      } else if (rpm > 400.0 && effectiveSpeed >= 5.0) {
-        gear =
-            Sirius34KwpParser.estimateGearJc5129(rpm, effectiveSpeed.round());
-      } else {
-        gear = 0;
-      }
-    } else {
-      gear = 0;
-    }
-
     final sourceLabel = hasObd ? (f.isSimulator ? 'SIM' : 'OBD2') : 'GPS+IMU';
 
     if (hasObd && tps > 0.5) {
@@ -490,6 +480,24 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     final windowedDRpmDt = hasObd ? _windowedSlope(_rpmHistory, ts, rpm) : 0.0;
     final windowedDTpsDt =
         (hasObd && hasLiveTps) ? _windowedSlope(_tpsHistory, ts, tps) : 0.0;
+
+    final int gear;
+    if (hasObd) {
+      if (f.estimatedGear > 0) {
+        gear = f.estimatedGear;
+      } else if (rpm > 400.0 && effectiveSpeed >= 5.0) {
+        gear = _gearTracker.update(
+          rpm: rpm,
+          speedKmh: effectiveSpeed.round(),
+          now: ts,
+          dRpmPerSec: windowedDRpmDt,
+        );
+      } else {
+        gear = 0;
+      }
+    } else {
+      gear = 0;
+    }
 
     final lonG = gState?.longitudinalG ?? 0.0;
     final latG = gState?.lateralG ?? 0.0;
@@ -533,14 +541,25 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
         ? (tps - _idleClosedTps!).clamp(0.0, 100.0)
         : tps;
 
+    final bool isClutchTransient = hasObd &&
+        ((effectiveSpeed >= 8.0 && windowedDRpmDt <= -450.0) ||
+            (effectiveSpeed >= 15.0 &&
+                rpm < 1050.0 &&
+                (!hasLiveTps || tpsAboveIdle <= 8.0) &&
+                load <= 30.0) ||
+            _gearTracker.isClutchDisengaged);
+
     // Detección física estricta de inercia sin consumo (DFCO):
-    // Nunca puede activarse acelerando, subiendo RPM, con carga ni en frenada fuerte.
+    // Nunca puede activarse acelerando, subiendo RPM, con embrague pisado, con carga ni en frenada fuerte.
     final bool notAccelerating = windowedDvDt <= 0.4 &&
         windowedDRpmDt <= 30.0 &&
         (!hasHwImu || lonG <= 0.02);
     final bool notHardBraking = decelKmhPerSec <= 5.8;
     final bool rawCoasting;
-    if (effectiveSpeed >= 18.0 && notAccelerating && notHardBraking) {
+    if (effectiveSpeed >= 18.0 &&
+        !isClutchTransient &&
+        notAccelerating &&
+        notHardBraking) {
       if (hasObd) {
         final gearAndRpmOk = gear >= 2 && rpm >= 1400.0;
         final loadOk = load <= 0.1 || load <= 28.0;
@@ -623,44 +642,93 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     double instGear;
     EcoShiftAdvice nextShiftAdvice;
     if (hasObd) {
-      final lugging = gear >= 3 &&
+      final lugging = !isClutchTransient &&
+          gear >= 3 &&
           rpm < 1350.0 &&
           ((hasLiveTps && tpsAboveIdle > 22.0) || load > 58.0);
-      if (gear >= 1 && gear <= 4) {
-        if (lugging) {
-          instGear = 40.0;
-        } else if (rpm <= 2300.0) {
-          instGear = 100.0;
-        } else if (rpm <= 2850.0) {
-          instGear = 100.0 - ((rpm - 2300.0) / 550.0) * 32.0;
-        } else if (rpm <= 3700.0) {
-          instGear = 68.0 - ((rpm - 2850.0) / 850.0) * 48.0;
-        } else {
-          instGear = 20.0 - (((rpm - 3700.0) / 2000.0).clamp(0.0, 1.0)) * 20.0;
-        }
-      } else if (gear == 5) {
-        if (rpm <= 3100.0) {
-          instGear = 100.0;
-        } else if (rpm <= 3800.0) {
-          instGear = 100.0 - ((rpm - 3100.0) / 700.0) * 38.0;
-        } else {
-          instGear = 62.0 - (((rpm - 3800.0) / 1800.0).clamp(0.0, 1.0)) * 44.0;
-        }
+      if (isClutchTransient) {
+        _steadyUpshiftEligibleSec = 0.0;
+        _steadyUpshiftLatched = false;
+        instGear = 88.0;
+        nextShiftAdvice = EcoShiftAdvice.idle;
       } else {
-        instGear = isCoasting ? 85.0 : (rpm <= 2300.0 ? 85.0 : 35.0);
-      }
+        if (gear >= 1 && gear <= 4) {
+          if (lugging) {
+            instGear = 40.0;
+          } else if (rpm <= 2300.0) {
+            instGear = 100.0;
+          } else if (rpm <= 2850.0) {
+            instGear = 100.0 - ((rpm - 2300.0) / 550.0) * 32.0;
+          } else if (rpm <= 3700.0) {
+            instGear = 68.0 - ((rpm - 2850.0) / 850.0) * 48.0;
+          } else {
+            instGear =
+                20.0 - (((rpm - 3700.0) / 2000.0).clamp(0.0, 1.0)) * 20.0;
+          }
+        } else if (gear == 5) {
+          if (rpm <= 3100.0) {
+            instGear = 100.0;
+          } else if (rpm <= 3800.0) {
+            instGear = 100.0 - ((rpm - 3100.0) / 700.0) * 38.0;
+          } else {
+            instGear =
+                62.0 - (((rpm - 3800.0) / 1800.0).clamp(0.0, 1.0)) * 44.0;
+          }
+        } else {
+          instGear = isCoasting ? 85.0 : (rpm <= 2300.0 ? 85.0 : 35.0);
+        }
 
-      if (isCoasting) {
-        nextShiftAdvice = EcoShiftAdvice.coasting;
-      } else if (lugging) {
-        nextShiftAdvice = EcoShiftAdvice.shiftDown;
-      } else if (gear >= 1 &&
-          gear <= 4 &&
-          rpm >= 2500.0 &&
-          effectiveSpeed >= 15.0) {
-        nextShiftAdvice = EcoShiftAdvice.shiftUp;
-      } else {
-        nextShiftAdvice = EcoShiftAdvice.optimal;
+        if (gear != _lastGearForUpshift) {
+          _steadyUpshiftEligibleSec = 0.0;
+          _steadyUpshiftLatched = false;
+          _lastGearForUpshift = gear;
+        }
+
+        if (!isCoasting &&
+            !lugging &&
+            gear >= 1 &&
+            gear <= 4 &&
+            effectiveSpeed >= 15.0) {
+          const ratios = <double>[8.3, 13.7, 19.3, 24.8, 31.8];
+          final projectedNextRpm = rpm * (ratios[gear - 1] / ratios[gear]);
+          final steadyEligible = rpm >= 2180.0 &&
+              projectedNextRpm >= (gear == 1 ? 1500.0 : 1650.0) &&
+              windowedDRpmDt.abs() <= 160.0 &&
+              windowedDvDt.abs() <= 2.0 &&
+              (!hasLiveTps || tpsAboveIdle <= 28.0) &&
+              (load <= 0.1 || load <= 52.0);
+          if (steadyEligible) {
+            _steadyUpshiftEligibleSec += dtSec;
+            if (_steadyUpshiftEligibleSec >= 2.0) {
+              _steadyUpshiftLatched = true;
+            }
+          } else if (rpm < 2000.0 ||
+              projectedNextRpm < 1500.0 ||
+              (hasLiveTps && tpsAboveIdle > 38.0) ||
+              load > 62.0) {
+            _steadyUpshiftEligibleSec = 0.0;
+            _steadyUpshiftLatched = false;
+          } else {
+            _steadyUpshiftEligibleSec =
+                math.max(0.0, _steadyUpshiftEligibleSec - dtSec * 0.5);
+          }
+        } else {
+          _steadyUpshiftEligibleSec = 0.0;
+          _steadyUpshiftLatched = false;
+        }
+
+        if (isCoasting) {
+          nextShiftAdvice = EcoShiftAdvice.coasting;
+        } else if (lugging) {
+          nextShiftAdvice = EcoShiftAdvice.shiftDown;
+        } else if (gear >= 1 &&
+            gear <= 4 &&
+            effectiveSpeed >= 15.0 &&
+            (rpm >= 2500.0 || _steadyUpshiftLatched)) {
+          nextShiftAdvice = EcoShiftAdvice.shiftUp;
+        } else {
+          nextShiftAdvice = EcoShiftAdvice.optimal;
+        }
       }
     } else {
       instGear = isCoasting ? 92.0 : (accelKmhPerSec > 8.0 ? 60.0 : 85.0);
@@ -822,6 +890,10 @@ class DrivingEcoNotifier extends Notifier<DrivingEcoState> {
     _idleClosedTps = null;
     _hasSeenNonZeroTps = false;
     _coastingStreakSec = 0.0;
+    _gearTracker.reset();
+    _steadyUpshiftEligibleSec = 0.0;
+    _steadyUpshiftLatched = false;
+    _lastGearForUpshift = 0;
     _speedHistory.clear();
     _rpmHistory.clear();
     _tpsHistory.clear();

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/theme_provider.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../../map_track/track_map_screen.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
@@ -93,6 +94,7 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
     final notifier = ref.read(appSettingsProvider.notifier);
     final layout = settings.cockpitLayout;
     final hw = settings.hardwareProfile;
+    final isRetroRs = ref.watch(cockpitUiStyleProvider).isRetroRs;
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -145,6 +147,32 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 10),
+        if (isRetroRs) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: primary.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.touch_app_rounded, size: 16, color: primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.pick(
+                      'En R.S. Monitor, mantén presionada cualquier lectura durante 3 segundos para cambiarla.',
+                      'In R.S. Monitor, press and hold any readout for 3 seconds to change it.',
+                    ),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (hw.loaded)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

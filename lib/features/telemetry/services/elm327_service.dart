@@ -58,6 +58,7 @@ abstract class ObdDataSource {
   void setPollingProfile(
     ObdPollingProfile profile, {
     bool includeExtendedPids = false,
+    Set<String> extraPriorityPids = const <String>{},
   });
 
   Future<void> connect({String? macAddress});
@@ -105,9 +106,15 @@ class Sirius34KwpParser {
     return (bytes[0] * 256) + bytes[1];
   }
 
-  /// Estima marcha (1..5) usando relaciones JC5-129 / F4R (km/h por cada 1000 RPM)
-  static int estimateGearJc5129(double rpm, int speedKmh) {
-    if (speedKmh <= 2 || rpm < 800) return 0;
+  /// Estima marcha (1..5) usando relaciones JC5-129 / F4R (km/h por cada 1000 RPM).
+  /// Devuelve `0` si el deslizamiento supera `maxRelativeError` o la velocidad es
+  /// físicamente incompatible con la marcha estimada.
+  static int estimateGearJc5129(
+    double rpm,
+    int speedKmh, {
+    double maxRelativeError = 0.16,
+  }) {
+    if (speedKmh <= 2 || rpm < 850) return 0;
     final kmhPer1k = speedKmh / (rpm / 1000.0);
     const ratios = <double>[8.3, 13.7, 19.3, 24.8, 31.8];
     var bestGear = 1;
@@ -119,6 +126,11 @@ class Sirius34KwpParser {
         bestGear = i + 1;
       }
     }
+    if (bestGear == 3 && speedKmh < 16) return 0;
+    if (bestGear == 4 && speedKmh < 22) return 0;
+    if (bestGear == 5 && speedKmh < 30) return 0;
+    final relError = bestDiff / ratios[bestGear - 1];
+    if (relError > maxRelativeError) return 0;
     return bestGear;
   }
 
@@ -359,6 +371,142 @@ class Sirius34KwpParser {
   }
 }
 
+/// Filtro de marcha con detección de embrague e histéresis temporal para caja JC5-129.
+/// Evita saltos falsos hacia marchas superiores al pisar el embrague en reducciones.
+class Jc5GearTracker {
+  int _confirmedGear = 0;
+  int _candidateGear = 0;
+  DateTime? _candidateSince;
+  int _candidateSamples = 0;
+  double? _lastRpm;
+  DateTime? _lastTs;
+  bool _clutchDisengaged = false;
+  DateTime? _clutchSince;
+
+  int get confirmedGear => _confirmedGear;
+  bool get isClutchDisengaged => _clutchDisengaged;
+
+  void reset() {
+    _confirmedGear = 0;
+    _candidateGear = 0;
+    _candidateSince = null;
+    _candidateSamples = 0;
+    _lastRpm = null;
+    _lastTs = null;
+    _clutchDisengaged = false;
+    _clutchSince = null;
+  }
+
+  int update({
+    required double rpm,
+    required int speedKmh,
+    required DateTime now,
+    double? dRpmPerSec,
+  }) {
+    if (speedKmh <= 2 || rpm < 750) {
+      reset();
+      return 0;
+    }
+
+    final double rpmSlope;
+    if (dRpmPerSec != null && dRpmPerSec.isFinite) {
+      rpmSlope = dRpmPerSec;
+    } else if (_lastRpm != null && _lastTs != null) {
+      final dtSec = now.difference(_lastTs!).inMilliseconds / 1000.0;
+      if (dtSec > 0.03 && dtSec <= 2.5) {
+        rpmSlope = (rpm - _lastRpm!) / dtSec;
+      } else {
+        rpmSlope = 0.0;
+      }
+    } else {
+      rpmSlope = 0.0;
+    }
+    _lastRpm = rpm;
+    _lastTs = now;
+
+    final rapidDrop = speedKmh >= 6 && rpmSlope <= -450.0;
+    final idleRolling = speedKmh >= 15 && rpm < 1050.0;
+    final revBlip = speedKmh >= 6 && rpmSlope >= 1100.0;
+    if (rapidDrop || idleRolling || revBlip) {
+      _clutchDisengaged = true;
+      _clutchSince ??= now;
+      _candidateGear = 0;
+      _candidateSince = null;
+      _candidateSamples = 0;
+      if (idleRolling || now.difference(_clutchSince!).inMilliseconds >= 450) {
+        _confirmedGear = 0;
+      }
+      return _confirmedGear;
+    }
+
+    final candidate = Sirius34KwpParser.estimateGearJc5129(
+      rpm,
+      speedKmh,
+      maxRelativeError: _confirmedGear == 0 ? 0.13 : 0.12,
+    );
+    final looseConfirmed = _confirmedGear > 0
+        ? Sirius34KwpParser.estimateGearJc5129(
+            rpm,
+            speedKmh,
+            maxRelativeError: 0.16,
+          )
+        : 0;
+
+    if (candidate == _confirmedGear && _confirmedGear > 0) {
+      _clutchDisengaged = false;
+      _clutchSince = null;
+      _candidateGear = 0;
+      _candidateSince = null;
+      _candidateSamples = 0;
+      return _confirmedGear;
+    }
+
+    if (looseConfirmed == _confirmedGear &&
+        _confirmedGear > 0 &&
+        candidate == 0) {
+      return _confirmedGear;
+    }
+
+    if (candidate == 0) {
+      _candidateGear = 0;
+      _candidateSince = null;
+      _candidateSamples = 0;
+      return _clutchDisengaged ? 0 : _confirmedGear;
+    }
+
+    if (rpmSlope <= -320.0 || rpmSlope >= 950.0) {
+      _candidateGear = 0;
+      _candidateSince = null;
+      _candidateSamples = 0;
+      return _confirmedGear;
+    }
+
+    if (candidate != _candidateGear) {
+      _candidateGear = candidate;
+      _candidateSince = now;
+      _candidateSamples = 1;
+      return _confirmedGear;
+    }
+
+    _candidateSamples++;
+    final minMs =
+        (candidate > _confirmedGear && _confirmedGear > 0 && rpmSlope < -80.0)
+            ? 550
+            : 380;
+    if (_candidateSamples >= 2 &&
+        _candidateSince != null &&
+        now.difference(_candidateSince!).inMilliseconds >= minMs) {
+      _confirmedGear = candidate;
+      _clutchDisengaged = false;
+      _clutchSince = null;
+      _candidateGear = 0;
+      _candidateSince = null;
+      _candidateSamples = 0;
+    }
+    return _confirmedGear;
+  }
+}
+
 // =============================================================================
 // 1. IMPLEMENTACIÓN REAL: BLUETOOTH RFCOMM / USB SERIAL -> ELM327 (KWP2000)
 // =============================================================================
@@ -393,6 +541,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   bool _usingRenaultPhysicalHeader = false;
   bool _scanInProgress = false;
   bool _includeExtendedPids = false;
+  Set<String> _extraPriorityPids = const <String>{};
+  final Jc5GearTracker _gearTracker = Jc5GearTracker();
   bool _pollingActive = false;
   bool _ecuReady = false;
   bool _turboConfigured = false;
@@ -475,11 +625,18 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
   void setPollingProfile(
     ObdPollingProfile profile, {
     bool includeExtendedPids = false,
+    Set<String> extraPriorityPids = const <String>{},
   }) {
+    final normalizedExtra = Set<String>.unmodifiable(
+      extraPriorityPids.map((e) => e.trim().toUpperCase()),
+    );
     final changed = _pollingProfile != profile ||
-        _includeExtendedPids != includeExtendedPids;
+        _includeExtendedPids != includeExtendedPids ||
+        _extraPriorityPids.length != normalizedExtra.length ||
+        !_extraPriorityPids.containsAll(normalizedExtra);
     _pollingProfile = profile;
     _includeExtendedPids = includeExtendedPids;
+    _extraPriorityPids = normalizedExtra;
     if (changed && _pollingActive) {
       final modeLabel = switch (profile) {
         ObdPollingProfile.rpmOnly => '100% RPM (010C1)',
@@ -490,7 +647,11 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           'R.S. MONITOR (RPM + VELOCIDAD + TPS + TEMP)',
         ObdPollingProfile.backgroundMinimal => 'MODO MÍNIMO EN SEGUNDO PLANO',
       };
-      _appendLog('Perfil K-Line cambiado -> $modeLabel');
+      _appendLog(
+        normalizedExtra.isEmpty
+            ? 'Perfil K-Line cambiado -> $modeLabel'
+            : 'Perfil K-Line cambiado -> $modeLabel (+${normalizedExtra.join(',')})',
+      );
     }
   }
 
@@ -544,6 +705,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     _activeRenaultProfile = null;
     _usingRenaultPhysicalHeader = false;
     _scanInProgress = false;
+    _gearTracker.reset();
   }
 
   @override
@@ -1036,7 +1198,15 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var pid0DUnsupportedCount = 0;
     var pid11SupportedInRs = true;
     var pid11UnsupportedCount = 0;
+    var pid0BSupportedInRs = true;
+    var pid0BUnsupportedCount = 0;
+    var pid0ESupportedInRs = true;
+    var pid0EUnsupportedCount = 0;
+    var pid0FSupportedInRs = true;
+    var pid0FUnsupportedCount = 0;
     var paramSlotIndex = 0;
+    var extraSlotIndex = 0;
+    var secondaryTurn = 0;
     var cycleCount = 0;
     var consecutiveTimeouts = 0;
     var consecutiveIoErrors = 0;
@@ -1288,15 +1458,82 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             );
             final spd = Sirius34KwpParser.parseSpeedKmh(rawSpd);
             if (spd != null) {
+              final nowTs = DateTime.now();
               _currentFrame = _currentFrame.copyWith(
                 speedKmh: spd,
-                estimatedGear: Sirius34KwpParser.estimateGearJc5129(
-                  _currentFrame.rpm,
-                  spd,
+                estimatedGear: _gearTracker.update(
+                  rpm: _currentFrame.rpm,
+                  speedKmh: spd,
+                  now: nowTs,
                 ),
-                timestamp: DateTime.now(),
+                timestamp: nowTs,
               );
               _emitCurrentFrame();
+            }
+          }
+
+          if (cycleCount % 5 == 0 && _extraPriorityPids.isNotEmpty) {
+            final rpmExtras = _extraPriorityPids
+                .where((p) => p != '010C')
+                .toList(growable: false);
+            if (rpmExtras.isNotEmpty) {
+              final extraCmd = rpmExtras[extraSlotIndex % rpmExtras.length];
+              extraSlotIndex++;
+              final isAt = extraCmd.startsWith('AT');
+              final rawExtra = await _sendCommandSerialized(
+                isAt ? extraCmd : _pidCmd(extraCmd),
+                timeoutMs: 900,
+              );
+              if (token != _sessionToken || !_pollingActive) break;
+              if (!_isTimeoutOrEmpty(rawExtra) &&
+                  (isAt || !_isEcuUnavailableReply(rawExtra))) {
+                final nowTs = DateTime.now();
+                final parsedSpeed = extraCmd == '010D'
+                    ? Sirius34KwpParser.parseSpeedKmh(rawExtra)
+                    : null;
+                _currentFrame = _currentFrame.copyWith(
+                  speedKmh: parsedSpeed ?? _currentFrame.speedKmh,
+                  estimatedGear: parsedSpeed != null
+                      ? _gearTracker.update(
+                          rpm: _currentFrame.rpm,
+                          speedKmh: parsedSpeed,
+                          now: nowTs,
+                        )
+                      : _currentFrame.estimatedGear,
+                  throttleTps: extraCmd == '0111'
+                      ? (Sirius34KwpParser.parseThrottleTps(rawExtra) ??
+                          _currentFrame.throttleTps)
+                      : _currentFrame.throttleTps,
+                  coolantTempC: extraCmd == '0105'
+                      ? (Sirius34KwpParser.parseTemperatureC(
+                              rawExtra, '4105') ??
+                          _currentFrame.coolantTempC)
+                      : _currentFrame.coolantTempC,
+                  intakeMapKpa: extraCmd == '010B'
+                      ? (Sirius34KwpParser.parseMapKpa(rawExtra) ??
+                          _currentFrame.intakeMapKpa)
+                      : _currentFrame.intakeMapKpa,
+                  engineLoad: extraCmd == '0104'
+                      ? (Sirius34KwpParser.parseEngineLoad(rawExtra) ??
+                          _currentFrame.engineLoad)
+                      : _currentFrame.engineLoad,
+                  timingAdvance: extraCmd == '010E'
+                      ? (Sirius34KwpParser.parseTimingAdvance(rawExtra) ??
+                          _currentFrame.timingAdvance)
+                      : _currentFrame.timingAdvance,
+                  intakeAirTempC: extraCmd == '010F'
+                      ? (Sirius34KwpParser.parseTemperatureC(
+                              rawExtra, '410F') ??
+                          _currentFrame.intakeAirTempC)
+                      : _currentFrame.intakeAirTempC,
+                  batteryVolts: extraCmd == 'ATRV'
+                      ? (Sirius34KwpParser.parseVoltage(rawExtra) ??
+                          _currentFrame.batteryVolts)
+                      : _currentFrame.batteryVolts,
+                  timestamp: nowTs,
+                );
+                _emitCurrentFrame();
+              }
             }
           }
 
@@ -1383,9 +1620,10 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               final parsedSpeed = Sirius34KwpParser.parseSpeedKmh(rawResp);
               if (parsedSpeed != null) {
                 speed = parsedSpeed;
-                gear = Sirius34KwpParser.estimateGearJc5129(
-                  _currentFrame.rpm,
-                  parsedSpeed,
+                gear = _gearTracker.update(
+                  rpm: _currentFrame.rpm,
+                  speedKmh: parsedSpeed,
+                  now: DateTime.now(),
                 );
               }
             case '0111':
@@ -1428,32 +1666,60 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             );
           }
         } else if (activeProfile == ObdPollingProfile.rsMonitorFast) {
-          // Modo R.S. Monitor / Driving Eco: ciclo par = RPM rápido, ciclo impar = velocidad, TPS y carga prioritarios
+          // Modo R.S. Monitor / Driving Eco: ciclo par = RPM rápido, ciclo impar = PIDs base + slots extra prioritarios
           const rsSecondary = <String>[
             '010D',
             '0111',
             '010D',
             '0111',
             '0104',
+            '010B',
             '010D',
             '0111',
             '0105',
+            '010E',
             '010D',
             '0111',
             '0104',
             '010F',
             'ATRV',
           ];
+          bool isPidSupported(String pid) {
+            return switch (pid) {
+              '010D' => pid0DSupportedInRs,
+              '0111' => pid11SupportedInRs,
+              '010B' => pid0BSupportedInRs,
+              '010E' => pid0ESupportedInRs,
+              '010F' => pid0FSupportedInRs,
+              _ => true,
+            };
+          }
+
+          final activeExtras = _extraPriorityPids
+              .where((p) => p != '010C' && isPidSupported(p))
+              .toList(growable: false);
           final pollRpmThisTurn = cycleCount.isEven;
-          var nextCmd = pollRpmThisTurn
-              ? '010C'
-              : rsSecondary[paramSlotIndex % rsSecondary.length];
-          if (!pollRpmThisTurn) {
-            paramSlotIndex++;
-            if (nextCmd == '010D' && !pid0DSupportedInRs) {
-              nextCmd = pid11SupportedInRs ? '0111' : '0104';
-            } else if (nextCmd == '0111' && !pid11SupportedInRs) {
-              nextCmd = '0104';
+          String nextCmd;
+          if (pollRpmThisTurn) {
+            nextCmd = '010C';
+          } else {
+            final useExtraSlot = activeExtras.isNotEmpty && secondaryTurn.isOdd;
+            secondaryTurn++;
+            if (useExtraSlot) {
+              nextCmd = activeExtras[extraSlotIndex % activeExtras.length];
+              extraSlotIndex++;
+            } else {
+              nextCmd = rsSecondary[paramSlotIndex % rsSecondary.length];
+              paramSlotIndex++;
+              var tries = 0;
+              while (!isPidSupported(nextCmd) && tries < rsSecondary.length) {
+                nextCmd = rsSecondary[paramSlotIndex % rsSecondary.length];
+                paramSlotIndex++;
+                tries++;
+              }
+              if (!isPidSupported(nextCmd)) {
+                nextCmd = '0104';
+              }
             }
           }
 
@@ -1497,11 +1763,14 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             },
           );
 
+          final nowTs = DateTime.now();
           var rpmVal = _currentFrame.rpm;
           var speed = _currentFrame.speedKmh;
           var gear = _currentFrame.estimatedGear;
           var tps = _currentFrame.throttleTps;
           var coolant = _currentFrame.coolantTempC;
+          var mapKpa = _currentFrame.intakeMapKpa;
+          var advance = _currentFrame.timingAdvance;
           var load = _currentFrame.engineLoad;
           var iat = _currentFrame.intakeAirTempC;
           var volts = _currentFrame.batteryVolts;
@@ -1510,13 +1779,21 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             case '010C':
               rpmVal = Sirius34KwpParser.parseRpm(rawResp) ?? rpmVal;
               if (rpmVal < 300) rpmVal = 0.0;
-              gear = Sirius34KwpParser.estimateGearJc5129(rpmVal, speed);
+              gear = _gearTracker.update(
+                rpm: rpmVal,
+                speedKmh: speed,
+                now: nowTs,
+              );
             case '010D':
               final spd = Sirius34KwpParser.parseSpeedKmh(rawResp);
               if (spd != null) {
                 pid0DUnsupportedCount = 0;
                 speed = spd;
-                gear = Sirius34KwpParser.estimateGearJc5129(rpmVal, spd);
+                gear = _gearTracker.update(
+                  rpm: rpmVal,
+                  speedKmh: spd,
+                  now: nowTs,
+                );
               } else if (_isPidUnsupportedReply(rawResp)) {
                 pid0DUnsupportedCount++;
                 if (pid0DUnsupportedCount >= 3) {
@@ -1540,13 +1817,48 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
                   );
                 }
               }
+            case '010B':
+              final parsedMap = Sirius34KwpParser.parseMapKpa(rawResp);
+              if (parsedMap != null) {
+                pid0BUnsupportedCount = 0;
+                mapKpa = parsedMap;
+              } else if (_isPidUnsupportedReply(rawResp)) {
+                pid0BUnsupportedCount++;
+                if (pid0BUnsupportedCount >= 3) {
+                  pid0BSupportedInRs = false;
+                  _appendLog('ECU sin PID 010B (MAP).');
+                }
+              }
+            case '010E':
+              final parsedAdv = Sirius34KwpParser.parseTimingAdvance(rawResp);
+              if (parsedAdv != null) {
+                pid0EUnsupportedCount = 0;
+                advance = parsedAdv;
+              } else if (_isPidUnsupportedReply(rawResp)) {
+                pid0EUnsupportedCount++;
+                if (pid0EUnsupportedCount >= 3) {
+                  pid0ESupportedInRs = false;
+                  _appendLog('ECU sin PID 010E (avance).');
+                }
+              }
             case '0105':
               coolant = Sirius34KwpParser.parseTemperatureC(rawResp, '4105') ??
                   coolant;
             case '0104':
               load = Sirius34KwpParser.parseEngineLoad(rawResp) ?? load;
             case '010F':
-              iat = Sirius34KwpParser.parseTemperatureC(rawResp, '410F') ?? iat;
+              final parsedIat =
+                  Sirius34KwpParser.parseTemperatureC(rawResp, '410F');
+              if (parsedIat != null) {
+                pid0FUnsupportedCount = 0;
+                iat = parsedIat;
+              } else if (_isPidUnsupportedReply(rawResp)) {
+                pid0FUnsupportedCount++;
+                if (pid0FUnsupportedCount >= 3) {
+                  pid0FSupportedInRs = false;
+                  _appendLog('ECU sin PID 010F (IAT).');
+                }
+              }
             case 'ATRV':
               volts = Sirius34KwpParser.parseVoltage(rawResp) ?? volts;
           }
@@ -1557,12 +1869,14 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             estimatedGear: gear,
             throttleTps: tps,
             engineLoad: load,
+            timingAdvance: advance,
+            intakeMapKpa: mapKpa,
             coolantTempC: coolant,
             intakeAirTempC: iat,
             batteryVolts: volts,
             kLineHz: kLineHz,
             isSimulator: false,
-            timestamp: DateTime.now(),
+            timestamp: nowTs,
           );
           _emitCurrentFrame();
         } else {
@@ -1590,15 +1904,17 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             } else {
               final spd = Sirius34KwpParser.parseSpeedKmh(rawSpd);
               if (spd != null) {
+                final nowTs = DateTime.now();
                 _currentFrame = _currentFrame.copyWith(
                   speedKmh: spd,
-                  estimatedGear: Sirius34KwpParser.estimateGearJc5129(
-                    _currentFrame.rpm,
-                    spd,
+                  estimatedGear: _gearTracker.update(
+                    rpm: _currentFrame.rpm,
+                    speedKmh: spd,
+                    now: nowTs,
                   ),
                   kLineHz: 1,
                   isSimulator: false,
-                  timestamp: DateTime.now(),
+                  timestamp: nowTs,
                 );
                 _emitCurrentFrame();
               }
@@ -2027,6 +2343,7 @@ class Clio172TrackSimulatorDataSource implements ObdDataSource {
   void setPollingProfile(
     ObdPollingProfile profile, {
     bool includeExtendedPids = false,
+    Set<String> extraPriorityPids = const <String>{},
   }) {
     _pollingProfile = profile;
   }
