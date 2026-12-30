@@ -300,13 +300,21 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "launchExternalApp" -> {
                         val packageName = call.argument<String>("packageName")
+                        val activityName = call.argument<String>("activityName")
                         val fallbackUrl = call.argument<String>("fallbackUrl")
                         val splitScreen = call.argument<Boolean>("splitScreen") ?: false
                         if (packageName == null) {
                             result.error("INVALID_ARGS", "packageName requerido", null)
                             return@setMethodCallHandler
                         }
-                        result.success(launchAppOrFallback(packageName, fallbackUrl, splitScreen))
+                        result.success(
+                            launchAppOrFallback(
+                                packageName,
+                                activityName,
+                                fallbackUrl,
+                                splitScreen,
+                            )
+                        )
                     }
                     "getSystemMediaSession" -> {
                         result.success(readSystemMediaSessionState())
@@ -1825,7 +1833,9 @@ class MainActivity : FlutterFragmentActivity() {
             val apps = ArrayList<Map<String, Any?>>()
             for (info in resolved) {
                 val pkg = info.activityInfo?.packageName ?: continue
-                if (pkg == packageName || !seen.add(pkg)) continue
+                val activityName = info.activityInfo?.name ?: ""
+                val uniqueKey = if (activityName.isNotEmpty()) "$pkg/$activityName" else pkg
+                if (pkg == packageName || !seen.add(uniqueKey)) continue
                 val label = info.loadLabel(packageManager)?.toString()?.trim()
                     ?.takeIf { it.isNotEmpty() } ?: pkg
                 val iconBytes = try {
@@ -1844,6 +1854,7 @@ class MainActivity : FlutterFragmentActivity() {
                 apps.add(
                     mapOf(
                         "packageName" to pkg,
+                        "activityName" to activityName,
                         "label" to label,
                         "iconBytes" to iconBytes
                     )
@@ -1894,9 +1905,34 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun launchAppOrFallback(
         packageName: String,
-        fallbackUrl: String?,
+        activityName: String? = null,
+        fallbackUrl: String? = null,
         splitScreen: Boolean = false
     ): Boolean {
+        if (!activityName.isNullOrBlank()) {
+            try {
+                val compIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = ComponentName(packageName, activityName)
+                    if (splitScreen) {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                        )
+                    } else {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                        )
+                    }
+                }
+                startActivity(compIntent)
+                return true
+            } catch (_: Exception) {
+            }
+        }
         return try {
             val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent != null) {

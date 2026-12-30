@@ -235,6 +235,49 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     await _persist(state.copyWith(multimediaVisualizerEnabled: enabled));
   }
 
+  Future<void> setMultimediaDspShortcutVisible(bool visible) async {
+    await _persist(
+      state.copyWith(
+        multimediaDspShortcut: state.multimediaDspShortcut.copyWith(
+          visible: visible,
+        ),
+      ),
+    );
+  }
+
+  Future<void> setMultimediaDspShortcutApp({
+    required String packageName,
+    String? activityName,
+    required String appLabel,
+  }) async {
+    final trimmedPkg = packageName.trim();
+    if (trimmedPkg.isEmpty) return;
+    final trimmedAct = activityName?.trim();
+    final trimmedLabel = appLabel.trim();
+    await _persist(
+      state.copyWith(
+        multimediaDspShortcut: state.multimediaDspShortcut.copyWith(
+          packageName: trimmedPkg,
+          activityName:
+              (trimmedAct != null && trimmedAct.isNotEmpty) ? trimmedAct : null,
+          appLabel: trimmedLabel.isNotEmpty
+              ? trimmedLabel
+              : trimmedPkg.split('.').last,
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearMultimediaDspShortcutApp() async {
+    await _persist(
+      state.copyWith(
+        multimediaDspShortcut: state.multimediaDspShortcut.copyWith(
+          clearApp: true,
+        ),
+      ),
+    );
+  }
+
   Future<void> setKeepScreenOnMode(KeepScreenOnMode mode) async {
     await _persist(state.copyWith(keepScreenOnMode: mode));
   }

@@ -1928,6 +1928,141 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     settingsNotifier.setMultimediaVisualizerEnabled(v);
                   },
                 ),
+                const Divider(height: 18),
+                SwitchListTile(
+                  key: const ValueKey<String>('multimedia_dsp_visible_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Botón rápido DSP / App en Multimedia',
+                      'Quick DSP / App button in Multimedia',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Muestra un acceso configurable en la parte superior del reproductor para abrir tu app de DSP, ecualizador o cualquier aplicación.',
+                      'Shows a configurable shortcut at the top of the player to open your DSP, equalizer or any installed app.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: settings.multimediaDspShortcut.visible,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setMultimediaDspShortcutVisible(v);
+                  },
+                ),
+                if (settings.multimediaDspShortcut.visible) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: RenaultSportPalette.cardInsetBg(context),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.equalizer_rounded,
+                              size: 17,
+                              color: primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              settings.multimediaDspShortcut.isConfigured
+                                  ? (settings.multimediaDspShortcut.appLabel ??
+                                      settings
+                                          .multimediaDspShortcut.packageName!)
+                                  : l10n.pick(
+                                      'Sin app asignada',
+                                      'No app assigned',
+                                    ),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color:
+                                    settings.multimediaDspShortcut.isConfigured
+                                        ? null
+                                        : RenaultSportPalette.subtleText(
+                                            context,
+                                          ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                TactileSoundHook.playTap();
+                                final dsp = settings.multimediaDspShortcut;
+                                final picked =
+                                    await showInstalledAppPickerSheet(
+                                  context,
+                                  title: l10n.pick(
+                                    'BOTÓN RÁPIDO DSP / APP',
+                                    'QUICK DSP / APP BUTTON',
+                                  ),
+                                  currentAppKey:
+                                      dsp.isConfigured ? dsp.appKey : null,
+                                  allowClear: dsp.isConfigured,
+                                  prioritizeAudioApps: true,
+                                );
+                                if (picked == null) return;
+                                if (picked.cleared) {
+                                  await settingsNotifier
+                                      .clearMultimediaDspShortcutApp();
+                                } else if (picked.app != null) {
+                                  final app = picked.app!;
+                                  await settingsNotifier
+                                      .setMultimediaDspShortcutApp(
+                                    packageName: app.packageName,
+                                    activityName: app.activityName,
+                                    appLabel: app.label,
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.apps_rounded, size: 16),
+                              label: Text(
+                                settings.multimediaDspShortcut.isConfigured
+                                    ? l10n.pick('CAMBIAR', 'CHANGE')
+                                    : l10n.pick('ELEGIR APP', 'CHOOSE APP'),
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                            if (settings.multimediaDspShortcut.isConfigured)
+                              TextButton.icon(
+                                onPressed: () {
+                                  TactileSoundHook.playTap();
+                                  settingsNotifier
+                                      .clearMultimediaDspShortcutApp();
+                                },
+                                icon: const Icon(
+                                  Icons.link_off_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  l10n.pick('LIMPIAR', 'CLEAR'),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

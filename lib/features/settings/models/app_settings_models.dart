@@ -613,6 +613,83 @@ class SpeedAutoVolumeSettings {
   int get hashCode => Object.hash(enabled, sensitivity, activationSpeedKmh);
 }
 
+/// Configuración persistente del botón rápido DSP / App en Multimedia.
+class MultimediaDspShortcutConfig {
+  final bool visible;
+  final String? packageName;
+  final String? activityName;
+  final String? appLabel;
+
+  const MultimediaDspShortcutConfig({
+    this.visible = true,
+    this.packageName,
+    this.activityName,
+    this.appLabel,
+  });
+
+  bool get isConfigured =>
+      packageName != null && packageName!.trim().isNotEmpty;
+
+  String get appKey {
+    if (!isConfigured) return '';
+    final pkg = packageName!.trim();
+    final act = activityName?.trim();
+    if (act != null && act.isNotEmpty) {
+      return '$pkg/$act';
+    }
+    return pkg;
+  }
+
+  MultimediaDspShortcutConfig copyWith({
+    bool? visible,
+    String? packageName,
+    String? activityName,
+    String? appLabel,
+    bool clearApp = false,
+  }) {
+    return MultimediaDspShortcutConfig(
+      visible: visible ?? this.visible,
+      packageName: clearApp ? null : (packageName ?? this.packageName),
+      activityName: clearApp ? null : (activityName ?? this.activityName),
+      appLabel: clearApp ? null : (appLabel ?? this.appLabel),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'visible': visible,
+        if (packageName != null && packageName!.trim().isNotEmpty)
+          'packageName': packageName!.trim(),
+        if (activityName != null && activityName!.trim().isNotEmpty)
+          'activityName': activityName!.trim(),
+        if (appLabel != null && appLabel!.trim().isNotEmpty)
+          'appLabel': appLabel!.trim(),
+      };
+
+  factory MultimediaDspShortcutConfig.fromJson(Map<String, dynamic> json) {
+    final rawPkg = (json['packageName'] as String?)?.trim();
+    final rawAct = (json['activityName'] as String?)?.trim();
+    final rawLabel = (json['appLabel'] as String?)?.trim();
+    return MultimediaDspShortcutConfig(
+      visible: (json['visible'] as bool?) ?? true,
+      packageName: (rawPkg != null && rawPkg.isNotEmpty) ? rawPkg : null,
+      activityName: (rawAct != null && rawAct.isNotEmpty) ? rawAct : null,
+      appLabel: (rawLabel != null && rawLabel.isNotEmpty) ? rawLabel : null,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is MultimediaDspShortcutConfig &&
+        other.visible == visible &&
+        other.packageName == packageName &&
+        other.activityName == activityName &&
+        other.appLabel == appLabel;
+  }
+
+  @override
+  int get hashCode => Object.hash(visible, packageName, activityName, appLabel);
+}
+
 /// Estado global de ajustes de **RS Digital Cockpit**.
 class AppSettingsState {
   final bool performanceMode;
@@ -624,6 +701,7 @@ class AppSettingsState {
   final SpeedAutoVolumeSettings speedAutoVolume;
   final bool multimediaGesturesEnabled;
   final bool multimediaVisualizerEnabled;
+  final MultimediaDspShortcutConfig multimediaDspShortcut;
   final KeepScreenOnMode keepScreenOnMode;
   final CockpitLayoutConfig cockpitLayout;
   final bool hasCustomPerformanceSetting;
@@ -640,6 +718,7 @@ class AppSettingsState {
     this.speedAutoVolume = const SpeedAutoVolumeSettings(),
     this.multimediaGesturesEnabled = true,
     this.multimediaVisualizerEnabled = true,
+    this.multimediaDspShortcut = const MultimediaDspShortcutConfig(),
     this.keepScreenOnMode = KeepScreenOnMode.cockpitMediaEcu,
     this.cockpitLayout = CockpitLayoutConfig.classicRs,
     this.hasCustomPerformanceSetting = false,
@@ -663,6 +742,7 @@ class AppSettingsState {
     SpeedAutoVolumeSettings? speedAutoVolume,
     bool? multimediaGesturesEnabled,
     bool? multimediaVisualizerEnabled,
+    MultimediaDspShortcutConfig? multimediaDspShortcut,
     KeepScreenOnMode? keepScreenOnMode,
     CockpitLayoutConfig? cockpitLayout,
     bool? hasCustomPerformanceSetting,
@@ -682,6 +762,8 @@ class AppSettingsState {
           multimediaGesturesEnabled ?? this.multimediaGesturesEnabled,
       multimediaVisualizerEnabled:
           multimediaVisualizerEnabled ?? this.multimediaVisualizerEnabled,
+      multimediaDspShortcut:
+          multimediaDspShortcut ?? this.multimediaDspShortcut,
       keepScreenOnMode: keepScreenOnMode ?? this.keepScreenOnMode,
       cockpitLayout: cockpitLayout ?? this.cockpitLayout,
       hasCustomPerformanceSetting:
@@ -702,6 +784,7 @@ class AppSettingsState {
         'speedAutoVolume': speedAutoVolume.toJson(),
         'multimediaGesturesEnabled': multimediaGesturesEnabled,
         'multimediaVisualizerEnabled': multimediaVisualizerEnabled,
+        'multimediaDspShortcut': multimediaDspShortcut.toJson(),
         'keepScreenOnMode': keepScreenOnMode.id,
         'cockpitLayout': cockpitLayout.toJson(),
         'hasCustomPerformanceSetting': hasCustomPerformanceSetting,
@@ -725,6 +808,15 @@ class AppSettingsState {
               )
             : const SpeedAutoVolumeSettings());
 
+    final dspRaw = json['multimediaDspShortcut'];
+    final dsp = dspRaw is Map<String, dynamic>
+        ? MultimediaDspShortcutConfig.fromJson(dspRaw)
+        : (dspRaw is Map
+            ? MultimediaDspShortcutConfig.fromJson(
+                Map<String, dynamic>.from(dspRaw),
+              )
+            : const MultimediaDspShortcutConfig());
+
     return AppSettingsState(
       performanceMode: (json['performanceMode'] as bool?) ?? false,
       tachometer30FpsCap: (json['tachometer30FpsCap'] as bool?) ?? false,
@@ -741,6 +833,7 @@ class AppSettingsState {
           (json['multimediaGesturesEnabled'] as bool?) ?? true,
       multimediaVisualizerEnabled:
           (json['multimediaVisualizerEnabled'] as bool?) ?? true,
+      multimediaDspShortcut: dsp,
       keepScreenOnMode: KeepScreenOnMode.fromId(
         json['keepScreenOnMode'] as String?,
       ),

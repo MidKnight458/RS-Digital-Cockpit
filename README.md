@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.13.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.14.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -38,6 +38,7 @@
 - **Volumen automático por velocidad (GALA / SDVC)**: compensación global en todas las pestañas basada en la fuente global de velocidad (`OBD-II` o `GPS`), con suavizado EMA, histéresis, cooldown, respeto a cambios manuales del usuario y protección ante `ATT` / silencio.
 - **Gestos táctiles con HUD temporal**: deslizar izquierda/derecha cambia de pista (`next`/`previous`), deslizar vertical en mitad izquierda ajusta brillo de ventana (`window.attributes.screenBrightness`, sin `WRITE_SETTINGS`), deslizar vertical en mitad derecha ajusta volumen y doble toque alterna `Play/Pausa`.
 - **Visualizador de espectro integrado**: sin permiso `RECORD_AUDIO`, con modo de ladrillos LCD retro en R.S. Monitor y barras degradadas con *peak-hold* en RS Modern (`Ticker` detenido en pausa para 0 % CPU).
+- **Botón rápido DSP / App configurable**: visible por defecto en la barra superior del reproductor y activable/ocultable desde **Ajustes -> Audio y Car Launcher**. Inicia vacío y al tocarlo permite elegir cualquier aplicación o actividad instalada (incluyendo accesos multi-actividad `DSP / EQ`, `Radio` o `BT` de pantallas chinas bajo el mismo paquete); al mantenerlo pulsado permite cambiarla o desvincularla.
 - **Control de volumen multi-backend con detección automática**: soporta estrategias `Automático`, `Estándar Android (Silencioso)`, `Pantalla Automotriz (MCU / Híbrido)` compatible con buses FYT (`com.syu.ms`), `CarAudioManager` y teclas físicas SWC, así como `Panel del Sistema` nativo.
 - **Flexibilidad en cabina**: permite ocultar la barra de volumen desde Ajustes si una unidad principal gestiona el audio únicamente por hardware, e incluye botón `ATT` para atenuar el volumen un **75 %** y restaurar el nivel anterior con un toque.
 
@@ -71,7 +72,8 @@
 
 - **Menú unificado en 6 categorías**: *Cuenta, Nube y App*, *Pantalla y Rendimiento*, *Tarjetas del Cockpit*, *Vehículo y Motor*, *OBD-II y Conexión* y *Audio y Car Launcher*, con vista maestro-detalle en pantallas anchas y navegación paso a paso mediante el botón Atrás de Android.
 - **Cuenta opcional en la nube**: inicio de sesión con correo/contraseña (incluye verificación de correo), Google Sign-In y GitHub OAuth mediante Firebase Auth, más foto de perfil en Firebase Storage.
-- **Alertas audibles y sonidos táctiles**: aviso Shift-Beep sintetizado, alertas por voz TTS para sobrecalentamiento y bajo voltaje, sonidos táctiles globales (`soft`, `lcd`, `chime` interceptando `SystemSound.play` en toda la aplicación y al soltar sliders mediante `onChangeEnd`) y Car Launcher con aplicaciones favoritas configurables por el usuario.
+- **Alertas audibles y sonidos táctiles**: aviso Shift-Beep sintetizado, alertas por voz TTS para sobrecalentamiento y bajo voltaje y sonidos táctiles globales (`soft`, `lcd`, `chime` interceptando `SystemSound.play` en toda la aplicación y al soltar sliders mediante `onChangeEnd`).
+- **Car Launcher renovado**: soporte multi-actividad (`pkg/activity`) para pantallas Android automotrices, pestañas `FAVORITAS` y `TODAS` con scroll continuo (`CustomScrollView` + `Scrollbar`), hasta **24 favoritas** reordenables (`ORDENAR`), barra de **recientes** (hasta 6), filtros rápidos (`Todas`, `Audio / DSP`, `Navegación`, `Recientes`), alternancia cuadrícula/lista, búsqueda global instantánea y menú por pulsación prolongada para fijar al inicio, pantalla dividida o vincular al botón DSP de Multimedia.
 
 ## Arquitectura
 
@@ -194,7 +196,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (62 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro y gestos multimedia, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (67 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

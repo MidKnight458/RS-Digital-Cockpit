@@ -8,6 +8,7 @@ import '../../../core/theme/theme_provider.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../../map_track/track_map_screen.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
+import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../settings/models/app_settings_models.dart';
 import '../../settings/providers/app_settings_provider.dart';
 import '../../telemetry/models/obd_telemetry_frame.dart';
@@ -1093,10 +1094,10 @@ class CockpitQuickAppsCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final launcherState = ref.watch(cabinLauncherProvider);
-    final launcherService = ref.read(carLauncherServiceProvider);
+    final launcherNotifier = ref.read(cabinLauncherProvider.notifier);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final apps = launcherState.favoriteApps.take(4).toList();
+    final apps = launcherState.favoriteApps;
 
     return Card(
       child: Padding(
@@ -1166,74 +1167,77 @@ class CockpitQuickAppsCard extends ConsumerWidget {
                         ],
                       ),
                     )
-                  : GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        childAspectRatio: 1.55,
-                      ),
-                      itemCount: apps.length,
-                      itemBuilder: (context, index) {
-                        final app = apps[index];
-                        final tint = app.fallbackColor ?? primary;
-                        return InkWell(
-                          onTap: () => launcherService.launchPackage(
-                            app.packageName,
-                            fallbackWebUrl: app.fallbackWebUrl,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF101319)
-                                  : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                  color: tint.withValues(alpha: 0.45)),
-                            ),
-                            child: Row(
-                              children: [
-                                if (app.iconBytes != null &&
-                                    app.iconBytes!.isNotEmpty)
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Image.memory(
-                                      app.iconBytes!,
-                                      width: 24,
-                                      height: 24,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  )
-                                else
-                                  Icon(
-                                    app.fallbackIcon ?? Icons.apps_rounded,
-                                    size: 20,
-                                    color: tint,
-                                  ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    app.label,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                  : Scrollbar(
+                      child: GridView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 1.55,
+                        ),
+                        itemCount: apps.length,
+                        itemBuilder: (context, index) {
+                          final app = apps[index];
+                          final tint = app.fallbackColor ?? primary;
+                          return InkWell(
+                            onTap: () {
+                              TactileSoundHook.playTap();
+                              launcherNotifier.launchApp(app);
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF101319)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: tint.withValues(alpha: 0.45),
                                 ),
-                              ],
+                              ),
+                              child: Row(
+                                children: [
+                                  if (app.iconBytes != null &&
+                                      app.iconBytes!.isNotEmpty)
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Image.memory(
+                                        app.iconBytes!,
+                                        width: 24,
+                                        height: 24,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    )
+                                  else
+                                    Icon(
+                                      app.fallbackIcon ?? Icons.apps_rounded,
+                                      size: 20,
+                                      color: tint,
+                                    ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      app.label,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
             ),
           ],

@@ -13,6 +13,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/multimedia/multimedia_hub_screen.dart';
@@ -3265,6 +3266,383 @@ void main() {
         await tester.tapAt(gestureOrigin);
         await tester.pump(const Duration(milliseconds: 1000));
         expect(mediaCommands, contains('play_pause'));
+      }
+    });
+
+    test(
+        'MultimediaDspShortcutConfig y AppSettingsState serializan con defaults visibles y vacios',
+        () {
+      final legacy = AppSettingsState.fromJson(<String, dynamic>{});
+      expect(legacy.multimediaDspShortcut.visible, isTrue);
+      expect(legacy.multimediaDspShortcut.isConfigured, isFalse);
+      expect(legacy.multimediaDspShortcut.appKey, isEmpty);
+
+      final configured = legacy.copyWith(
+        multimediaDspShortcut: const MultimediaDspShortcutConfig(
+          visible: true,
+          packageName: 'com.ts.MainUI',
+          activityName: 'com.ts.MainUI.DspActivity',
+          appLabel: 'DSP Pro',
+        ),
+      );
+      final decoded = AppSettingsState.fromJson(configured.toJson());
+      expect(decoded.multimediaDspShortcut.visible, isTrue);
+      expect(decoded.multimediaDspShortcut.isConfigured, isTrue);
+      expect(
+        decoded.multimediaDspShortcut.appKey,
+        equals('com.ts.MainUI/com.ts.MainUI.DspActivity'),
+      );
+      expect(decoded.multimediaDspShortcut.appLabel, equals('DSP Pro'));
+
+      final hiddenCleared = decoded.multimediaDspShortcut.copyWith(
+        visible: false,
+        clearApp: true,
+      );
+      expect(hiddenCleared.visible, isFalse);
+      expect(hiddenCleared.isConfigured, isFalse);
+      expect(hiddenCleared.packageName, isNull);
+    });
+
+    test(
+        'InstalledCabinApp clasifica apps DSP/Audio y Navegacion y empata claves legacy',
+        () {
+      const dsp = InstalledCabinApp(
+        packageName: 'com.ts.MainUI',
+        activityName: 'com.ts.MainUI.EqActivity',
+        label: 'Car DSP Equalizer',
+      );
+      const nav = InstalledCabinApp(
+        packageName: 'com.waze',
+        label: 'Waze',
+      );
+      const other = InstalledCabinApp(
+        packageName: 'com.android.settings',
+        label: 'Settings',
+      );
+
+      expect(dsp.isAudioOrDspApp, isTrue);
+      expect(dsp.isNavigationApp, isFalse);
+      expect(dsp.matchesStoredKey('com.ts.MainUI'), isTrue);
+      expect(
+        dsp.matchesStoredKey('com.ts.MainUI/com.ts.MainUI.EqActivity'),
+        isTrue,
+      );
+      expect(
+        dsp.matchesStoredKey('com.ts.MainUI/com.ts.MainUI.RadioActivity'),
+        isFalse,
+      );
+      expect(nav.isNavigationApp, isTrue);
+      expect(other.isAudioOrDspApp, isFalse);
+      expect(other.isNavigationApp, isFalse);
+    });
+
+    test(
+        'CabinLauncherNotifier soporta multi-actividad, hasta 24 favoritas, reorden y 6 recientes',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_cabin_favorite_apps_v2': <String>['com.legacy.app'],
+      });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(cabinLauncherProvider.notifier);
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        container.read(cabinLauncherProvider).favoritePackages,
+        contains('com.legacy.app'),
+      );
+
+      // Multi-actividad bajo mismo paquete se mantiene independiente
+      await notifier.toggleFavorite('com.ts.MainUI/com.ts.MainUI.DspActivity');
+      await notifier
+          .toggleFavorite('com.ts.MainUI/com.ts.MainUI.RadioActivity');
+      expect(
+        container.read(cabinLauncherProvider).favoritePackages,
+        hasLength(3),
+      );
+
+      // Llenar hasta 24 y comprobar limite exacto
+      for (var i = 0; i < 25; i++) {
+        await notifier.toggleFavorite('com.example.app$i');
+      }
+      final favs = container.read(cabinLauncherProvider).favoritePackages;
+      expect(favs.length, equals(CabinLauncherNotifier.maxFavorites));
+
+      // Reordenar y mover al inicio
+      final second = favs[1];
+      await notifier.moveFavorite(1, 0);
+      expect(
+        container.read(cabinLauncherProvider).favoritePackages.first,
+        equals(second),
+      );
+      final tenth = container.read(cabinLauncherProvider).favoritePackages[10];
+      await notifier.moveFavoriteToFront(tenth);
+      expect(
+        container.read(cabinLauncherProvider).favoritePackages.first,
+        equals(tenth),
+      );
+
+      // Recientes max 6 sin duplicados
+      for (var i = 0; i < 8; i++) {
+        await notifier.recordRecentLaunch('com.recent.app$i');
+      }
+      await notifier.recordRecentLaunch('com.recent.app3');
+      final recents = container.read(cabinLauncherProvider).recentAppKeys;
+      expect(recents.length, equals(CabinLauncherNotifier.maxRecentApps));
+      expect(recents.first, equals('com.recent.app3'));
+      expect(recents.where((e) => e == 'com.recent.app3').length, equals(1));
+    });
+
+    testWidgets(
+        'MultimediaHubScreen permite configurar y lanzar boton DSP/App y ocultarlo desde ajustes',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const launcherChannel =
+          MethodChannel('com.renaultsport.clio172/launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      Map<dynamic, dynamic>? lastLaunchArgs;
+
+      messenger.setMockMethodCallHandler(
+        launcherChannel,
+        (MethodCall call) async {
+          if (call.method == 'getSystemMediaSession') {
+            return <String, dynamic>{
+              'hasPermission': true,
+              'hasActiveSession': true,
+              'title': 'Audio Track',
+              'artist': 'Artist',
+              'album': 'Album',
+              'durationMs': 180000,
+              'positionMs': 10000,
+              'isPlaying': false,
+              'sourcePackage': 'com.spotify.music',
+              'sourceAppName': 'Spotify',
+              'volume': <String, dynamic>{
+                'current': 8,
+                'max': 15,
+                'percent': 8 / 15.0,
+                'isMuted': false,
+                'isVolumeFixed': false,
+                'isHeadUnit': false,
+              },
+            };
+          }
+          if (call.method == 'getInstalledLaunchableApps') {
+            return <Map<String, dynamic>>[
+              <String, dynamic>{
+                'packageName': 'com.android.calculator2',
+                'activityName': 'com.android.calculator2.Calculator',
+                'label': 'Calculator',
+              },
+              <String, dynamic>{
+                'packageName': 'com.ts.MainUI',
+                'activityName': 'com.ts.MainUI.DspActivity',
+                'label': 'HeadUnit DSP',
+              },
+            ];
+          }
+          if (call.method == 'launchExternalApp') {
+            lastLaunchArgs = call.arguments as Map<dynamic, dynamic>?;
+            return true;
+          }
+          if (call.method == 'getVolumeState') {
+            return <String, dynamic>{
+              'current': 8,
+              'max': 15,
+              'percent': 8 / 15.0,
+              'isMuted': false,
+              'isVolumeFixed': false,
+              'isHeadUnit': false,
+            };
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      tester.view.physicalSize = const Size(1024, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          cockpitTabProvider.overrideWith(_TestMultimediaTabNotifier.new),
+        ],
+      );
+      var containerDisposed = false;
+      addTearDown(() {
+        if (!containerDisposed) {
+          container.dispose();
+        }
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.nightStageTheme,
+            home: const Scaffold(
+              body: Padding(
+                padding: EdgeInsets.all(12),
+                child: MultimediaHubScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final dspBtn =
+          find.byKey(const ValueKey<String>('multimedia_dsp_shortcut_button'));
+      expect(dspBtn, findsOneWidget);
+
+      // Vacío inicialmente: al tocar abre selector de apps
+      await tester.tap(dspBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('HeadUnit DSP'), findsOneWidget);
+      expect(find.text('Calculator'), findsOneWidget);
+
+      // Seleccionar HeadUnit DSP
+      await tester.tap(find.text('HeadUnit DSP'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(appSettingsProvider).multimediaDspShortcut.appKey,
+        equals('com.ts.MainUI/com.ts.MainUI.DspActivity'),
+      );
+
+      // Segundo toque lanza la actividad exacta
+      await tester.tap(dspBtn);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(lastLaunchArgs?['packageName'], equals('com.ts.MainUI'));
+      expect(
+        lastLaunchArgs?['activityName'],
+        equals('com.ts.MainUI.DspActivity'),
+      );
+
+      // Ocultar desde ajustes
+      await container
+          .read(appSettingsProvider.notifier)
+          .setMultimediaDspShortcutVisible(false);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(dspBtn, findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      containerDisposed = true;
+      container.dispose();
+    });
+
+    testWidgets(
+        'showCabinAppsDrawerSheet scrollea 14 favoritas en 800x480, busca y reordena en RS Modern y R.S. Monitor',
+        (WidgetTester tester) async {
+      final installed = List<Map<String, dynamic>>.generate(
+        16,
+        (i) => <String, dynamic>{
+          'packageName': 'com.car.app$i',
+          'activityName': 'com.car.app$i.MainActivity',
+          'label': i == 15 ? 'Car DSP Pro' : 'App ${i + 1}',
+        },
+      );
+      final initialFavs = List<String>.generate(
+        14,
+        (i) => 'com.car.app$i/com.car.app$i.MainActivity',
+      );
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_cabin_favorite_apps_v2': initialFavs,
+      });
+
+      const launcherChannel =
+          MethodChannel('com.renaultsport.clio172/launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        launcherChannel,
+        (MethodCall call) async {
+          if (call.method == 'getInstalledLaunchableApps') return installed;
+          if (call.method == 'launchExternalApp') return true;
+          return null;
+        },
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      for (final isRetro in <bool>[false, true]) {
+        tester.view.physicalSize = const Size(800, 480);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme:
+                  isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme,
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () => showCabinAppsDrawerSheet(ctx),
+                      child: const Text('OPEN LAUNCHER'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text('OPEN LAUNCHER'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('launcher_tab_favorites')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('launcher_tab_all')),
+          findsOneWidget,
+        );
+
+        // Scroll real hasta la favorita #14 dentro del CustomScrollView
+        final lastFavLabel = isRetro ? 'APP 14' : 'App 14';
+        final verticalScrollable = find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        );
+        await tester.scrollUntilVisible(
+          find.text(lastFavLabel),
+          220,
+          scrollable: verticalScrollable,
+        );
+        expect(find.text(lastFavLabel), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Activar modo ordenar y verificar controles sin overflow
+        await tester
+            .tap(find.byKey(const ValueKey<String>('launcher_sort_toggle')));
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        // Búsqueda global encuentra app no favorita
+        await tester.enterText(find.byType(TextField), 'dsp');
+        await tester.pumpAndSettle();
+        expect(
+            find.text(isRetro ? 'CAR DSP PRO' : 'Car DSP Pro'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Cerrar sheet antes de la siguiente iteración
+        await tester.tap(find.byIcon(Icons.close_rounded).first);
+        await tester.pumpAndSettle();
       }
     });
   });

@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/app_l10n.dart';
+import '../../core/launcher/car_launcher_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import '../rs_monitor/services/tactile_sound_service.dart';
 import '../settings/models/app_settings_models.dart';
@@ -589,11 +591,67 @@ final multimediaHubProvider =
 /// - Tarjeta principal con el arte de la canción a fondo completo + filtro translúcido adaptable al tema activo (Claro / Oscuro / Auto).
 /// - Interfaz limpia y centrada con botones Random (Shuffle), Anterior, Play/Pausa, Siguiente y Repeat.
 /// - Barra de volumen inferior con botón **ATT** al lado izquierdo y slider silencioso (sin popup Android).
-class MultimediaHubScreen extends ConsumerWidget {
+class MultimediaHubScreen extends ConsumerStatefulWidget {
   const MultimediaHubScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MultimediaHubScreen> createState() =>
+      _MultimediaHubScreenState();
+}
+
+class _MultimediaHubScreenState extends ConsumerState<MultimediaHubScreen> {
+  String? _requestedIconForKey;
+
+  Future<void> _openDspPicker(MultimediaDspShortcutConfig dspShortcut) async {
+    final l10n = context.l10n;
+    final picked = await showInstalledAppPickerSheet(
+      context,
+      title: l10n.pick('BOTÓN RÁPIDO DSP / APP', 'QUICK DSP / APP BUTTON'),
+      currentAppKey: dspShortcut.isConfigured ? dspShortcut.appKey : null,
+      allowClear: dspShortcut.isConfigured,
+      prioritizeAudioApps: true,
+    );
+    if (picked == null || !mounted) return;
+    final settingsNotifier = ref.read(appSettingsProvider.notifier);
+    if (picked.cleared) {
+      await settingsNotifier.clearMultimediaDspShortcutApp();
+    } else if (picked.app != null) {
+      final app = picked.app!;
+      await settingsNotifier.setMultimediaDspShortcutApp(
+        packageName: app.packageName,
+        activityName: app.activityName,
+        appLabel: app.label,
+      );
+    }
+  }
+
+  Future<void> _onTapDspButton(MultimediaDspShortcutConfig dspShortcut) async {
+    TactileSoundHook.playTap();
+    if (!dspShortcut.isConfigured) {
+      await _openDspPicker(dspShortcut);
+      return;
+    }
+    unawaited(
+      ref.read(cabinLauncherProvider.notifier).recordRecentLaunch(
+            dspShortcut.appKey,
+          ),
+    );
+    await ref.read(carLauncherServiceProvider).launchPackage(
+          dspShortcut.packageName!,
+          activityName: dspShortcut.activityName,
+        );
+  }
+
+  Future<void> _onLongPressDspButton(
+    MultimediaDspShortcutConfig dspShortcut,
+  ) async {
+    HapticFeedback.mediumImpact();
+    TactileSoundHook.playTap();
+    await _openDspPicker(dspShortcut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mediaState = ref.watch(multimediaHubProvider);
     final mediaNotifier = ref.read(multimediaHubProvider.notifier);
     final reduceGpuEffects = ref.watch(
@@ -611,6 +669,24 @@ class MultimediaHubScreen extends ConsumerWidget {
     final visualizerEnabled = ref.watch(
       appSettingsProvider.select((s) => s.multimediaVisualizerEnabled),
     );
+    final dspShortcut = ref.watch(
+      appSettingsProvider.select((s) => s.multimediaDspShortcut),
+    );
+    final dspInstalledApp = dspShortcut.isConfigured
+        ? ref.watch(
+            cabinLauncherProvider.select(
+              (s) => s.findInstalledByKey(dspShortcut.appKey),
+            ),
+          )
+        : null;
+    if (dspShortcut.isConfigured &&
+        dspInstalledApp == null &&
+        _requestedIconForKey != dspShortcut.appKey) {
+      _requestedIconForKey = dspShortcut.appKey;
+      Future.microtask(
+        () => ref.read(cabinLauncherProvider.notifier).loadInstalledApps(),
+      );
+    }
     final cap30Fps = ref.watch(
       appSettingsProvider.select((s) => s.effective30FpsCap),
     );
@@ -628,6 +704,10 @@ class MultimediaHubScreen extends ConsumerWidget {
             gesturesEnabled: gesturesEnabled,
             visualizerEnabled: visualizerEnabled,
             galaState: galaState,
+            dspShortcut: dspShortcut,
+            dspInstalledApp: dspInstalledApp,
+            onTapDspShortcut: () => _onTapDspButton(dspShortcut),
+            onLongPressDspShortcut: () => _onLongPressDspButton(dspShortcut),
           ),
         ),
         if (showVolumeBar) ...[
@@ -652,6 +732,10 @@ class _FullArtworkCenteredPlayerCard extends StatefulWidget {
   final bool gesturesEnabled;
   final bool visualizerEnabled;
   final SpeedAutoVolumeLiveState galaState;
+  final MultimediaDspShortcutConfig dspShortcut;
+  final InstalledCabinApp? dspInstalledApp;
+  final VoidCallback onTapDspShortcut;
+  final VoidCallback onLongPressDspShortcut;
 
   const _FullArtworkCenteredPlayerCard({
     required this.state,
@@ -661,6 +745,10 @@ class _FullArtworkCenteredPlayerCard extends StatefulWidget {
     required this.gesturesEnabled,
     required this.visualizerEnabled,
     required this.galaState,
+    required this.dspShortcut,
+    required this.dspInstalledApp,
+    required this.onTapDspShortcut,
+    required this.onLongPressDspShortcut,
   });
 
   static String _formatMs(int ms) {
@@ -715,6 +803,20 @@ class _FullArtworkCenteredPlayerCardState
         setState(() => _hudVisible = false);
       }
     });
+  }
+
+  void _handleDoubleTapPlayPause() {
+    if (!widget.gesturesEnabled) return;
+    final state = widget.state;
+    final l10n = context.l10n;
+    TactileSoundHook.playTap();
+    unawaited(
+      widget.notifier.sendMediaTransportCommand('play_pause'),
+    );
+    _showHud(
+      label: state.isPlaying ? l10n.pick('PAUSA', 'PAUSE') : 'PLAY',
+      icon: state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+    );
   }
 
   @override
@@ -782,6 +884,14 @@ class _FullArtworkCenteredPlayerCardState
 
               // 2. Filtro translúcido adaptable al tema (sin BackdropFilter en Modo Rendimiento / Retro)
               _buildScrimLayer(isDark, retro, reduceGpuEffects),
+
+              if (widget.gesturesEnabled)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onDoubleTap: _handleDoubleTapPlayPause,
+                  ),
+                ),
 
               // 3. Interfaz Centrada de Metadatos, Espectro, Progreso y Controles (sin scroll; todo cabe en pantalla)
               Center(
@@ -864,6 +974,17 @@ class _FullArtworkCenteredPlayerCardState
                                   ),
                                 ),
                               ),
+                              if (widget.dspShortcut.visible)
+                                _MultimediaDspShortcutPill(
+                                  shortcut: widget.dspShortcut,
+                                  installedApp: widget.dspInstalledApp,
+                                  retro: retro,
+                                  primary: primary,
+                                  inkColor: inkColor,
+                                  isDark: isDark,
+                                  onTap: widget.onTapDspShortcut,
+                                  onLongPress: widget.onLongPressDspShortcut,
+                                ),
                               if (widget.galaState.isBoosting)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -941,70 +1062,82 @@ class _FullArtworkCenteredPlayerCardState
 
                           SizedBox(height: gapLg),
 
-                          // Título de la canción centrado
-                          Text(
-                            retro != null
-                                ? state.title.toUpperCase()
-                                : state.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: retro != null
-                                ? AppTheme.rsMatrixStyle(
-                                    fontSize: titleSize,
-                                    color: inkColor,
-                                  )
-                                : AppTheme.renaultSportHeaderStyle(
-                                    fontSize: titleSize,
-                                    color: inkColor,
-                                  ),
-                          ),
-                          const SizedBox(height: 4),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onDoubleTap: widget.gesturesEnabled
+                                ? _handleDoubleTapPlayPause
+                                : null,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Título de la canción centrado
+                                Text(
+                                  retro != null
+                                      ? state.title.toUpperCase()
+                                      : state.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: retro != null
+                                      ? AppTheme.rsMatrixStyle(
+                                          fontSize: titleSize,
+                                          color: inkColor,
+                                        )
+                                      : AppTheme.renaultSportHeaderStyle(
+                                          fontSize: titleSize,
+                                          color: inkColor,
+                                        ),
+                                ),
+                                const SizedBox(height: 4),
 
-                          // Artista y álbum centrados
-                          Text(
-                            state.album.isNotEmpty
-                                ? '${state.artist}  •  ${state.album}'
-                                : state.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: retro != null
-                                ? AppTheme.rsMatrixStyle(
-                                    fontSize: artistSize,
-                                    color: mutedInkColor,
-                                  )
-                                : TextStyle(
-                                    fontSize: artistSize,
-                                    fontWeight: FontWeight.w600,
-                                    color: mutedInkColor,
-                                  ),
-                          ),
+                                // Artista y álbum centrados
+                                Text(
+                                  state.album.isNotEmpty
+                                      ? '${state.artist}  •  ${state.album}'
+                                      : state.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: retro != null
+                                      ? AppTheme.rsMatrixStyle(
+                                          fontSize: artistSize,
+                                          color: mutedInkColor,
+                                        )
+                                      : TextStyle(
+                                          fontSize: artistSize,
+                                          fontWeight: FontWeight.w600,
+                                          color: mutedInkColor,
+                                        ),
+                                ),
 
-                          if (widget.visualizerEnabled) ...[
-                            SizedBox(height: gapSm),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: contentW.clamp(220.0, 520.0),
-                              ),
-                              child: MultimediaSpectrumWidget(
-                                isActive: state.isPlaying &&
-                                    !state.isMuted &&
-                                    state.volumePercent > 0.01,
-                                volumePercent: state.volumePercent,
-                                isAttenuated: state.isAttenuated,
-                                trackSeed:
-                                    '${state.title}|${state.artist}'.hashCode,
-                                reduceGpuEffects: reduceGpuEffects,
-                                cap30Fps: widget.cap30Fps,
-                                primaryColor: primary,
-                                inkColor: inkColor,
-                                retro: retro,
-                                isDark: isDark,
-                                height: specHeight,
-                              ),
+                                if (widget.visualizerEnabled) ...[
+                                  SizedBox(height: gapSm),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: contentW.clamp(220.0, 520.0),
+                                    ),
+                                    child: MultimediaSpectrumWidget(
+                                      isActive: state.isPlaying &&
+                                          !state.isMuted &&
+                                          state.volumePercent > 0.01,
+                                      volumePercent: state.volumePercent,
+                                      isAttenuated: state.isAttenuated,
+                                      trackSeed:
+                                          '${state.title}|${state.artist}'
+                                              .hashCode,
+                                      reduceGpuEffects: reduceGpuEffects,
+                                      cap30Fps: widget.cap30Fps,
+                                      primaryColor: primary,
+                                      inkColor: inkColor,
+                                      retro: retro,
+                                      isDark: isDark,
+                                      height: specHeight,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ],
+                          ),
 
                           SizedBox(height: gapSm),
 
@@ -1280,16 +1413,6 @@ class _FullArtworkCenteredPlayerCardState
 
           return GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onDoubleTap: () {
-              TactileSoundHook.playTap();
-              unawaited(notifier.sendMediaTransportCommand('play_pause'));
-              _showHud(
-                label: state.isPlaying ? l10n.pick('PAUSA', 'PAUSE') : 'PLAY',
-                icon: state.isPlaying
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-              );
-            },
             onHorizontalDragStart: (_) {
               _horizDragAccum = 0.0;
             },
@@ -1419,6 +1542,129 @@ class _FullArtworkCenteredPlayerCardState
     return BackdropFilter(
       filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
       child: container,
+    );
+  }
+}
+
+class _MultimediaDspShortcutPill extends StatelessWidget {
+  final MultimediaDspShortcutConfig shortcut;
+  final InstalledCabinApp? installedApp;
+  final RsRetroPalette? retro;
+  final Color primary;
+  final Color inkColor;
+  final bool isDark;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  const _MultimediaDspShortcutPill({
+    required this.shortcut,
+    required this.installedApp,
+    required this.retro,
+    required this.primary,
+    required this.inkColor,
+    required this.isDark,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final configured = shortcut.isConfigured;
+    final label = configured
+        ? (shortcut.appLabel ?? installedApp?.label ?? 'DSP')
+        : (retro != null ? 'DSP · CONFIG' : 'DSP / EQ');
+    final tooltip = configured
+        ? l10n.pick(
+            'Tocar: abrir $label · Mantener: cambiar app',
+            'Tap: open $label · Hold: change app',
+          )
+        : l10n.pick(
+            'Tocar: elegir app de DSP o cualquier aplicación',
+            'Tap: pick a DSP app or any installed app',
+          );
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        key: const ValueKey<String>('multimedia_dsp_shortcut_button'),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius:
+            retro != null ? BorderRadius.zero : BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: retro != null
+                ? retro!.panel
+                : (isDark
+                    ? const Color(0xFF1C2026).withValues(alpha: 0.74)
+                    : Colors.white.withValues(alpha: 0.72)),
+            borderRadius:
+                retro != null ? BorderRadius.zero : BorderRadius.circular(20),
+            border: Border.all(
+              color: retro != null
+                  ? (configured ? retro!.ink : retro!.line)
+                  : (configured
+                      ? primary.withValues(alpha: 0.75)
+                      : inkColor.withValues(alpha: 0.22)),
+              width: retro != null ? 1.5 : 1.1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (configured &&
+                  installedApp?.iconBytes != null &&
+                  installedApp!.iconBytes!.isNotEmpty)
+                ClipRRect(
+                  borderRadius: retro != null
+                      ? BorderRadius.zero
+                      : BorderRadius.circular(4),
+                  child: Image.memory(
+                    installedApp!.iconBytes!,
+                    width: 17,
+                    height: 17,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  ),
+                )
+              else
+                Icon(
+                  Icons.equalizer_rounded,
+                  size: 16.5,
+                  color: retro?.ink ?? primary,
+                ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  retro != null ? label.toUpperCase() : label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: retro != null
+                      ? AppTheme.rsMatrixStyle(
+                          fontSize: 11.5,
+                          color: retro!.ink,
+                        )
+                      : AppTheme.telemetryNumericStyle(
+                          fontSize: 11.5,
+                          color: inkColor,
+                        ),
+                ),
+              ),
+              if (!configured) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.add_rounded,
+                  size: 14.5,
+                  color: retro?.accent ?? primary,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
