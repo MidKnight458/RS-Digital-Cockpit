@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../android_auto/providers/open_headunit_provider.dart';
 import '../android_auto/screens/android_auto_hub_screen.dart';
+import '../android_auto/widgets/aa_call_overlay_banner.dart';
 import '../android_auto/widgets/aa_turn_by_turn_banner.dart';
 import '../app_update/widgets/app_update_widgets.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
@@ -348,6 +349,7 @@ class _CockpitDashboardScreenState
                                 const AppUpdateAvailableBanner(),
                                 const AaTurnByTurnBanner(),
                               ],
+                              const AaCallOverlayBanner(),
 
                               // Contenido Principal Responsivo (se adapta al 100% en pantalla completa)
                               Expanded(
@@ -530,6 +532,22 @@ class _ModernCockpitTopHeader extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (ref.watch(
+                    openHeadunitProvider.select((s) => s.isInstalled))) ...[
+                  _ModernHeaderIconButton(
+                    key: const ValueKey<String>('header_voice_assist_button'),
+                    icon: Icons.mic_rounded,
+                    tooltip: l10n.pick(
+                      'Asistente de voz (Android Auto)',
+                      'Voice assistant (Android Auto)',
+                    ),
+                    borderColor: primary.withValues(alpha: 0.45),
+                    onPressed: () => ref
+                        .read(openHeadunitProvider.notifier)
+                        .triggerVoiceAssistant(),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 _ModernHeaderActionButton(
                   label: l10n.pick('VIAJE', 'RESET TRIP'),
                   sublabel: tripDuration,
@@ -570,6 +588,7 @@ class _ModernHeaderIconButton extends ConsumerWidget {
   final VoidCallback onPressed;
 
   const _ModernHeaderIconButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.borderColor,
@@ -772,6 +791,53 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                if (ref.watch(
+                                  openHeadunitProvider
+                                      .select((s) => s.isInstalled),
+                                )) ...[
+                                  Tooltip(
+                                    message: l10n.pick(
+                                      'Asistente de voz (Android Auto)',
+                                      'Voice assistant (Android Auto)',
+                                    ),
+                                    child: Material(
+                                      color: retro.bg,
+                                      child: InkWell(
+                                        key: const ValueKey<String>(
+                                          'header_voice_assist_button',
+                                        ),
+                                        onTap: () {
+                                          ref
+                                              .read(
+                                                tactileSoundProvider.notifier,
+                                              )
+                                              .playTap();
+                                          ref
+                                              .read(
+                                                openHeadunitProvider.notifier,
+                                              )
+                                              .triggerVoiceAssistant();
+                                        },
+                                        child: Container(
+                                          width: 46,
+                                          decoration: BoxDecoration(
+                                            border: Border.all(
+                                              color: retro.ink,
+                                              width: 2.0,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Icon(
+                                            Icons.mic_rounded,
+                                            size: 22,
+                                            color: retro.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 RsActionButton(
                                   label: l10n.pick('VIAJE', 'RESET TRIP'),
                                   sublabel: tripDuration,
@@ -843,6 +909,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                     const AppUpdateAvailableBanner(),
                     const AaTurnByTurnBanner(),
                   ],
+                  const AaCallOverlayBanner(),
 
                   // 2. Panel principal enmarcado (ocupa 100% en pantalla completa)
                   Expanded(

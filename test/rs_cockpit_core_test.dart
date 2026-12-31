@@ -14,6 +14,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/models/o
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/providers/open_headunit_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/screens/android_auto_hub_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_animated_tbt_widget.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_call_overlay_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_turn_by_turn_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
@@ -3672,6 +3673,7 @@ void main() {
       expect(legacy.openHeadunit.autoSyncNightMode, isTrue);
       expect(legacy.openHeadunit.launchSplitScreenByDefault, isFalse);
       expect(legacy.openHeadunit.enableMediaKeyBridge, isTrue);
+      expect(legacy.openHeadunit.autoConnectBackground, isFalse);
       expect(legacy.openHeadunit.defaultTargetHost, isEmpty);
 
       final modified = legacy.copyWith(
@@ -3681,6 +3683,7 @@ void main() {
           autoSyncNightMode: false,
           launchSplitScreenByDefault: true,
           enableMediaKeyBridge: false,
+          autoConnectBackground: true,
           defaultTargetHost: '  192.168.43.1  ',
         ),
       );
@@ -3690,6 +3693,7 @@ void main() {
       expect(decoded.openHeadunit.autoSyncNightMode, isFalse);
       expect(decoded.openHeadunit.launchSplitScreenByDefault, isTrue);
       expect(decoded.openHeadunit.enableMediaKeyBridge, isFalse);
+      expect(decoded.openHeadunit.autoConnectBackground, isTrue);
       expect(decoded.openHeadunit.defaultTargetHost, equals('192.168.43.1'));
     });
 
@@ -4303,6 +4307,355 @@ void main() {
             .tap(find.byKey(const ValueKey<String>('aa_tbt_dismiss_button')));
         await tester.pump(const Duration(milliseconds: 100));
         expect(banner, findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        disposed = true;
+        container.dispose();
+      }
+    });
+
+    test(
+        'OpenHeadunit QUERY_STATE reconoce TransportStarted/connected y raiseProjection evita relanzar MainActivity',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var launchAppCalls = 0;
+      var raiseCalls = 0;
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+            'call': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        if (call.method == 'launchApp') {
+          launchAppCalls++;
+          return true;
+        }
+        if (call.method == 'sendCommand') {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          final action = args?['action'] as String?;
+          if (action == OpenHeadunitNotifier.actionQueryState) {
+            return <String, dynamic>{
+              'sent': true,
+              'ok': true,
+              'resultCode': 0,
+              'replyJson': jsonEncode(<String, dynamic>{
+                'connected': true,
+                'wireless': true,
+                'state': 'TransportStarted',
+              }),
+            };
+          }
+          if (action == OpenHeadunitNotifier.actionRaiseProjection) {
+            raiseCalls++;
+            return <String, dynamic>{
+              'sent': true,
+              'ok': true,
+              'resultCode': 0,
+            };
+          }
+        }
+        return <String, dynamic>{'sent': true, 'ok': true, 'resultCode': 0};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(openHeadunitProvider.notifier);
+      await notifier.refreshStatus(queryLiveState: false);
+      expect(container.read(openHeadunitProvider).session.isActive, isFalse);
+
+      // raiseProjection consulta QUERY_STATE real, detecta TransportStarted y usa ACTION_RAISE_PROJECTION
+      expect(await notifier.raiseProjection(splitScreen: false), isTrue);
+      expect(raiseCalls, equals(1));
+      expect(launchAppCalls, equals(0));
+      expect(container.read(openHeadunitProvider).session.isProjecting, isTrue);
+      expect(
+        container.read(openHeadunitProvider).session.transport,
+        equals(OpenHeadunitTransport.wifi),
+      );
+    });
+
+    test(
+        'OpenHeadunitNotifier soporta conexion no_ui, Voice Assist, llamadas Answer/End y navigateToDestination',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        calls.add(call);
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+            'call': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'sendCommand') {
+          return <String, dynamic>{'sent': true, 'ok': true, 'resultCode': 0};
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(openHeadunitProvider.notifier);
+      expect(
+        await notifier.connectInBackground(target: 'AA:BB:CC:DD:EE:FF'),
+        isTrue,
+      );
+      expect(await notifier.triggerVoiceAssistant(), isTrue);
+      expect(await notifier.answerCall(), isTrue);
+      expect(await notifier.endCall(), isTrue);
+      expect(
+        await notifier.navigateToDestination(
+          lat: 20.6736,
+          lng: -103.344,
+          label: 'Gasolinera RS',
+        ),
+        isTrue,
+      );
+
+      final connectCall = calls.firstWhere(
+        (c) =>
+            c.method == 'sendCommand' &&
+            (c.arguments as Map<dynamic, dynamic>?)?['action'] ==
+                OpenHeadunitNotifier.actionConnect,
+      );
+      final connectExtras = ((connectCall.arguments
+          as Map<dynamic, dynamic>)['extras'] as Map<dynamic, dynamic>);
+      expect(connectExtras['no_ui'], isTrue);
+      expect(connectExtras['mac'], equals('AA:BB:CC:DD:EE:FF'));
+
+      final aaKeys = calls
+          .where((c) => c.method == 'sendAaKey')
+          .map((c) => (c.arguments as Map<dynamic, dynamic>)['key'])
+          .toList();
+      expect(
+          aaKeys, equals(<String>['voice_assist', 'call_answer', 'call_end']));
+
+      final navCall =
+          calls.firstWhere((c) => c.method == 'navigateToDestination');
+      final navArgs = navCall.arguments as Map<dynamic, dynamic>;
+      expect(navArgs['lat'], equals(20.6736));
+      expect(navArgs['lng'], equals(-103.344));
+      expect(navArgs['label'], equals('Gasolinera RS'));
+    });
+
+    testWidgets(
+        'OpenHeadunitNavGuidance formatea time_seconds y AaAnimatedTurnByTurnView muestra current_road, segundos y angulo sin overflow',
+        (WidgetTester tester) async {
+      const shortNav = OpenHeadunitNavGuidance(timeSeconds: 25);
+      const longNav = OpenHeadunitNavGuidance(timeSeconds: 80);
+      expect(shortNav.formattedNextTime, equals('25 s'));
+      expect(longNav.formattedNextTime, equals('1 min 20 s'));
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{
+              'state': 'projecting',
+              'transport': 'wifi',
+              'uptime_ms': 15000,
+              'receivedAtMs': 1000,
+            },
+            'navigation': <String, dynamic>{},
+            'call': <String, dynamic>{},
+          };
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      tester.view.physicalSize = const Size(800, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer();
+      var disposed = false;
+      addTearDown(() {
+        if (!disposed) container.dispose();
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.rsMonitorTheme,
+            home: const Scaffold(
+              body: Padding(
+                padding: EdgeInsets.all(10),
+                child: AaAnimatedTurnByTurnView(
+                  compact: false,
+                  showOpenHeadunitButton: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await container
+          .read(openHeadunitProvider.notifier)
+          .refreshStatus(queryLiveState: false);
+      container.read(openHeadunitProvider.notifier).ingestNavigationMap(
+        <String, dynamic>{
+          'distance_meters': 220,
+          'time_seconds': 24,
+          'road': 'Av. Lazaro Cardenas',
+          'current_road': 'Periferico Sur',
+          'action_text': '2da salida',
+          'turn_side': 2,
+          'next_event_type': 13,
+          'turn_number': 2,
+          'turn_angle': 135,
+          'total_distance_meters': 4800,
+          'total_time_seconds': 480,
+          'receivedAtMs': 5000,
+        },
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+
+      expect(find.text('24 S'), findsOneWidget);
+      expect(find.textContaining('PERIFERICO SUR'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('ohu_voice_assist_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('ohu_call_answer_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('ohu_call_end_button')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      disposed = true;
+      container.dispose();
+    });
+
+    testWidgets(
+        'AaCallOverlayBanner muestra llamada entrante en RS Modern y R.S. Monitor, contesta y cuelga',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final aaKeys = <String>[];
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+            'call': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'sendAaKey') {
+          aaKeys
+              .add((call.arguments as Map<dynamic, dynamic>)['key'] as String);
+          return true;
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      for (final isRetro in <bool>[false, true]) {
+        aaKeys.clear();
+        final theme =
+            isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme;
+        final container = ProviderContainer();
+        var disposed = false;
+        addTearDown(() {
+          if (!disposed) container.dispose();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Column(
+                    children: [
+                      AaCallOverlayBanner(),
+                      Expanded(child: SizedBox()),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        container.read(openHeadunitProvider.notifier).ingestCallMap(
+          <String, dynamic>{
+            'active': true,
+            'ringing': true,
+            'caller': 'Carlos RS',
+            'statusText': 'Llamada entrante',
+            'sourcePackage': 'com.google.android.dialer',
+            'receivedAtMs': 5000,
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(
+          find.byKey(const ValueKey<String>('aa_call_overlay_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(isRetro ? 'CARLOS RS' : 'Carlos RS'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('aa_call_banner_answer')),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('aa_call_banner_end')),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+
+        expect(aaKeys, equals(<String>['call_answer', 'call_end']));
 
         await tester.pumpWidget(const SizedBox.shrink());
         disposed = true;

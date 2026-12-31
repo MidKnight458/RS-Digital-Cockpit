@@ -2480,6 +2480,115 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                     ohuNotifier.setMediaKeyBridgeEnabled(v);
                   },
                 ),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_bg_connect_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Conectar en segundo plano al iniciar (no_ui)',
+                      'Auto-connect in background on launch (no_ui)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Enlaza Open Headunit sin abrir la proyección encima del Cockpit para recibir Turn-by-Turn y audio.',
+                      'Links Open Headunit silently behind Cockpit to keep Turn-by-Turn and audio active.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.autoConnectBackground,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(autoConnectBackground: v),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: RenaultSportPalette.cardInsetBg(context),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.smartphone_rounded,
+                            size: 17,
+                            color: primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            ohuSettings.defaultTargetHost.isNotEmpty
+                                ? ohuSettings.defaultTargetHost
+                                : l10n.pick(
+                                    'Destino opcional: IP / MAC / nombre',
+                                    'Optional target: IP / MAC / name',
+                                  ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: ohuSettings.defaultTargetHost.isNotEmpty
+                                  ? null
+                                  : RenaultSportPalette.subtleText(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              TactileSoundHook.playTap();
+                              _showOpenHeadunitTargetDialog(
+                                context,
+                                ref,
+                                ohuSettings.defaultTargetHost,
+                              );
+                            },
+                            icon: const Icon(Icons.edit_rounded, size: 16),
+                            label: Text(
+                              l10n.pick('CONFIGURAR', 'CONFIGURE'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                          if (ohuState.isInstalled)
+                            ElevatedButton.icon(
+                              key: const ValueKey<String>(
+                                'ohu_bg_connect_now_button',
+                              ),
+                              onPressed: () {
+                                TactileSoundHook.playTap();
+                                ohuNotifier.connectInBackground();
+                              },
+                              icon: const Icon(Icons.bolt_rounded, size: 16),
+                              label: Text(
+                                l10n.pick(
+                                  'CONECTAR EN 2º PLANO',
+                                  'CONNECT IN BACKGROUND',
+                                ),
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -2487,6 +2596,68 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+Future<void> _showOpenHeadunitTargetDialog(
+  BuildContext context,
+  WidgetRef ref,
+  String currentTarget,
+) async {
+  final l10n = context.l10n;
+  final controller = TextEditingController(text: currentTarget);
+  final saved = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(
+        l10n.pick('DESTINO DEL TELÉFONO', 'PHONE TARGET'),
+        style: AppTheme.renaultSportHeaderStyle(
+          fontSize: 16,
+          color: Theme.of(ctx).colorScheme.primary,
+        ),
+      ),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: l10n.pick(
+            'IP, MAC Bluetooth o nombre',
+            'IP, Bluetooth MAC or name',
+          ),
+          hintText: '192.168.1.25 / AA:BB:CC:DD:EE:FF',
+        ),
+      ),
+      actions: [
+        if (currentTarget.isNotEmpty)
+          TextButton(
+            onPressed: () {
+              TactileSoundHook.playTap();
+              Navigator.of(ctx).pop('');
+            },
+            child: Text(l10n.pick('LIMPIAR', 'CLEAR')),
+          ),
+        TextButton(
+          onPressed: () {
+            TactileSoundHook.playTap();
+            Navigator.of(ctx).pop();
+          },
+          child: Text(l10n.pick('CANCELAR', 'CANCEL')),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            TactileSoundHook.playTap();
+            Navigator.of(ctx).pop(controller.text.trim());
+          },
+          child: Text(l10n.pick('GUARDAR', 'SAVE')),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  if (saved == null) return;
+  final current = ref.read(appSettingsProvider).openHeadunit;
+  await ref
+      .read(appSettingsProvider.notifier)
+      .setOpenHeadunitSettings(current.copyWith(defaultTargetHost: saved));
 }
 
 class _SettingsSliderRow extends StatelessWidget {

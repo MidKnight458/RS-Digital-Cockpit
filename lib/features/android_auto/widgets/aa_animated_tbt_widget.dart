@@ -14,6 +14,7 @@ class AaAnimatedManeuverArrow extends StatefulWidget {
   final int nextEventType;
   final int turnSide;
   final int turnNumber;
+  final int turnAngle;
   final bool active;
   final bool urgent;
   final double size;
@@ -27,6 +28,7 @@ class AaAnimatedManeuverArrow extends StatefulWidget {
     required this.nextEventType,
     required this.turnSide,
     this.turnNumber = -1,
+    this.turnAngle = -1,
     required this.active,
     this.urgent = false,
     required this.size,
@@ -93,7 +95,7 @@ class _AaAnimatedManeuverArrowState extends State<AaAnimatedManeuverArrow>
   @override
   Widget build(BuildContext context) {
     final maneuverKey = ValueKey<String>(
-      '${widget.nextEventType}-${widget.turnSide}-${widget.turnNumber}-${widget.active}',
+      '${widget.nextEventType}-${widget.turnSide}-${widget.turnNumber}-${widget.turnAngle}-${widget.active}',
     );
     final secondary =
         widget.secondaryColor ?? widget.color.withValues(alpha: 0.28);
@@ -125,6 +127,7 @@ class _AaAnimatedManeuverArrowState extends State<AaAnimatedManeuverArrow>
                   nextEventType: widget.nextEventType,
                   turnSide: widget.turnSide,
                   turnNumber: widget.turnNumber,
+                  turnAngle: widget.turnAngle,
                   active: widget.active,
                   urgent: widget.urgent,
                   phase: _controller.value,
@@ -145,6 +148,7 @@ class _TurnByTurnArrowPainter extends CustomPainter {
   final int nextEventType;
   final int turnSide;
   final int turnNumber;
+  final int turnAngle;
   final bool active;
   final bool urgent;
   final double phase;
@@ -156,6 +160,7 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     required this.nextEventType,
     required this.turnSide,
     required this.turnNumber,
+    required this.turnAngle,
     required this.active,
     required this.urgent,
     required this.phase,
@@ -414,25 +419,35 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     Paint mainPaint,
     Paint fillPaint,
   ) {
+    final hasCustomAngle = turnAngle >= 15 && turnAngle <= 165;
+    final branchAngle = hasCustomAngle
+        ? (-math.pi / 2 + dir * (turnAngle * math.pi / 180.0))
+        : (-math.pi / 2 + dir * (math.pi / 4));
     final start = Offset(s * (0.5 - dir * 0.10), s * 0.84);
     final bend = Offset(s * (0.5 - dir * 0.10), s * 0.54);
-    final end = Offset(s * (0.5 + dir * 0.20), s * 0.24);
+    final end = bend +
+        Offset(
+          math.cos(branchAngle) * s * 0.36,
+          math.sin(branchAngle) * s * 0.36,
+        );
     final path = Path()
       ..moveTo(start.dx, start.dy)
       ..lineTo(bend.dx, bend.dy)
       ..lineTo(end.dx, end.dy);
     canvas.drawPath(path, mainPaint);
 
-    final angle = math.atan2(end.dy - bend.dy, end.dx - bend.dx);
-    final tip =
-        end + Offset(math.cos(angle) * s * 0.10, math.sin(angle) * s * 0.10);
-    _drawArrowHead(canvas, tip, angle, s * 0.21, fillPaint);
+    final tip = end +
+        Offset(
+          math.cos(branchAngle) * s * 0.10,
+          math.sin(branchAngle) * s * 0.10,
+        );
+    _drawArrowHead(canvas, tip, branchAngle, s * 0.21, fillPaint);
 
     final fp = Offset.lerp(bend, end, phase)!;
     _drawFlowChevron(
       canvas,
       fp,
-      angle,
+      branchAngle,
       s * 0.10,
       math.max(1.5, s * 0.036),
       math.sin(phase * math.pi) * 0.75,
@@ -447,6 +462,10 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     Paint mutedPaint,
     Paint fillPaint,
   ) {
+    if (turnAngle >= 15 && turnAngle <= 165 && (turnAngle - 90).abs() >= 18) {
+      _drawSlightTurnArrow(canvas, s, dir, mainPaint, fillPaint);
+      return;
+    }
     final stemX = s * (0.5 - dir * 0.16);
     final cornerY = s * 0.36;
     final tipX = s * (0.5 + dir * 0.29);
@@ -486,16 +505,23 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     Paint mainPaint,
     Paint fillPaint,
   ) {
+    final hasCustomAngle = turnAngle >= 95 && turnAngle <= 165;
+    final angle = hasCustomAngle
+        ? (-math.pi / 2 + dir * (turnAngle * math.pi / 180.0))
+        : math.atan2(s * 0.32, dir * s * 0.42);
     final stemX = s * (0.5 - dir * 0.18);
     final apexY = s * 0.24;
-    final end = Offset(s * (0.5 + dir * 0.24), s * 0.56);
+    final end = Offset(stemX, apexY) +
+        Offset(
+          math.cos(angle) * s * 0.44,
+          math.sin(angle) * s * 0.44,
+        );
     final path = Path()
       ..moveTo(stemX, s * 0.82)
       ..lineTo(stemX, apexY)
       ..lineTo(end.dx, end.dy);
     canvas.drawPath(path, mainPaint);
 
-    final angle = math.atan2(end.dy - apexY, end.dx - stemX);
     final tip =
         end + Offset(math.cos(angle) * s * 0.08, math.sin(angle) * s * 0.08);
     _drawArrowHead(canvas, tip, angle, s * 0.21, fillPaint);
@@ -654,27 +680,72 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     // Anillo glorieta
     canvas.drawCircle(center, radius, mutedPaint);
     const arcStart = math.pi / 2;
-    final arcSweep = dir > 0 ? -math.pi : math.pi;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      arcStart,
-      arcSweep,
-      false,
-      mainPaint,
-    );
-    // Salida lateral/superior según dirección
-    final exitStart = Offset(center.dx + dir * radius, center.dy - s * 0.04);
-    final exitEnd = Offset(center.dx + dir * s * 0.30, s * 0.24);
-    canvas.drawLine(exitStart, exitEnd, mainPaint);
-    final angle =
-        math.atan2(exitEnd.dy - exitStart.dy, exitEnd.dx - exitStart.dx);
-    _drawArrowHead(
-      canvas,
-      exitEnd + Offset(math.cos(angle) * s * 0.07, math.sin(angle) * s * 0.07),
-      angle,
-      s * 0.18,
-      fillPaint,
-    );
+    if (turnAngle > 0 && turnAngle <= 360) {
+      final exitAngleRad =
+          -math.pi / 2 + (dir * turnAngle.clamp(25, 335) * math.pi / 180.0);
+      var sweep = exitAngleRad - arcStart;
+      if (dir > 0) {
+        while (sweep > 0) {
+          sweep -= 2 * math.pi;
+        }
+      } else {
+        while (sweep < 0) {
+          sweep += 2 * math.pi;
+        }
+      }
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        arcStart,
+        sweep,
+        false,
+        mainPaint,
+      );
+      final exitStart = center +
+          Offset(
+            math.cos(exitAngleRad) * radius,
+            math.sin(exitAngleRad) * radius,
+          );
+      final exitEnd = center +
+          Offset(
+            math.cos(exitAngleRad) * (radius + s * 0.17),
+            math.sin(exitAngleRad) * (radius + s * 0.17),
+          );
+      canvas.drawLine(exitStart, exitEnd, mainPaint);
+      _drawArrowHead(
+        canvas,
+        exitEnd +
+            Offset(
+              math.cos(exitAngleRad) * s * 0.07,
+              math.sin(exitAngleRad) * s * 0.07,
+            ),
+        exitAngleRad,
+        s * 0.18,
+        fillPaint,
+      );
+    } else {
+      final arcSweep = dir > 0 ? -math.pi : math.pi;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        arcStart,
+        arcSweep,
+        false,
+        mainPaint,
+      );
+      // Salida lateral/superior según dirección
+      final exitStart = Offset(center.dx + dir * radius, center.dy - s * 0.04);
+      final exitEnd = Offset(center.dx + dir * s * 0.30, s * 0.24);
+      canvas.drawLine(exitStart, exitEnd, mainPaint);
+      final angle =
+          math.atan2(exitEnd.dy - exitStart.dy, exitEnd.dx - exitStart.dx);
+      _drawArrowHead(
+        canvas,
+        exitEnd +
+            Offset(math.cos(angle) * s * 0.07, math.sin(angle) * s * 0.07),
+        angle,
+        s * 0.18,
+        fillPaint,
+      );
+    }
 
     // Número de salida dentro de la glorieta
     if (turnNumber > 0) {
@@ -728,6 +799,7 @@ class _TurnByTurnArrowPainter extends CustomPainter {
     return oldDelegate.nextEventType != nextEventType ||
         oldDelegate.turnSide != turnSide ||
         oldDelegate.turnNumber != turnNumber ||
+        oldDelegate.turnAngle != turnAngle ||
         oldDelegate.active != active ||
         oldDelegate.urgent != urgent ||
         oldDelegate.phase != phase ||
@@ -934,6 +1006,7 @@ class _AaAnimatedTurnByTurnViewState
                               nextEventType: nav.nextEventType,
                               turnSide: nav.turnSide,
                               turnNumber: nav.turnNumber,
+                              turnAngle: nav.turnAngle,
                               active: true,
                               urgent: isUrgent,
                               size: arrowSize,
@@ -943,13 +1016,53 @@ class _AaAnimatedTurnByTurnViewState
                               isRetro: retro != null,
                               reduceGpuEffects: reduceGpuEffects,
                             ),
-                            if (nav.distanceMeters >= 0) ...[
+                            if (nav.distanceMeters >= 0 ||
+                                nav.formattedNextTime.isNotEmpty) ...[
                               const SizedBox(height: 4),
-                              _AnimatedDistanceText(
-                                meters: nav.distanceMeters,
-                                fontSize: distFont,
-                                color: accentColor,
-                                isRetro: retro != null,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  if (nav.distanceMeters >= 0)
+                                    _AnimatedDistanceText(
+                                      meters: nav.distanceMeters,
+                                      fontSize: distFont,
+                                      color: accentColor,
+                                      isRetro: retro != null,
+                                    ),
+                                  if (nav.formattedNextTime.isNotEmpty) ...[
+                                    if (nav.distanceMeters >= 0)
+                                      Text(
+                                        ' · ',
+                                        style: retro != null
+                                            ? AppTheme.rsMatrixStyle(
+                                                fontSize: distFont * 0.6,
+                                                color: mutedColor,
+                                              )
+                                            : TextStyle(
+                                                fontSize: distFont * 0.6,
+                                                color: mutedColor,
+                                              ),
+                                      ),
+                                    Text(
+                                      retro != null
+                                          ? nav.formattedNextTime.toUpperCase()
+                                          : nav.formattedNextTime,
+                                      style: retro != null
+                                          ? AppTheme.rsMatrixStyle(
+                                              fontSize: (distFont * 0.56)
+                                                  .clamp(10, 18),
+                                              color: mutedColor,
+                                            )
+                                          : AppTheme.telemetryNumericStyle(
+                                              fontSize: (distFont * 0.58)
+                                                  .clamp(11, 18),
+                                              color: mutedColor,
+                                            ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ],
@@ -1117,6 +1230,62 @@ class _AaAnimatedTurnByTurnViewState
                   ),
           ),
         ),
+        if (widget.showOpenHeadunitButton && ohu.isInstalled) ...[
+          IconButton(
+            key: const ValueKey<String>('ohu_voice_assist_button'),
+            tooltip: l10n.pick(
+              'Asistente de voz (Google / Gemini)',
+              'Voice assistant (Google / Gemini)',
+            ),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              TactileSoundHook.playTap();
+              notifier.triggerVoiceAssistant();
+            },
+            icon: Icon(
+              Icons.mic_rounded,
+              size: 19,
+              color: retro?.ink ?? primary,
+            ),
+          ),
+          if (session.isActive) ...[
+            IconButton(
+              key: const ValueKey<String>('ohu_call_answer_button'),
+              tooltip: l10n.pick('Contestar llamada', 'Answer call'),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              padding: EdgeInsets.zero,
+              onPressed: () {
+                TactileSoundHook.playTap();
+                notifier.answerCall();
+              },
+              icon: Icon(
+                Icons.call_rounded,
+                size: 18,
+                color: retro?.ink ?? RenaultSportPalette.shiftGreen(context),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey<String>('ohu_call_end_button'),
+              tooltip: l10n.pick('Colgar llamada', 'End call'),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              padding: EdgeInsets.zero,
+              onPressed: () {
+                TactileSoundHook.playTap();
+                notifier.endCall();
+              },
+              icon: Icon(
+                Icons.call_end_rounded,
+                size: 18,
+                color: retro?.accent ?? RenaultSportPalette.revLimiterRed,
+              ),
+            ),
+          ],
+          const SizedBox(width: 4),
+        ],
         if (widget.showOpenHeadunitButton)
           !ohu.isInstalled
               ? _CompactTbtButton(
@@ -1169,6 +1338,7 @@ class _AaAnimatedTurnByTurnViewState
               nextEventType: hasGuidance ? nav.nextEventType : 0,
               turnSide: hasGuidance ? nav.turnSide : 3,
               turnNumber: hasGuidance ? nav.turnNumber : -1,
+              turnAngle: hasGuidance ? nav.turnAngle : -1,
               active: hasGuidance,
               urgent: isUrgent,
               size: arrowSize,
@@ -1248,16 +1418,63 @@ class _AaAnimatedTurnByTurnViewState
                     ? CrossAxisAlignment.start
                     : CrossAxisAlignment.center,
                 children: [
-                  if (nav.distanceMeters >= 0)
+                  if (nav.distanceMeters >= 0 ||
+                      nav.formattedNextTime.isNotEmpty)
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: _AnimatedDistanceText(
-                        meters: nav.distanceMeters,
-                        fontSize: distFont,
-                        color: accentColor,
-                        isRetro: retro != null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          if (nav.distanceMeters >= 0)
+                            _AnimatedDistanceText(
+                              meters: nav.distanceMeters,
+                              fontSize: distFont,
+                              color: accentColor,
+                              isRetro: retro != null,
+                            ),
+                          if (nav.formattedNextTime.isNotEmpty) ...[
+                            if (nav.distanceMeters >= 0)
+                              const SizedBox(width: 10),
+                            Text(
+                              retro != null
+                                  ? nav.formattedNextTime.toUpperCase()
+                                  : nav.formattedNextTime,
+                              style: retro != null
+                                  ? AppTheme.rsMatrixStyle(
+                                      fontSize: (distFont * 0.44).clamp(13, 24),
+                                      color: mutedColor,
+                                    )
+                                  : AppTheme.telemetryNumericStyle(
+                                      fontSize: (distFont * 0.46).clamp(14, 26),
+                                      color: mutedColor,
+                                    ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
+                  if (nav.currentRoad.isNotEmpty &&
+                      nav.currentRoad != nav.road) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '${l10n.pick('EN', 'ON')}: ${retro != null ? nav.currentRoad.toUpperCase() : nav.currentRoad}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: isWide ? TextAlign.left : TextAlign.center,
+                      style: retro != null
+                          ? AppTheme.rsMatrixStyle(
+                              fontSize: 10.5,
+                              color: mutedColor,
+                            )
+                          : TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: mutedColor,
+                            ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   _AnimatedLabelSwitcher(
                     text: nav.road.isNotEmpty

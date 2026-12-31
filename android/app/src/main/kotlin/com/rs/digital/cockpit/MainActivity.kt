@@ -2,6 +2,8 @@ package com.rs.digital.cockpit
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -36,6 +38,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -68,9 +71,155 @@ import kotlin.math.sin
 /**
  * Servicio puente del sistema Android para permitir que `MediaSessionManager`
  * lea la carátula (Bitmap / URI), canción, artista, progreso y acciones personalizadas
- * (Random / Repeat) del reproductor activo.
+ * (Random / Repeat) del reproductor activo, además de detectar notificaciones de llamada
+ * activa/entrante y sus acciones rápidas (contestar / colgar).
  */
-class RsMediaNotificationListenerService : NotificationListenerService()
+class RsMediaNotificationListenerService : NotificationListenerService() {
+    companion object {
+        @Volatile
+        var instance: RsMediaNotificationListenerService? = null
+        @Volatile
+        var onCallNotificationChanged: ((Map<String, Any?>) -> Unit)? = null
+        @Volatile
+        var lastAnswerIntent: PendingIntent? = null
+        @Volatile
+        var lastDeclineIntent: PendingIntent? = null
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+        scanCallNotifications()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        val notif = sbn?.notification ?: return
+        if (notif.category == Notification.CATEGORY_CALL || hasCallActions(notif)) {
+            scanCallNotifications()
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        val notif = sbn?.notification ?: return
+        if (notif.category == Notification.CATEGORY_CALL || lastAnswerIntent != null || lastDeclineIntent != null) {
+            scanCallNotifications()
+        }
+    }
+
+    override fun onDestroy() {
+        if (instance === this) {
+            instance = null
+        }
+        lastAnswerIntent = null
+        lastDeclineIntent = null
+        super.onDestroy()
+    }
+
+    private fun hasCallActions(notification: Notification): Boolean {
+        val actions = notification.actions ?: return false
+        return actions.any { act ->
+            val t = act.title?.toString()?.lowercase(Locale.getDefault()) ?: ""
+            t.contains("answer") || t.contains("decline") || t.contains("hang up") ||
+                t.contains("contestar") || t.contains("rechazar") || t.contains("colgar")
+        }
+    }
+
+    fun scanCallNotifications() {
+        try {
+            val activeList = activeNotifications ?: emptyArray()
+            var callSbn: StatusBarNotification? = null
+            for (sbn in activeList) {
+                val notif = sbn.notification ?: continue
+                if (notif.category == Notification.CATEGORY_CALL) {
+                    callSbn = sbn
+                    break
+                }
+            }
+            if (callSbn == null) {
+                for (sbn in activeList) {
+                    val notif = sbn.notification ?: continue
+                    if (sbn.isOngoing && hasCallActions(notif)) {
+                        callSbn = sbn
+                        break
+                    }
+                }
+            }
+
+            if (callSbn == null) {
+                lastAnswerIntent = null
+                lastDeclineIntent = null
+                onCallNotificationChanged?.invoke(
+                    mapOf<String, Any?>(
+                        "active" to false,
+                        "ringing" to false,
+                        "caller" to "",
+                        "statusText" to "",
+                        "sourcePackage" to "",
+                        "receivedAtMs" to System.currentTimeMillis(),
+                    ),
+                )
+                return
+            }
+
+            val notif = callSbn.notification
+            val extras = notif.extras
+            val caller = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
+            val statusText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+            val actions = notif.actions ?: emptyArray()
+            var answerPending: PendingIntent? = null
+            var declinePending: PendingIntent? = null
+            for (act in actions) {
+                val label = act.title?.toString()?.lowercase(Locale.getDefault()) ?: continue
+                if (answerPending == null && (
+                        label.contains("answer") ||
+                            label.contains("accept") ||
+                            label.contains("pick up") ||
+                            label.contains("contestar") ||
+                            label.contains("aceptar") ||
+                            label.contains("responder")
+                        )
+                ) {
+                    answerPending = act.actionIntent
+                } else if (declinePending == null && (
+                        label.contains("decline") ||
+                            label.contains("reject") ||
+                            label.contains("hang up") ||
+                            label.contains("end") ||
+                            label.contains("rechazar") ||
+                            label.contains("colgar") ||
+                            label.contains("finalizar")
+                        )
+                ) {
+                    declinePending = act.actionIntent
+                }
+            }
+            lastAnswerIntent = answerPending
+            lastDeclineIntent = declinePending
+
+            val lowerStatus = statusText.lowercase(Locale.getDefault())
+            val isRinging = (notif.flags and Notification.FLAG_INSISTENT) != 0 ||
+                (answerPending != null && declinePending != null) ||
+                lowerStatus.contains("incoming") ||
+                lowerStatus.contains("ringing") ||
+                lowerStatus.contains("entrante") ||
+                lowerStatus.contains("llamando")
+
+            onCallNotificationChanged?.invoke(
+                mapOf<String, Any?>(
+                    "active" to true,
+                    "ringing" to isRinging,
+                    "caller" to caller,
+                    "statusText" to statusText,
+                    "sourcePackage" to (callSbn.packageName ?: ""),
+                    "receivedAtMs" to System.currentTimeMillis(),
+                ),
+            )
+        } catch (_: Exception) {
+        }
+    }
+}
 
 /**
  * MainActivity para RS Digital Cockpit (`com.rs.digital.cockpit`).
@@ -143,6 +292,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var lastOhuSessionMap: Map<String, Any?> = emptyMap()
     @Volatile
     private var lastOhuNavMap: Map<String, Any?> = emptyMap()
+    @Volatile
+    private var lastOhuCallMap: Map<String, Any?> = emptyMap()
     @Volatile
     private var ohuMediaKeyBridgeEnabled: Boolean = true
 
@@ -280,6 +431,13 @@ class MainActivity : FlutterFragmentActivity() {
         syncHeadUnitAudioConfiguration()
         registerMediaBroadcastReceiver()
         registerOpenHeadunitBroadcastReceiver()
+        RsMediaNotificationListenerService.onCallNotificationChanged = { map ->
+            lastOhuCallMap = map
+            runOnUiThread {
+                openHeadunitChannel?.invokeMethod("onCallState", map)
+            }
+        }
+        RsMediaNotificationListenerService.instance?.scanCallNotifications()
     }
 
     override fun onResume() {
@@ -351,6 +509,7 @@ class MainActivity : FlutterFragmentActivity() {
             unregisterReceiver(openHeadunitBroadcastReceiver)
         } catch (_: Exception) {
         }
+        RsMediaNotificationListenerService.onCallNotificationChanged = null
         openHeadunitChannel = null
         obdUsbBridge?.dispose()
         obdUsbBridge = null
@@ -646,6 +805,7 @@ class MainActivity : FlutterFragmentActivity() {
                             "zlinkDetected" to zlinkDetected,
                             "session" to lastOhuSessionMap,
                             "navigation" to lastOhuNavMap,
+                            "call" to lastOhuCallMap,
                         ),
                     )
                 }
@@ -656,18 +816,21 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "launchApp" -> {
                     val splitScreen = call.argument<Boolean>("splitScreen") ?: false
-                    result.success(
-                        launchAppOrFallback(
-                            OHU_PACKAGE,
-                            null,
-                            null,
-                            splitScreen,
-                        ),
-                    )
+                    result.success(launchOpenHeadunitClean(splitScreen))
                 }
                 "sendMediaKey" -> {
                     val command = call.argument<String>("command") ?: "play_pause"
                     result.success(dispatchOpenHeadunitMediaKey(command))
+                }
+                "sendAaKey" -> {
+                    val key = call.argument<String>("key") ?: ""
+                    result.success(dispatchOpenHeadunitAaKey(key))
+                }
+                "navigateToDestination" -> {
+                    val lat = call.argument<Double>("lat") ?: Double.NaN
+                    val lng = call.argument<Double>("lng") ?: Double.NaN
+                    val label = call.argument<String>("label")
+                    result.success(openExternalNavigationDestination(lat, lng, label))
                 }
                 "setMediaKeyBridgeEnabled" -> {
                     ohuMediaKeyBridgeEnabled = call.argument<Boolean>("enabled") ?: true
@@ -2059,17 +2222,27 @@ class MainActivity : FlutterFragmentActivity() {
         return state == "connected" || state == "projecting"
     }
 
-    private fun dispatchOpenHeadunitMediaKey(command: String): Boolean {
+    private fun launchOpenHeadunitClean(splitScreen: Boolean): Boolean {
+        if (splitScreen) {
+            return launchAppOrFallback(OHU_PACKAGE, null, null, true)
+        }
+        return try {
+            val launchIntent = packageManager.getLaunchIntentForPackage(OHU_PACKAGE)
+                ?: return false
+            // Usar solo NEW_TASK | REORDER_TO_FRONT para retomar la tarea existente
+            // sin reiniciar la Activity ni cortar la proyección activa de Open Headunit.
+            launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            startActivity(launchIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun dispatchOpenHeadunitKeyCode(keyCode: Int): Boolean {
         if (!isPackageInstalled(OHU_PACKAGE)) return false
         return try {
-            val keyCode = when (command) {
-                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-                "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
-                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-                "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
-                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            }
             val now = SystemClock.uptimeMillis()
             val events = listOf(
                 KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
@@ -2082,6 +2255,85 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 sendBroadcast(intent)
             }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun dispatchOpenHeadunitMediaKey(command: String): Boolean {
+        val keyCode = when (command) {
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+            else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        return dispatchOpenHeadunitKeyCode(keyCode)
+    }
+
+    private fun dispatchOpenHeadunitAaKey(key: String): Boolean {
+        return when (key) {
+            "voice_assist" -> dispatchOpenHeadunitKeyCode(KeyEvent.KEYCODE_SEARCH)
+            "call_answer" -> {
+                val sentKey = dispatchOpenHeadunitKeyCode(KeyEvent.KEYCODE_CALL)
+                var sentPending = false
+                if (!isOpenHeadunitSessionActive()) {
+                    try {
+                        RsMediaNotificationListenerService.lastAnswerIntent?.send()
+                        sentPending = RsMediaNotificationListenerService.lastAnswerIntent != null
+                    } catch (_: Exception) {
+                    }
+                }
+                sentKey || sentPending
+            }
+            "call_end" -> {
+                val sentKey = dispatchOpenHeadunitKeyCode(KeyEvent.KEYCODE_ENDCALL)
+                var sentPending = false
+                if (!isOpenHeadunitSessionActive()) {
+                    try {
+                        RsMediaNotificationListenerService.lastDeclineIntent?.send()
+                        sentPending = RsMediaNotificationListenerService.lastDeclineIntent != null
+                    } catch (_: Exception) {
+                    }
+                }
+                sentKey || sentPending
+            }
+            "navigation" -> dispatchOpenHeadunitKeyCode(65538)
+            "phone" -> dispatchOpenHeadunitKeyCode(65540)
+            else -> false
+        }
+    }
+
+    private fun openExternalNavigationDestination(
+        lat: Double,
+        lng: Double,
+        label: String?,
+    ): Boolean {
+        if (!lat.isFinite() || !lng.isFinite() || lat !in -90.0..90.0 || lng !in -180.0..180.0) {
+            return false
+        }
+        try {
+            val navUri = Uri.parse("google.navigation:q=$lat,$lng")
+            val navIntent = Intent(Intent.ACTION_VIEW, navUri).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(navIntent)
+            return true
+        } catch (_: Exception) {
+        }
+        return try {
+            val safeLabel = (label ?: "").trim()
+            val geoString = if (safeLabel.isNotEmpty()) {
+                "geo:$lat,$lng?q=$lat,$lng(${Uri.encode(safeLabel)})"
+            } else {
+                "geo:$lat,$lng?q=$lat,$lng"
+            }
+            val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoString)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(geoIntent)
             true
         } catch (_: Exception) {
             false

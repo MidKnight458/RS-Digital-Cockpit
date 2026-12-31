@@ -122,6 +122,7 @@ class AaTurnByTurnBanner extends ConsumerWidget {
                       nextEventType: nav.nextEventType,
                       turnSide: nav.turnSide,
                       turnNumber: nav.turnNumber,
+                      turnAngle: nav.turnAngle,
                       active: true,
                       urgent: isUrgent,
                       size: 28,
@@ -159,6 +160,23 @@ class AaTurnByTurnBanner extends ConsumerWidget {
                         );
                       },
                     ),
+                    if (nav.formattedNextTime.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        retro != null
+                            ? nav.formattedNextTime.toUpperCase()
+                            : nav.formattedNextTime,
+                        style: retro != null
+                            ? AppTheme.rsMatrixStyle(
+                                fontSize: 10.5,
+                                color: mutedColor,
+                              )
+                            : AppTheme.telemetryNumericStyle(
+                                fontSize: 11,
+                                color: mutedColor,
+                              ),
+                      ),
+                    ],
                     const SizedBox(width: 10),
                   ],
                   Expanded(

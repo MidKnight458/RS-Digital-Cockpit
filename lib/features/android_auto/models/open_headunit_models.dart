@@ -10,10 +10,11 @@ enum OpenHeadunitSessionPhase {
   failed;
 
   static OpenHeadunitSessionPhase fromWire(String? raw) {
-    return switch ((raw ?? '').trim().toLowerCase()) {
-      'connecting' => OpenHeadunitSessionPhase.connecting,
-      'connected' => OpenHeadunitSessionPhase.connected,
-      'projecting' => OpenHeadunitSessionPhase.projecting,
+    final normalized = (raw ?? '').trim().toLowerCase();
+    return switch (normalized) {
+      'connecting' || 'discovering' => OpenHeadunitSessionPhase.connecting,
+      'connected' || 'sslhandshake' => OpenHeadunitSessionPhase.connected,
+      'projecting' || 'transportstarted' => OpenHeadunitSessionPhase.projecting,
       'failed' || 'error' => OpenHeadunitSessionPhase.failed,
       _ => OpenHeadunitSessionPhase.disconnected,
     };
@@ -186,6 +187,14 @@ class OpenHeadunitNavGuidance {
 
   String get formattedNextDistance => formatDistance(distanceMeters);
 
+  String get formattedNextTime {
+    if (timeSeconds < 0) return '';
+    if (timeSeconds < 60) return '$timeSeconds s';
+    final mins = timeSeconds ~/ 60;
+    final secs = timeSeconds % 60;
+    return secs > 0 ? '$mins min $secs s' : '$mins min';
+  }
+
   String get formattedTotalDistance => formatDistance(totalDistanceMeters);
 
   String get formattedRemainingTime {
@@ -296,6 +305,58 @@ class OpenHeadunitNavGuidance {
       );
 }
 
+/// Estado de llamada telefónica entrante o activa detectado vía notificaciones del sistema.
+@immutable
+class OpenHeadunitCallState {
+  final bool active;
+  final bool ringing;
+  final String caller;
+  final String statusText;
+  final String sourcePackage;
+  final int receivedAtMs;
+
+  const OpenHeadunitCallState({
+    this.active = false,
+    this.ringing = false,
+    this.caller = '',
+    this.statusText = '',
+    this.sourcePackage = '',
+    this.receivedAtMs = 0,
+  });
+
+  factory OpenHeadunitCallState.fromChannelMap(Map<dynamic, dynamic> raw) {
+    return OpenHeadunitCallState(
+      active: (raw['active'] as bool?) ?? false,
+      ringing: (raw['ringing'] as bool?) ?? false,
+      caller: ((raw['caller'] as String?) ?? '').trim(),
+      statusText: ((raw['statusText'] as String?) ?? '').trim(),
+      sourcePackage: ((raw['sourcePackage'] as String?) ?? '').trim(),
+      receivedAtMs: (raw['receivedAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is OpenHeadunitCallState &&
+        other.active == active &&
+        other.ringing == ringing &&
+        other.caller == caller &&
+        other.statusText == statusText &&
+        other.sourcePackage == sourcePackage &&
+        other.receivedAtMs == receivedAtMs;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        active,
+        ringing,
+        caller,
+        statusText,
+        sourcePackage,
+        receivedAtMs,
+      );
+}
+
 /// Estado agregado de integración con Open Headunit.
 @immutable
 class OpenHeadunitState {
@@ -308,6 +369,8 @@ class OpenHeadunitState {
   final OpenHeadunitSessionState session;
   final OpenHeadunitNavGuidance navigation;
   final bool navBannerDismissed;
+  final OpenHeadunitCallState callState;
+  final bool callBannerDismissed;
 
   const OpenHeadunitState({
     this.isInstalled = false,
@@ -319,6 +382,8 @@ class OpenHeadunitState {
     this.session = const OpenHeadunitSessionState(),
     this.navigation = const OpenHeadunitNavGuidance(),
     this.navBannerDismissed = false,
+    this.callState = const OpenHeadunitCallState(),
+    this.callBannerDismissed = false,
   });
 
   OpenHeadunitState copyWith({
@@ -333,6 +398,8 @@ class OpenHeadunitState {
     OpenHeadunitSessionState? session,
     OpenHeadunitNavGuidance? navigation,
     bool? navBannerDismissed,
+    OpenHeadunitCallState? callState,
+    bool? callBannerDismissed,
   }) {
     return OpenHeadunitState(
       isInstalled: isInstalled ?? this.isInstalled,
@@ -345,6 +412,8 @@ class OpenHeadunitState {
       session: session ?? this.session,
       navigation: navigation ?? this.navigation,
       navBannerDismissed: navBannerDismissed ?? this.navBannerDismissed,
+      callState: callState ?? this.callState,
+      callBannerDismissed: callBannerDismissed ?? this.callBannerDismissed,
     );
   }
 }

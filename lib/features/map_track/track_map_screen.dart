@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
+import '../android_auto/providers/open_headunit_provider.dart';
 import '../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../rs_monitor/services/tactile_sound_service.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../telemetry/providers/telemetry_providers.dart';
 import '../telemetry/providers/vehicle_speed_provider.dart';
@@ -597,6 +599,32 @@ class TrackMapScreen extends ConsumerWidget {
                               ],
                             ),
                         ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>(
+                        'track_send_destination_button',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: l10n.pick(
+                        'Navegar en Android Auto / GPS externo',
+                        'Navigate in Android Auto / external GPS',
+                      ),
+                      onPressed: () {
+                        TactileSoundHook.playTap();
+                        final place = mapState.selectedPlace!;
+                        ref
+                            .read(openHeadunitProvider.notifier)
+                            .navigateToDestination(
+                              lat: place.position.latitude,
+                              lng: place.position.longitude,
+                              label: place.name,
+                            );
+                      },
+                      icon: const Icon(
+                        Icons.near_me_rounded,
+                        color: Color(0xFF60A5FA),
+                        size: 19,
                       ),
                     ),
                     IconButton(

@@ -36,6 +36,7 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
   static const String actionQueryState = '${actionPrefix}ACTION_QUERY_STATE';
 
   bool _disposed = false;
+  bool _didAutoBackgroundConnect = false;
   String? _lastSyncedNightMode;
 
   @override
@@ -61,8 +62,31 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
       case 'onNavigationUpdate':
         ingestNavigationMap(args);
         break;
+      case 'onCallState':
+        ingestCallMap(args);
+        break;
     }
     return null;
+  }
+
+  void ingestCallMap(Map<dynamic, dynamic> raw) {
+    if (_disposed || raw.isEmpty) return;
+    final prev = state.callState;
+    final next = OpenHeadunitCallState.fromChannelMap(raw);
+    final isNewCall = next.active &&
+        (!prev.active ||
+            next.caller != prev.caller ||
+            (next.ringing && !prev.ringing));
+    state = state.copyWith(
+      callState: next,
+      callBannerDismissed:
+          !next.active || isNewCall ? false : state.callBannerDismissed,
+    );
+  }
+
+  void dismissCallBanner() {
+    if (_disposed) return;
+    state = state.copyWith(callBannerDismissed: true);
   }
 
   void ingestSessionMap(Map<dynamic, dynamic> raw) {
@@ -130,6 +154,7 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
       final zlinkDetected = (raw['zlinkDetected'] as bool?) ?? false;
       final sessionRaw = raw['session'];
       final navRaw = raw['navigation'];
+      final callRaw = raw['call'];
 
       var nextState = state.copyWith(
         isInstalled: installed,
@@ -152,15 +177,29 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
           nextState = nextState.copyWith(navigation: parsedNav);
         }
       }
+      if (callRaw is Map && callRaw.isNotEmpty) {
+        final parsedCall = OpenHeadunitCallState.fromChannelMap(callRaw);
+        if (parsedCall.receivedAtMs >= nextState.callState.receivedAtMs) {
+          nextState = nextState.copyWith(callState: parsedCall);
+        }
+      }
 
       state = nextState;
 
-      final bridgeEnabled =
-          ref.read(appSettingsProvider).openHeadunit.enableMediaKeyBridge;
-      await setMediaKeyBridgeEnabled(bridgeEnabled);
+      final ohuSettings = ref.read(appSettingsProvider).openHeadunit;
+      await setMediaKeyBridgeEnabled(ohuSettings.enableMediaKeyBridge);
 
       if (installed && queryLiveState && !_disposed) {
         await _queryLiveStateSilently();
+      }
+
+      if (installed &&
+          !state.session.isActive &&
+          ohuSettings.autoConnectBackground &&
+          !_didAutoBackgroundConnect &&
+          !_disposed) {
+        _didAutoBackgroundConnect = true;
+        await connectInBackground();
       }
     } catch (_) {
       if (!_disposed) {
@@ -182,13 +221,29 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
       if (decoded is! Map) return;
       final rawState = (decoded['state'] as String?) ??
           (decoded['session_state'] as String?);
-      if (rawState == null || rawState.trim().isEmpty) return;
+      final connectedFlag = decoded['connected'] == true;
+      final wirelessFlag = decoded['wireless'] == true;
+      if ((rawState == null || rawState.trim().isEmpty) && !connectedFlag) {
+        return;
+      }
+
+      var phase = OpenHeadunitSessionPhase.fromWire(rawState);
+      if (connectedFlag && phase == OpenHeadunitSessionPhase.disconnected) {
+        final lowerRaw = (rawState ?? '').toLowerCase();
+        phase = lowerRaw.contains('transportstarted')
+            ? OpenHeadunitSessionPhase.projecting
+            : OpenHeadunitSessionPhase.connected;
+      }
+      var transport = OpenHeadunitTransport.fromWire(
+        decoded['transport'] as String?,
+      );
+      if (transport == OpenHeadunitTransport.unknown && wirelessFlag) {
+        transport = OpenHeadunitTransport.wifi;
+      }
 
       final parsed = OpenHeadunitSessionState(
-        phase: OpenHeadunitSessionPhase.fromWire(rawState),
-        transport: OpenHeadunitTransport.fromWire(
-          decoded['transport'] as String?,
-        ),
+        phase: phase,
+        transport: transport,
         reason: ((decoded['reason'] as String?) ?? '').trim(),
         uptimeMs:
             ((decoded['uptime_ms'] as num?)?.toInt() ?? 0).clamp(0, 1 << 50),
@@ -323,11 +378,21 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
         ),
       );
 
+  Future<bool> connectInBackground({String? target}) {
+    final effectiveTarget =
+        (target ?? ref.read(appSettingsProvider).openHeadunit.defaultTargetHost)
+            .trim();
+    return connect(target: effectiveTarget, noUi: true);
+  }
+
   Future<bool> raiseProjection({bool? splitScreen}) async {
     final useSplit = splitScreen ??
         ref.read(appSettingsProvider).openHeadunit.launchSplitScreenByDefault;
     if (useSplit) {
       return launchOpenHeadunit(splitScreen: true);
+    }
+    if (!state.session.isActive) {
+      await _queryLiveStateSilently();
     }
     if (state.session.isActive) {
       final raised = await _sendCommand(
@@ -438,6 +503,45 @@ class OpenHeadunitNotifier extends Notifier<OpenHeadunitState> {
       return await _channel.invokeMethod<bool>(
             'sendMediaKey',
             <String, dynamic>{'command': command},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> sendAaKey(String key) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'sendAaKey',
+            <String, dynamic>{'key': key},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> triggerVoiceAssistant() => sendAaKey('voice_assist');
+
+  Future<bool> answerCall() => sendAaKey('call_answer');
+
+  Future<bool> endCall() => sendAaKey('call_end');
+
+  Future<bool> navigateToDestination({
+    required double lat,
+    required double lng,
+    String? label,
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'navigateToDestination',
+            <String, dynamic>{
+              'lat': lat,
+              'lng': lng,
+              if (label != null && label.trim().isNotEmpty)
+                'label': label.trim(),
+            },
           ) ??
           false;
     } catch (_) {

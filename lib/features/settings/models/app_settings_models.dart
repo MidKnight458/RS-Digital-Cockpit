@@ -714,6 +714,7 @@ class OpenHeadunitSettings {
   final bool autoSyncNightMode;
   final bool launchSplitScreenByDefault;
   final bool enableMediaKeyBridge;
+  final bool autoConnectBackground;
   final String defaultTargetHost;
 
   const OpenHeadunitSettings({
@@ -722,6 +723,7 @@ class OpenHeadunitSettings {
     this.autoSyncNightMode = true,
     this.launchSplitScreenByDefault = false,
     this.enableMediaKeyBridge = true,
+    this.autoConnectBackground = false,
     this.defaultTargetHost = '',
   });
 
@@ -731,6 +733,7 @@ class OpenHeadunitSettings {
     bool? autoSyncNightMode,
     bool? launchSplitScreenByDefault,
     bool? enableMediaKeyBridge,
+    bool? autoConnectBackground,
     String? defaultTargetHost,
   }) {
     return OpenHeadunitSettings(
@@ -740,6 +743,8 @@ class OpenHeadunitSettings {
       launchSplitScreenByDefault:
           launchSplitScreenByDefault ?? this.launchSplitScreenByDefault,
       enableMediaKeyBridge: enableMediaKeyBridge ?? this.enableMediaKeyBridge,
+      autoConnectBackground:
+          autoConnectBackground ?? this.autoConnectBackground,
       defaultTargetHost: (defaultTargetHost ?? this.defaultTargetHost).trim(),
     );
   }
@@ -750,6 +755,7 @@ class OpenHeadunitSettings {
         'autoSyncNightMode': autoSyncNightMode,
         'launchSplitScreenByDefault': launchSplitScreenByDefault,
         'enableMediaKeyBridge': enableMediaKeyBridge,
+        'autoConnectBackground': autoConnectBackground,
         'defaultTargetHost': defaultTargetHost.trim(),
       };
 
@@ -761,6 +767,7 @@ class OpenHeadunitSettings {
       launchSplitScreenByDefault:
           (json['launchSplitScreenByDefault'] as bool?) ?? false,
       enableMediaKeyBridge: (json['enableMediaKeyBridge'] as bool?) ?? true,
+      autoConnectBackground: (json['autoConnectBackground'] as bool?) ?? false,
       defaultTargetHost: ((json['defaultTargetHost'] as String?) ?? '').trim(),
     );
   }
@@ -773,6 +780,7 @@ class OpenHeadunitSettings {
         other.autoSyncNightMode == autoSyncNightMode &&
         other.launchSplitScreenByDefault == launchSplitScreenByDefault &&
         other.enableMediaKeyBridge == enableMediaKeyBridge &&
+        other.autoConnectBackground == autoConnectBackground &&
         other.defaultTargetHost == defaultTargetHost;
   }
 
@@ -783,6 +791,7 @@ class OpenHeadunitSettings {
         autoSyncNightMode,
         launchSplitScreenByDefault,
         enableMediaKeyBridge,
+        autoConnectBackground,
         defaultTargetHost,
       );
 }

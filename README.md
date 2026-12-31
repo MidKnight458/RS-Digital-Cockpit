@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.16.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.17.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -44,15 +44,17 @@
 
 ### `A. AUTO`: Turn-by-Turn Animado con Open Headunit (Android Auto)
 
-- **Vista dedicada con flechas vectoriales animadas (`AaAnimatedTurnByTurnView`)**: diseñada exclusivamente para navegación Turn-by-Turn (flechas de dirección, glorietas con número de salida, cambios de carril, salidas, vueltas en U, contador animado de metros/km, barra de aproximación, calle, acción, destino y ETA), con trazo redondeado en **RS Modern** y estilo matricial recto en **R.S. Monitor**.
+- **Vista dedicada con flechas vectoriales animadas (`AaAnimatedTurnByTurnView`)**: diseñada exclusivamente para navegación Turn-by-Turn (flechas de dirección, ángulo real `turn_angle` en giros y glorietas con número de salida, cambios de carril, salidas, vueltas en U, contador animado de metros/km + segundos `time_seconds`, barra de aproximación, calle actual `current_road`, próxima calle, acción, destino y ETA), con trazo redondeado en **RS Modern** y estilo matricial recto en **R.S. Monitor**.
 - **Tarjeta intercambiable en Cockpit**: disponible como `CockpitCardType.turnByTurn` en **RS Modern** (preset *Turn-by-Turn + Música* y botón rápido de intercambio con Mini Mapa, Fuerzas G, Multimedia, etc.) y en el selector derecho de **R.S. Monitor** (`Fuerzas G` -> `Mini Mapa` -> `Turn-by-Turn`).
+- **Conexión en segundo plano (`no_ui`) y cambio sin recargar**: opción de enlace automático silencioso en segundo plano al iniciar (`autoConnectBackground`), consulta real del estado `ACTION_QUERY_STATE` (`TransportStarted` / `connected`), y elevación de proyección vía `ACTION_RAISE_PROJECTION` (o `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_REORDER_TO_FRONT` sin reiniciar la `Activity` de Open Headunit).
+- **Asistente de voz y llamadas**: botón de micrófono en cabecera (RS Modern y R.S. Monitor) y en `A. AUTO` para invocar Google Assistant / Gemini (`KEYCODE_SEARCH`), banner animado de llamada entrante o activa (`AaCallOverlayBanner`) vía `NotificationListenerService` y botones directos para **Contestar / Colgar** (`KEYCODE_CALL` / `KEYCODE_ENDCALL`, con respaldo `PendingIntent` cuando Open Headunit no está conectado).
 - **Banner superior inteligente**: `AaTurnByTurnBanner` muestra la maniobra animada en otras pestañas y se oculta automáticamente cuando `A. AUTO` o la tarjeta Turn-by-Turn ya están visibles en pantalla.
-- **Integración limpia y sin ducking de audio**: usa `SESSION_STATE`, `NAVIGATION_UPDATE`, `ACTION_RAISE_PROJECTION`, sincronización automática día/noche (`day`/`night`/`auto`) y puente `ACTION_MEDIA_KEYPRESS` con Open Headunit (`com.andrerinas.headunitrevived`) sin incrustar código AGPL-3.0. Los sonidos táctiles de RS Digital Cockpit se mezclan con `USAGE_MEDIA` + `CONTENT_TYPE_MUSIC` sin pedir `AudioFocus`, evitando silenciar la música de Android Auto.
-- **Personalización en Ajustes -> Audio y Car Launcher**: permite mostrar/ocultar la pestaña `A. AUTO`, el banner superior Turn-by-Turn, la sincronización día/noche, el inicio en pantalla dividida y el puente de teclas multimedia.
+- **Integración limpia y sin ducking de audio**: usa `SESSION_STATE`, `NAVIGATION_UPDATE`, `ACTION_RAISE_PROJECTION`, sincronización automática día/noche (`day`/`night`/`auto`) y puente `ACTION_MEDIA_KEYPRESS` con Open Headunit (`com.andrerinas.headunitrevived`) sin incrustar código AGPL-3.0. Los sonidos táctiles de RS Digital Cockpit se mezclan con `USAGE_MEDIA` + `CONTENT_TYPE_MUSIC` sin pedir `AudioFocus`.
+- **Personalización en Ajustes -> Audio y Car Launcher**: permite mostrar/ocultar la pestaña `A. AUTO`, el banner superior Turn-by-Turn, la sincronización día/noche, el inicio en pantalla dividida, el puente de teclas multimedia, la conexión automática en segundo plano (`no_ui`) y el destino opcional (`IP`/`MAC`/`nombre`).
 
 ### `TRACK`: Mapa GPS, Lugares Cercanos y Cronómetro
 
-- **Mapa interactivo** (`google_maps_flutter`): seguimiento automático al conductor, trazado del recorrido y búsqueda cercana de **Talleres**, **Gasolineras** y **Estacionamientos** con OpenStreetMap Nominatim / Photon y cálculo de rutas vía OSRM.
+- **Mapa interactivo** (`google_maps_flutter`): seguimiento automático al conductor, trazado del recorrido, búsqueda cercana de **Talleres**, **Gasolineras** y **Estacionamientos** con OpenStreetMap Nominatim / Photon, cálculo de rutas vía OSRM y botón directo para **enviar el destino** a Android Auto / app GPS externa (`google.navigation:` / `geo:`).
 - **Cronómetro de vueltas GPS**: fija punto de salida y meta con geocerca de **25 m**, resuelve el nombre real de la calle por geocodificación inversa nativa (`Geocoder`) y sincroniza sesiones completas hacia Firebase Realtime Database (`track_lap_sessions`).
 - **Cronómetro de sprint `0-100 km/h`**: mide lanzamientos con registro intermedio `0-60 km/h` y conservación del mejor tiempo de sesión.
 
@@ -207,7 +209,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (74 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (78 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit con ángulo/calle/segundos, conexión no_ui, voz, overlay de llamadas, envío de destinos, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 
