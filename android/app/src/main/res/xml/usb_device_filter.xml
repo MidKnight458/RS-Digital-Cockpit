@@ -8,6 +8,4 @@
     <usb-device vendor-id="4292" />
     <!-- Prolific PL2303 -->
     <usb-device vendor-id="1659" />
-    <!-- CDC/ACM USB Serial genérico -->
-    <usb-device class="2" subclass="2" />
 </resources>

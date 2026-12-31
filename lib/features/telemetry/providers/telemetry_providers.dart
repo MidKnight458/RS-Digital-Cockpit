@@ -452,6 +452,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     }
 
     if (event == 'attached') {
+      if (deviceId != null &&
+          !state.usbDevices.any((d) => d.deviceId == deviceId)) {
+        return;
+      }
       if (state.autoConnectEnabled &&
           !state.isConnected &&
           !state.isConnecting &&
@@ -467,7 +471,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         );
       }
     } else if (event == 'detached') {
-      if (deviceId != null && state.selectedUsbDeviceId == deviceId) {
+      final isSelectedDetached =
+          deviceId != null && state.selectedUsbDeviceId == deviceId;
+      if (isSelectedDetached || state.usbDevices.isEmpty) {
         _cancelAutoReconnect();
         state = state.copyWith(
           linkStatus: ObdLinkStatus.disconnected,
@@ -620,11 +626,6 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         'Session auto-saved (${stats.peakRpm.round()} peak RPM, ${stats.maxSpeedKmh} km/h)',
       );
       state = state.copyWith(lastAutoSaveSummary: summary);
-      await ref.read(fcmTopicsProvider.notifier).triggerSystemNotification(
-            title: AppL10n.pickSystem('BLACKBOX GUARDADO', 'BLACKBOX SAVED'),
-            body: summary,
-            topic: 'clio_rs_maintenance',
-          );
     } catch (_) {}
   }
 
@@ -666,26 +667,37 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       ),
     );
 
-    _autoReconnectTimer = Timer(Duration(seconds: delaySec), () {
+    _autoReconnectTimer = Timer(Duration(seconds: delaySec), () async {
       _autoReconnectTimer = null;
       if (!state.ecuEnabled || !state.mode.isRealAdapter || state.isConnected) {
         return;
       }
       if (state.isUsbTransport) {
+        await scanUsbDevices();
+        if (!state.ecuEnabled ||
+            !state.isUsbTransport ||
+            !state.mode.isRealAdapter ||
+            state.isConnected) {
+          return;
+        }
         if (state.usbDevices.isEmpty && state.selectedUsbDeviceId == null) {
           return;
         }
-        connectToUsbAdapter(
-          deviceId: state.selectedUsbDeviceId ??
-              state.usbDevices.firstOrNull?.deviceId,
-          deviceName: state.selectedUsbDeviceName ??
-              state.usbDevices.firstOrNull?.displayName,
+        final chosen = state.selectedUsbDeviceId != null
+            ? (state.usbDevices
+                    .where((d) => d.deviceId == state.selectedUsbDeviceId)
+                    .firstOrNull ??
+                state.usbDevices.firstOrNull)
+            : state.usbDevices.firstOrNull;
+        await connectToUsbAdapter(
+          deviceId: chosen?.deviceId ?? state.selectedUsbDeviceId,
+          deviceName: chosen?.displayName ?? state.selectedUsbDeviceName,
           baudRate: state.preferredUsbBaudRate,
           isAutoRetry: true,
         );
       } else {
         if (state.selectedMacAddress == null) return;
-        connectToBluetoothAdapter(
+        await connectToBluetoothAdapter(
           macAddress: state.selectedMacAddress!,
           deviceName: state.selectedDeviceName ?? 'ELM327 OBD-II',
           isAutoRetry: true,
@@ -973,16 +985,17 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           .toList();
 
       final matched = state.selectedUsbDeviceId != null
-          ? devices
-              .where((d) => d.deviceId == state.selectedUsbDeviceId)
-              .firstOrNull
+          ? (devices
+                  .where((d) => d.deviceId == state.selectedUsbDeviceId)
+                  .firstOrNull ??
+              devices.firstOrNull)
           : devices.firstOrNull;
 
       state = state.copyWith(
         usbDevices: devices,
-        selectedUsbDeviceId: matched?.deviceId ?? state.selectedUsbDeviceId,
-        selectedUsbDeviceName:
-            matched?.displayName ?? state.selectedUsbDeviceName,
+        selectedUsbDeviceId: matched?.deviceId,
+        selectedUsbDeviceName: matched?.displayName,
+        clearSelectedUsbDevice: devices.isEmpty,
         statusText:
             state.isConnected || state.isConnecting || !state.isUsbTransport
                 ? state.statusText
@@ -1015,6 +1028,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         state.isConnecting ||
         state.isConnected) {
       return;
+    }
+    if (state.isUsbTransport) {
+      await scanUsbDevices();
     }
     if (state.linkStatus == ObdLinkStatus.disconnected && state.canReconnect) {
       await reconnectNow();
@@ -1964,7 +1980,7 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
           speedSourceOverride: mode,
         );
 
-    if (!frame.isSimulator && useObdSpeed && frame.speedKmh > 2) {
+    if (!frame.isSimulator && frame.speedKmh > 2) {
       if (_lastOdoFrameTime != null) {
         final dtSec =
             frame.timestamp.difference(_lastOdoFrameTime!).inMilliseconds /
@@ -1979,7 +1995,7 @@ class TelemetrySessionStatsNotifier extends Notifier<TelemetrySessionStats> {
         }
       }
       _lastOdoFrameTime = frame.timestamp;
-    } else if (!frame.isSimulator && useObdSpeed) {
+    } else if (!frame.isSimulator) {
       _lastOdoFrameTime = frame.timestamp;
     }
 

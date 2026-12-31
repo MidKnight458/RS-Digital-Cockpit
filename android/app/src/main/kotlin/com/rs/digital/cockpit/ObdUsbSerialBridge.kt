@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
@@ -24,6 +25,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -42,8 +44,34 @@ class ObdUsbSerialBridge(
         const val CHANNEL_NAME = "com.renaultsport.clio172/obd_usb"
         private const val ACTION_USB_PERMISSION = "com.rs.digital.cockpit.USB_OBD_PERMISSION"
         private const val DEFAULT_BAUD_RATE = 115200
-        private val AUTO_PROBE_BAUD_RATES = intArrayOf(115200, 38400, 500000, 230400, 9600)
+        private val AUTO_PROBE_BAUD_RATES = intArrayOf(115200, 500000, 38400, 230400, 9600)
         private const val PERMISSION_TIMEOUT_SEC = 25L
+        private val DEDICATED_BRIDGE_VENDOR_IDS = setOf(
+            0x0403, // FTDI (Vgate vLinker FS USB, OBDLink SX)
+            0x1A86, // WCH CH340 / CH341
+            0x10C4, // Silicon Labs CP210x
+            0x067B, // Prolific PL2303
+        )
+        private val NON_OBD_USB_VENDOR_IDS = setOf(
+            0x18D1, // Google / Android AOA
+            0x04E8, // Samsung
+            0x2717, // Xiaomi
+            0x05C6, // Qualcomm
+            0x0E8D, // MediaTek
+            0x12D1, // Huawei
+            0x22D9, // Oppo / Realme
+            0x2A70, // OnePlus
+            0x22B8, // Motorola
+            0x05AC, // Apple
+            0x0FCE, // Sony
+            0x1004, // LG
+            0x2D95, // Vivo
+            0x19D2, // ZTE
+            0x0BB4, // HTC
+            0x0B05, // Asus
+            0x17EF, // Lenovo
+            0x2B0E, // Nothing
+        )
     }
 
     private data class PendingPermissionRequest(
@@ -64,6 +92,7 @@ class ObdUsbSerialBridge(
     private val connectGeneration = AtomicInteger(0)
     private val ioLock = Any()
     private val portStateLock = Any()
+    private val portLifecycleLock = Any()
 
     private var methodChannel: MethodChannel? = null
     private var receiverRegistered = false
@@ -110,16 +139,22 @@ class ObdUsbSerialBridge(
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    notifyDevicesChanged("attached", device?.deviceId)
+                    if (device != null && isEligibleObdUsbDevice(device)) {
+                        notifyDevicesChanged("attached", device.deviceId)
+                    }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    if (device != null && device.deviceId == activeDeviceId) {
-                        val cancelGen = connectGeneration.incrementAndGet()
-                        disconnectExecutor.execute {
-                            closePort(cancelGen)
+                    if (device != null &&
+                        (device.deviceId == activeDeviceId || isEligibleObdUsbDevice(device))
+                    ) {
+                        if (device.deviceId == activeDeviceId) {
+                            val cancelGen = connectGeneration.incrementAndGet()
+                            disconnectExecutor.execute {
+                                closePort(cancelGen)
+                            }
                         }
+                        notifyDevicesChanged("detached", device.deviceId)
                     }
-                    notifyDevicesChanged("detached", device?.deviceId)
                 }
             }
         }
@@ -148,6 +183,18 @@ class ObdUsbSerialBridge(
         }
     }
 
+    fun handleAttachedIntent(intent: Intent) {
+        val device: UsbDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+        if (device != null && isEligibleObdUsbDevice(device)) {
+            notifyDevicesChanged("attached", device.deviceId)
+        }
+    }
+
     fun dispose() {
         connectGeneration.incrementAndGet()
         pendingPermission?.latch?.countDown()
@@ -172,9 +219,7 @@ class ObdUsbSerialBridge(
                 val deviceId = call.argument<Number>("deviceId")?.toInt()
                 val baudRate = call.argument<Number>("baudRate")?.toInt()
                 val gen = connectGeneration.incrementAndGet()
-                disconnectExecutor.execute {
-                    closePort(gen - 1)
-                }
+                pendingPermission?.latch?.countDown()
                 connectExecutor.execute {
                     try {
                         val info = connectUsbDevice(deviceId, baudRate, gen)
@@ -269,10 +314,60 @@ class ObdUsbSerialBridge(
         }
     }
 
+    private fun isDedicatedBridgeVendor(device: UsbDevice): Boolean {
+        return device.vendorId in DEDICATED_BRIDGE_VENDOR_IDS
+    }
+
+    private fun isLikelyNonObdUsbDevice(device: UsbDevice): Boolean {
+        if (device.vendorId in NON_OBD_USB_VENDOR_IDS) {
+            return true
+        }
+        if (device.vendorId == 0x18D1 && device.productId in 0x2D00..0x2D05) {
+            return true
+        }
+        for (i in 0 until device.interfaceCount) {
+            val ifaceClass = device.getInterface(i).interfaceClass
+            if (ifaceClass == UsbConstants.USB_CLASS_MASS_STORAGE ||
+                ifaceClass == UsbConstants.USB_CLASS_STILL_IMAGE ||
+                ifaceClass == UsbConstants.USB_CLASS_AUDIO ||
+                ifaceClass == UsbConstants.USB_CLASS_VIDEO ||
+                ifaceClass == UsbConstants.USB_CLASS_WIRELESS_CONTROLLER
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isEligibleObdUsbDevice(device: UsbDevice): Boolean {
+        if (isDedicatedBridgeVendor(device)) {
+            return true
+        }
+        if (isLikelyNonObdUsbDevice(device)) {
+            return false
+        }
+        return try {
+            UsbSerialProber.getDefaultProber().probeDevice(device) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun findSortedDrivers(): List<UsbSerialDriver> {
         val manager = usbManager ?: return emptyList()
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
-        return drivers.sortedBy { driverPriorityRank(it) }
+        return drivers
+            .filter { driver ->
+                when (driver) {
+                    is FtdiSerialDriver,
+                    is Ch34xSerialDriver,
+                    is Cp21xxSerialDriver,
+                    is ProlificSerialDriver -> true
+                    is CdcAcmSerialDriver -> !isLikelyNonObdUsbDevice(driver.device)
+                    else -> isDedicatedBridgeVendor(driver.device) || !isLikelyNonObdUsbDevice(driver.device)
+                }
+            }
+            .sortedBy { driverPriorityRank(it) }
     }
 
     private fun queryUsbSerialDevices(): List<Map<String, Any?>> {
@@ -335,7 +430,15 @@ class ObdUsbSerialBridge(
             pendingPermission = null
         }
 
-        return granted.get() || manager.hasPermission(device)
+        return if (granted.get() || manager.hasPermission(device)) {
+            true
+        } else {
+            try {
+                Thread.sleep(100L)
+            } catch (_: InterruptedException) {
+            }
+            manager.hasPermission(device)
+        }
     }
 
     private fun configureSerialPort(port: UsbSerialPort, driver: UsbSerialDriver, baudRate: Int) {
@@ -430,7 +533,6 @@ class ObdUsbSerialBridge(
         val manager = usbManager ?: throw IllegalStateException(
             "NO_USB_DEVICE: Servicio USB Host no disponible en este dispositivo",
         )
-        closePort(gen - 1)
 
         val drivers = findSortedDrivers()
         if (drivers.isEmpty()) {
@@ -457,13 +559,50 @@ class ObdUsbSerialBridge(
             throw IllegalStateException("Conexión USB cancelada")
         }
 
-        val connection = manager.openDevice(device)
-            ?: throw IllegalStateException("No se pudo abrir UsbDeviceConnection")
+        var connection: UsbDeviceConnection? = null
         val port = ports[0]
         var opened = false
+        synchronized(portLifecycleLock) {
+            if (connectGeneration.get() != gen) {
+                throw IllegalStateException("Conexión USB cancelada")
+            }
+            closePort(gen - 1)
+            connection = manager.openDevice(device)
+            if (connection == null) {
+                try {
+                    Thread.sleep(250L)
+                } catch (_: InterruptedException) {
+                }
+                if (connectGeneration.get() == gen) {
+                    connection = manager.openDevice(device)
+                }
+            }
+            val activeConn = connection
+            if (activeConn == null) {
+                val vidPid = String.format(
+                    Locale.US,
+                    "%04X:%04X",
+                    device.vendorId,
+                    device.productId,
+                )
+                throw IllegalStateException(
+                    "No se pudo abrir UsbDeviceConnection ($vidPid). Si usas Open Headunit por USB, agrega este VID:PID a su USB Blacklist.",
+                )
+            }
+            try {
+                port.open(activeConn)
+                opened = true
+            } catch (e: Exception) {
+                try {
+                    activeConn.close()
+                } catch (_: Exception) {
+                }
+                throw e
+            }
+        }
+
+        val activeConn = connection!!
         try {
-            port.open(connection)
-            opened = true
 
             val resolvedBaud: Int
             if (requestedBaudRate != null && requestedBaudRate > 0) {
@@ -505,7 +644,7 @@ class ObdUsbSerialBridge(
                     throw IllegalStateException("Conexión USB cancelada")
                 }
                 activePort = port
-                activeConnection = connection
+                activeConnection = activeConn
                 activePortGeneration = gen
                 activeDeviceId = device.deviceId
                 activeBaudRate = resolvedBaud
@@ -532,7 +671,7 @@ class ObdUsbSerialBridge(
                 }
             }
             try {
-                connection.close()
+                activeConn.close()
             } catch (_: Exception) {
             }
             throw e
@@ -700,10 +839,15 @@ class ObdUsbSerialBridge(
                 return mapOf("upgraded" to true, "baudRate" to targetBaudRate)
             }
 
-            // Revertir de inmediato a la velocidad previa si no hubo eco válido a la nueva velocidad.
+            // Revertir primero el chip STN a la velocidad previa y luego el puerto Android si no hubo eco válido.
+            try {
+                port.write("STSBR $previousBaud\r".toByteArray(Charsets.US_ASCII), 300)
+                Thread.sleep(100L)
+            } catch (_: Exception) {
+            }
             try {
                 configureSerialPort(port, driver, previousBaud)
-                Thread.sleep(90L)
+                Thread.sleep(80L)
                 drainInputBuffer(port)
             } catch (_: Exception) {
             }
@@ -732,13 +876,15 @@ class ObdUsbSerialBridge(
             }
         }
 
-        try {
-            portToClose?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            connToClose?.close()
-        } catch (_: Exception) {
+        synchronized(portLifecycleLock) {
+            try {
+                portToClose?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                connToClose?.close()
+            } catch (_: Exception) {
+            }
         }
     }
 }

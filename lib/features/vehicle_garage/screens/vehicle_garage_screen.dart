@@ -12,7 +12,7 @@ import '../providers/vehicle_garage_providers.dart';
 
 /// Apartado **GARAGE (Mi Vehículo)**:
 /// 1) Identidad del vehículo y acceso rápido a los ajustes de Vehículo y Motor.
-/// 2) Odómetro automático (OBD2 + GPS) e intervalos de servicio programados.
+/// 2) Odómetro automático (OBD2) e intervalos de servicio programados.
 /// 3) Bitácora de mantenimiento y registro de combustible con rendimiento km/L.
 class VehicleGarageScreen extends ConsumerWidget {
   const VehicleGarageScreen({super.key});

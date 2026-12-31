@@ -127,7 +127,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     ref.watch(screenWakeLockProvider);
     ref.watch(fcmTopicsProvider);
     if (onboarding.isCompleted) {
-      // Mantiene activo el flujo GPS/odómetro aunque el conductor no abra TRACK ni Mini-Mapa
+      // Mantiene activo el flujo GPS aunque el conductor no abra TRACK ni Mini-Mapa
       ref.watch(trackMapTelemetryProvider.select((s) => s.hasRealGpsFix));
     }
 

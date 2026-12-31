@@ -1964,7 +1964,7 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
               if (distSinceClearKm == null && _isPidUnsupportedReply(raw31)) {
                 pid31Supported = false;
                 _appendLog(
-                  'ECU sin PID 01A6/0131; odómetro usa velocidad OBD2 + GPS.',
+                  'ECU sin PID 01A6/0131; odómetro usa velocidad OBD2.',
                 );
               }
             }

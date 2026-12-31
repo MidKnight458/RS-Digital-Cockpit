@@ -20,12 +20,14 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.hardware.usb.UsbManager
 import android.location.Geocoder
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaMetadata
+import android.media.SoundPool
 import android.media.VolumeProvider
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -51,10 +53,15 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -281,6 +288,14 @@ class MainActivity : FlutterFragmentActivity() {
     private val connectWatchdog: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val geocodeExecutor = Executors.newSingleThreadExecutor()
     private val toneExecutor = Executors.newSingleThreadExecutor()
+    private val buttonFallbackExecutor = Executors.newSingleThreadExecutor()
+    private var buttonSoundPool: SoundPool? = null
+    private val buttonSoundSampleIds = ConcurrentHashMap<String, Int>()
+    private val buttonSoundLoaded = ConcurrentHashMap<Int, Boolean>()
+    private val lastButtonStreamId = AtomicInteger(0)
+    private val buttonSoundGen = AtomicInteger(0)
+    @Volatile
+    private var activeFallbackButtonTrack: AudioTrack? = null
     @Volatile
     private var lastButtonSoundAtMs: Long = 0L
     private val appListExecutor = Executors.newSingleThreadExecutor()
@@ -429,6 +444,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         applyImmersiveFullscreen()
         syncHeadUnitAudioConfiguration()
+        initButtonSoundPool()
         registerMediaBroadcastReceiver()
         registerOpenHeadunitBroadcastReceiver()
         RsMediaNotificationListenerService.onCallNotificationChanged = { map ->
@@ -438,6 +454,14 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         RsMediaNotificationListenerService.instance?.scanCallNotifications()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            obdUsbBridge?.handleAttachedIntent(intent)
+        }
     }
 
     override fun onResume() {
@@ -493,6 +517,7 @@ class MainActivity : FlutterFragmentActivity() {
             connectWatchdog.shutdownNow()
         } catch (_: Exception) {
         }
+        releaseButtonSoundPlayer()
         tryUnbindFytToolkit()
         try {
             cabinTts?.stop()
@@ -716,11 +741,9 @@ class MainActivity : FlutterFragmentActivity() {
                         val volume = call.argument<Double>("volume") ?: 0.3
                         val bypassCooldown = call.argument<Boolean>("bypassCooldown") ?: false
                         val nowMs = SystemClock.elapsedRealtime()
-                        if (soundId != "off" && volume > 0.0 && (bypassCooldown || nowMs - lastButtonSoundAtMs >= 35L)) {
+                        if (soundId != "off" && volume > 0.0 && (bypassCooldown || nowMs - lastButtonSoundAtMs >= 55L)) {
                             lastButtonSoundAtMs = nowMs
-                            toneExecutor.execute {
-                                playSynthesizedButtonSound(soundId, volume)
-                            }
+                            playButtonSoundLowLatency(soundId, volume)
                         }
                         result.success(true)
                     }
@@ -1987,16 +2010,141 @@ class MainActivity : FlutterFragmentActivity() {
         playPcmSonification(pcm, sampleRate, totalMs)
     }
 
-    private fun playSynthesizedButtonSound(soundId: String, volume: Double) {
-        val sampleRate = 22050
+    private fun initButtonSoundPool() {
+        try {
+            val pool = SoundPool.Builder()
+                .setMaxStreams(2)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .build()
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) {
+                    buttonSoundLoaded[sampleId] = true
+                }
+            }
+            buttonSoundPool = pool
+            buttonFallbackExecutor.execute {
+                val sampleRate = 22050
+                for (soundId in listOf("soft", "lcd", "chime")) {
+                    try {
+                        val pcm = synthesizeButtonSoundPcm(soundId, 1.0, sampleRate) ?: continue
+                        val wavFile = File(cacheDir, "rs_tactile_${soundId}_v1.wav")
+                        writePcm16MonoWavFile(wavFile, pcm, sampleRate)
+                        if (buttonSoundPool === pool) {
+                            val sid = pool.load(wavFile.absolutePath, 1)
+                            if (sid > 0) {
+                                buttonSoundSampleIds[soundId] = sid
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            buttonSoundPool = null
+        }
+    }
+
+    private fun releaseButtonSoundPlayer() {
+        buttonSoundGen.incrementAndGet()
+        val prevStream = lastButtonStreamId.getAndSet(0)
+        if (prevStream != 0) {
+            try {
+                buttonSoundPool?.stop(prevStream)
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            buttonSoundPool?.release()
+        } catch (_: Exception) {
+        }
+        buttonSoundPool = null
+        buttonSoundSampleIds.clear()
+        buttonSoundLoaded.clear()
+        stopActiveFallbackButtonTrack()
+        try {
+            buttonFallbackExecutor.shutdownNow()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopActiveFallbackButtonTrack() {
+        val prevTrack = activeFallbackButtonTrack
+        activeFallbackButtonTrack = null
+        if (prevTrack != null) {
+            try {
+                prevTrack.pause()
+            } catch (_: Exception) {
+            }
+            try {
+                prevTrack.flush()
+            } catch (_: Exception) {
+            }
+            try {
+                prevTrack.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                prevTrack.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun writePcm16MonoWavFile(file: File, pcm: ShortArray, sampleRate: Int) {
+        val dataSize = pcm.size * 2
+        val buffer = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put('R'.code.toByte())
+        buffer.put('I'.code.toByte())
+        buffer.put('F'.code.toByte())
+        buffer.put('F'.code.toByte())
+        buffer.putInt(36 + dataSize)
+        buffer.put('W'.code.toByte())
+        buffer.put('A'.code.toByte())
+        buffer.put('V'.code.toByte())
+        buffer.put('E'.code.toByte())
+        buffer.put('f'.code.toByte())
+        buffer.put('m'.code.toByte())
+        buffer.put('t'.code.toByte())
+        buffer.put(' '.code.toByte())
+        buffer.putInt(16) // PCM chunk size
+        buffer.putShort(1.toShort()) // AudioFormat = PCM
+        buffer.putShort(1.toShort()) // NumChannels = Mono
+        buffer.putInt(sampleRate)
+        buffer.putInt(sampleRate * 2) // ByteRate
+        buffer.putShort(2.toShort()) // BlockAlign
+        buffer.putShort(16.toShort()) // BitsPerSample
+        buffer.put('d'.code.toByte())
+        buffer.put('a'.code.toByte())
+        buffer.put('t'.code.toByte())
+        buffer.put('a'.code.toByte())
+        buffer.putInt(dataSize)
+        for (sample in pcm) {
+            buffer.putShort(sample)
+        }
+        FileOutputStream(file).use { out ->
+            out.write(buffer.array())
+            out.flush()
+        }
+    }
+
+    private fun synthesizeButtonSoundPcm(
+        soundId: String,
+        volume: Double,
+        sampleRate: Int = 22050,
+    ): ShortArray? {
         val safeVol = volume.coerceIn(0.0, 1.0)
-        if (safeVol <= 0.0 || soundId == "off") return
+        if (safeVol <= 0.0 || soundId == "off") return null
 
         val durationSec = when (soundId) {
             "soft" -> 0.065
             "lcd" -> 0.100
             "chime" -> 0.190
-            else -> return
+            else -> return null
         }
         val totalSamples = (sampleRate * durationSec).roundToInt().coerceAtLeast(1)
         val raw = DoubleArray(totalSamples)
@@ -2031,14 +2179,96 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         val scale = if (peak > 0.0) (0.92 * safeVol) / peak else 0.0
-        val pcm = ShortArray(totalSamples) { idx ->
+        return ShortArray(totalSamples) { idx ->
             (raw[idx] * scale * Short.MAX_VALUE)
                 .roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 .toShort()
         }
-        val totalMs = (durationSec * 1000.0).roundToInt() + 25L
-        playPcmSonification(pcm, sampleRate, totalMs)
+    }
+
+    private fun playButtonSoundLowLatency(soundId: String, volume: Double) {
+        val vol = volume.coerceIn(0.0, 1.0).toFloat()
+        if (vol <= 0f || soundId == "off") return
+
+        val gen = buttonSoundGen.incrementAndGet()
+        val pool = buttonSoundPool
+        val sampleId = buttonSoundSampleIds[soundId]
+        if (pool != null && sampleId != null && buttonSoundLoaded[sampleId] == true) {
+            try {
+                val prev = lastButtonStreamId.getAndSet(0)
+                if (prev != 0) {
+                    pool.stop(prev)
+                }
+                val streamId = pool.play(sampleId, vol, vol, 1, 0, 1.0f)
+                if (streamId != 0) {
+                    lastButtonStreamId.set(streamId)
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // Respaldo inmediato si SoundPool aún carga muestras: cancela el audio previo y descarta cola vieja.
+        stopActiveFallbackButtonTrack()
+        try {
+            buttonFallbackExecutor.execute {
+                if (buttonSoundGen.get() != gen) return@execute
+                val sampleRate = 22050
+                val pcm = synthesizeButtonSoundPcm(soundId, volume, sampleRate) ?: return@execute
+                if (buttonSoundGen.get() != gen) return@execute
+                val totalMs = ((pcm.size * 1000L) / sampleRate) + 25L
+                playFallbackButtonPcm(pcm, sampleRate, totalMs, gen)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun playFallbackButtonPcm(pcm: ShortArray, sampleRate: Int, totalMs: Long, gen: Int) {
+        var track: AudioTrack? = null
+        try {
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build()
+
+            if (buttonSoundGen.get() != gen) return
+            activeFallbackButtonTrack = track
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val deadline = SystemClock.elapsedRealtime() + totalMs
+            while (buttonSoundGen.get() == gen) {
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                Thread.sleep(min(10L, remaining))
+            }
+        } catch (_: Exception) {
+        } finally {
+            if (activeFallbackButtonTrack === track) {
+                activeFallbackButtonTrack = null
+            }
+            try {
+                track?.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                track?.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun playPcmSonification(pcm: ShortArray, sampleRate: Int, totalMs: Long) {

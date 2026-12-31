@@ -17,6 +17,7 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_call_overlay_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_turn_by_turn_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/blackbox_realtime_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
@@ -750,17 +751,23 @@ void main() {
     });
 
     test(
-        'Odómetro automático deduplica OBD2 vs GPS y sincroniza con PIDs ECU 01A6/0131',
+        'Odómetro automático usa solo OBD2/Manual e ignora GPS; sincroniza con PIDs ECU 01A6/0131',
         () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_vehicle_odometer_source': 'gps',
+      });
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       final fcm = container.read(fcmTopicsProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(container.read(fcmTopicsProvider).odometerSource,
+          equals(OdometerSource.manual));
+
       await fcm.updateVehicleOdometerKm(150000.0);
       final t0 = DateTime(2026, 12, 8, 12, 0, 0);
 
-      // Muestra OBD2 avanza odómetro y suprime GPS mientras OBD siga reciente (< 8s)
+      // Muestra OBD2 avanza odómetro total
       await fcm.addDrivenDistanceKm(
         1.5,
         source: OdometerSource.obdSpeed,
@@ -771,24 +778,21 @@ void main() {
       expect(container.read(fcmTopicsProvider).odometerSource,
           equals(OdometerSource.obdSpeed));
 
+      // Muestras GPS nunca deben sumar al odómetro total (ni inmediato ni tras > 10s)
       await fcm.addDrivenDistanceKm(
         0.8,
         source: OdometerSource.gps,
         now: t0.add(const Duration(seconds: 4)),
       );
-      expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
-          closeTo(150001.5, 0.001));
-
-      // Expirada ventana de 8s sin OBD2, GPS vuelve a sumar
       await fcm.addDrivenDistanceKm(
         0.5,
         source: OdometerSource.gps,
-        now: t0.add(const Duration(seconds: 10)),
+        now: t0.add(const Duration(seconds: 30)),
       );
       expect(container.read(fcmTopicsProvider).vehicleOdometerKm,
-          closeTo(150002.0, 0.001));
+          closeTo(150001.5, 0.001));
       expect(container.read(fcmTopicsProvider).odometerSource,
-          equals(OdometerSource.gps));
+          equals(OdometerSource.obdSpeed));
 
       // PID 01A6 absoluto adopta valor mayor de la ECU
       await fcm.syncOdometerFromEcuAbsolute(150120.5, now: t0);
@@ -4663,6 +4667,346 @@ void main() {
       }
     });
   });
+
+  group(
+      '11. Correcciones v2.17.1 (Blackbox silencioso, Odómetro OBD2, USB OBD2 y Táctil)',
+      () {
+    test(
+        'TelemetrySessionStatsNotifier.recordFrame alimenta odometro OBD2 incluso con SpeedSourceMode.gps',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container
+          .read(appSettingsProvider.notifier)
+          .setSpeedSourceMode(SpeedSourceMode.gps);
+      final fcm = container.read(fcmTopicsProvider.notifier);
+      await fcm.updateVehicleOdometerKm(120000.0);
+
+      final statsNotifier =
+          container.read(telemetrySessionStatsProvider.notifier);
+      final t0 = DateTime(2026, 12, 31, 10, 0, 0);
+      statsNotifier.recordFrame(
+        ObdTelemetryFrame.initial(isSimulator: false).copyWith(
+          rpm: 2800,
+          speedKmh: 72,
+          timestamp: t0,
+        ),
+      );
+      statsNotifier.recordFrame(
+        ObdTelemetryFrame.initial(isSimulator: false).copyWith(
+          rpm: 2850,
+          speedKmh: 72,
+          timestamp: t0.add(const Duration(seconds: 2)),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      final updatedOdo = container.read(fcmTopicsProvider);
+      expect(updatedOdo.vehicleOdometerKm, greaterThan(120000.03));
+      expect(updatedOdo.odometerSource, equals(OdometerSource.obdSpeed));
+    });
+
+    test(
+        'Auto-guardado Blackbox al apagar ECU guarda resumen sin disparar notificacion de sistema',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': false,
+        'rs_ecu_bt_enabled': true,
+        'rs_blackbox_auto_save': true,
+      });
+
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var ecuAlive = true;
+
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'listDevices') {
+          return <dynamic>[
+            <String, dynamic>{
+              'deviceId': 1002,
+              'deviceName': '/dev/bus/usb/001/002',
+              'productName': 'vLinker FS USB',
+              'vendorId': 0x0403,
+              'productId': 0x6015,
+              'driverName': 'FTDI',
+              'hasPermission': true,
+            },
+          ];
+        }
+        if (call.method == 'connect') {
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'upgradeStnBaudRate') {
+          return <String, dynamic>{'upgraded': false, 'baudRate': 115200};
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '13.8V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (!ecuAlive && !cmd.startsWith('AT')) {
+            return 'UNABLE TO CONNECT';
+          }
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 19 00'; // 1600 RPM
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(usbChannel, null));
+
+      final spyFcm = _SpyFcmTopicsNotifier();
+      final container = ProviderContainer(
+        overrides: [
+          fcmTopicsProvider.overrideWith(() => spyFcm),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(blackboxRealtimeProvider);
+      final statsNotifier =
+          container.read(telemetrySessionStatsProvider.notifier);
+      final t0 = DateTime(2026, 12, 31, 11, 0, 0);
+      for (var i = 0; i < 16; i++) {
+        statsNotifier.recordFrame(
+          ObdTelemetryFrame.initial(isSimulator: false).copyWith(
+            rpm: 3100,
+            speedKmh: 65,
+            coolantTempC: 89,
+            timestamp: t0.add(Duration(milliseconds: i * 100)),
+          ),
+        );
+      }
+
+      final obdNotifier = container.read(obdConnectionModeProvider.notifier);
+      await obdNotifier.connectToUsbAdapter(
+        deviceId: 1002,
+        deviceName: 'vLinker FS USB',
+      );
+      expect(
+        container.read(obdConnectionModeProvider).linkStatus,
+        equals(ObdLinkStatus.connectedEcuReady),
+      );
+
+      ecuAlive = false;
+      for (var i = 0; i < 16; i++) {
+        if (container.read(obdConnectionModeProvider).lastAutoSaveSummary !=
+            null) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+
+      expect(
+        container.read(obdConnectionModeProvider).lastAutoSaveSummary,
+        isNotNull,
+      );
+      expect(container.read(blackboxRealtimeProvider), isNotEmpty);
+      expect(spyFcm.notificationTitles, isEmpty);
+      await obdNotifier.cancelConnecting();
+    });
+
+    test(
+        'ObdConnectionModeNotifier ignora eventos USB ajenos, refresca deviceId tras re-enumeracion y reescanea en onAppResumed',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': false,
+        'rs_ecu_bt_enabled': true,
+        'rs_obd_transport_type': 'usb',
+      });
+
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      const rfcommChannel = MethodChannel('com.renaultsport.clio172/rfcomm');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var listedDeviceId = 1002;
+      var connectCount = 0;
+      int? lastConnectedDeviceId;
+
+      messenger.setMockMethodCallHandler(rfcommChannel,
+          (MethodCall call) async {
+        if (call.method == 'getPairedDevices') return <dynamic>[];
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'listDevices') {
+          return <dynamic>[
+            <String, dynamic>{
+              'deviceId': listedDeviceId,
+              'deviceName': '/dev/bus/usb/001/00$listedDeviceId',
+              'productName': 'vLinker FS USB',
+              'vendorId': 0x0403,
+              'productId': 0x6015,
+              'driverName': 'FTDI',
+              'hasPermission': true,
+            },
+          ];
+        }
+        if (call.method == 'connect') {
+          connectCount++;
+          lastConnectedDeviceId =
+              ((call.arguments as Map<dynamic, dynamic>?)?['deviceId'] as num?)
+                  ?.toInt();
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': lastConnectedDeviceId ?? listedDeviceId,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'upgradeStnBaudRate') {
+          return <String, dynamic>{'upgraded': false, 'baudRate': 115200};
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '13.9V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(usbChannel, null);
+        messenger.setMockMethodCallHandler(rfcommChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(obdConnectionModeProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(
+        container.read(obdConnectionModeProvider).transportType,
+        equals(ObdTransportType.usb),
+      );
+      expect(
+        container.read(obdConnectionModeProvider).isConnected,
+        isFalse,
+      );
+      expect(
+        container.read(obdConnectionModeProvider).selectedUsbDeviceId,
+        equals(1002),
+      );
+      await notifier.setAutoConnectEnabled(true);
+
+      // Evento attached de un dispositivo no-OBD (p.ej. smartphone CDC/ACM con ID 9999)
+      connectCount = 0;
+      await messenger.handlePlatformMessage(
+        'com.renaultsport.clio172/obd_usb',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onUsbDevicesChanged', <String, dynamic>{
+            'event': 'attached',
+            'deviceId': 9999,
+          }),
+        ),
+        (_) {},
+      );
+      expect(connectCount, equals(0));
+      expect(
+        container.read(obdConnectionModeProvider).selectedUsbDeviceId,
+        equals(1002),
+      );
+
+      // Tras re-enumeracion del hub USB cambia deviceId 1002 -> 2002; onAppResumed debe re-escanear y reconectar al nuevo ID
+      listedDeviceId = 2002;
+      await notifier.onAppResumed();
+      expect(connectCount, equals(1));
+      expect(lastConnectedDeviceId, equals(2002));
+      expect(
+        container.read(obdConnectionModeProvider).selectedUsbDeviceId,
+        equals(2002),
+      );
+      await notifier.cancelConnecting();
+    });
+
+    test(
+        'TactileSoundNotifier limita rafagas rapidas con cooldown de 55 ms y preview lo omite',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const launcherChannel =
+          MethodChannel('com.renaultsport.clio172/launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <Map<String, dynamic>>[];
+
+      messenger.setMockMethodCallHandler(launcherChannel,
+          (MethodCall call) async {
+        if (call.method == 'playButtonSound') {
+          calls.add(
+            Map<String, dynamic>.from(call.arguments as Map<dynamic, dynamic>),
+          );
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(tactileSoundProvider.notifier);
+      await notifier.setSound(TactileButtonSound.lcd);
+      calls.clear();
+
+      for (var i = 0; i < 6; i++) {
+        await notifier.playTap();
+      }
+      expect(calls.length, equals(1));
+      expect(calls.single['bypassCooldown'], isFalse);
+
+      await notifier.preview(TactileButtonSound.chime, 45);
+      expect(calls.length, equals(2));
+      expect(calls.last['soundId'], equals('chime'));
+      expect(calls.last['bypassCooldown'], isTrue);
+    });
+  });
+}
+
+class _SpyFcmTopicsNotifier extends FcmTopicsNotifier {
+  final List<String> notificationTitles = <String>[];
+
+  @override
+  Future<void> triggerSystemNotification({
+    required String title,
+    required String body,
+    required String topic,
+  }) async {
+    notificationTitles.add(title);
+  }
 }
 
 class _TestMultimediaTabNotifier extends CockpitTabNotifier {

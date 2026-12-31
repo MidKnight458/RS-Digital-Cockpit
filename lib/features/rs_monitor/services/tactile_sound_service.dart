@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -249,17 +250,17 @@ class TactileSoundNotifier extends Notifier<TactileSoundSettings> {
     } catch (_) {}
   }
 
-  /// Dispara el sonido táctil configurado con protección anti-rebote (40 ms).
+  /// Dispara el sonido táctil configurado con protección anti-rebote (55 ms).
   Future<void> playTap() async {
     if (state.sound == TactileButtonSound.off || state.volumePercent <= 0) {
       return;
     }
     final now = DateTime.now();
-    if (now.difference(_lastTapAt).inMilliseconds < 40) {
+    if (now.difference(_lastTapAt).inMilliseconds < 55) {
       return;
     }
     _lastTapAt = now;
-    await _invokeNative(state.sound, state.volumePercent);
+    unawaited(_invokeNative(state.sound, state.volumePercent));
   }
 
   /// Reproduce una vista previa inmediata con el sonido y volumen elegidos.

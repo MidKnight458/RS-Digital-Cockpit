@@ -10,7 +10,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../firebase_options.dart';
 import '../auth_profile/providers/auth_profile_providers.dart';
-import '../cloud_sync_fcm/fcm_notification_service.dart';
 import '../settings/providers/app_settings_provider.dart';
 import '../telemetry/providers/telemetry_providers.dart';
 
@@ -528,20 +527,7 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
           .recordGpsSpeed(nextSpeedKmh.round());
     }
 
-    // 1. Integrar distancia GPS real al odómetro automático de mantenimiento
-    if (isAccurateFix && _previousGpsForOdometer != null) {
-      final meters = Geolocator.distanceBetween(
-        _previousGpsForOdometer!.latitude,
-        _previousGpsForOdometer!.longitude,
-        nextLatLng.latitude,
-        nextLatLng.longitude,
-      );
-      if (meters >= 3.0 && meters <= 350.0) {
-        ref
-            .read(fcmTopicsProvider.notifier)
-            .addDrivenDistanceKm(meters / 1000.0);
-      }
-    }
+    // 1. Actualizar último punto GPS preciso (para respaldo de velocidad GPS; odómetro total es solo OBD2/manual)
     if (isAccurateFix || _previousGpsForOdometer == null) {
       _previousGpsForOdometer = nextLatLng;
       _previousGpsTimestamp = now;

@@ -1414,6 +1414,48 @@ class _UsbDevicesModalSheet extends ConsumerWidget {
                 ),
                 style: const TextStyle(fontSize: 12),
               ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: retro != null
+                      ? retro.panel
+                      : primary.withValues(alpha: 0.10),
+                  borderRadius: retro != null
+                      ? BorderRadius.zero
+                      : BorderRadius.circular(10),
+                  border: Border.all(
+                    color: retro?.line ?? primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.usb_rounded,
+                      size: 16,
+                      color: primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.pick(
+                          'Si usas Open Headunit por USB al mismo tiempo, agrega el VID:PID de tu escáner (ej. FTDI 0403) en Ajustes -> USB Blacklist de Open Headunit para evitar que intercepte el cable OBD2.',
+                          'If using Open Headunit over USB at the same time, add your scanner VID:PID (e.g. FTDI 0403) to Open Headunit Settings -> USB Blacklist so it does not intercept the OBD2 adapter.',
+                        ),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: retro?.ink ??
+                              Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               Text(
                 l10n.pick('VELOCIDAD SERIAL (BAUD RATE)', 'SERIAL BAUD RATE'),

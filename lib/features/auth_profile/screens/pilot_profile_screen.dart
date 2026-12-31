@@ -389,8 +389,8 @@ class OdometerMaintenanceCard extends ConsumerWidget {
                       children: [
                         Text(
                           l10n.pick(
-                            'KILOMETRAJE DETECTADO (GPS + OBD2)',
-                            'DETECTED MILEAGE (GPS + OBD2)',
+                            'KILOMETRAJE DETECTADO (OBD2)',
+                            'DETECTED MILEAGE (OBD2)',
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

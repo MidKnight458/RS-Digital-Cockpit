@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.17.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.17.1-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -61,12 +61,12 @@
 ### `GARAGE`: Motor F4R 736, Odómetro y Bitácora
 
 - **Parámetros configurables del vehículo**: nombre, placa o identificador, umbral térmico en frío, límite RPM en frío, activación VVT, Shift-Light, corte de inyección y capacidad del depósito (`VehicleEngineConfig`).
-- **Odómetro automático y alertas de servicio**: prioridad de fuente `ECU 01A6` -> `ECU 0131` -> `OBD2 010D` -> `GPS` -> `Manual`, sincronizable con el cuadro físico y con notificaciones locales Android para **Aceite 5W40**, **Bujías** y **Distribución + Polea VVT**.
+- **Odómetro automático y alertas de servicio**: prioridad de fuente `ECU 01A6` -> `ECU 0131` -> `OBD2 010D` -> `Manual` (sin conteo por GPS en el odómetro total), sincronizable con el cuadro físico y con notificaciones locales Android para **Aceite 5W40**, **Bujías** y **Distribución + Polea VVT**.
 - **Mantenimiento y combustible a ancho completo**: bitácora de servicios y cálculo manual de rendimiento en **Fuel & Efficiency** (kilómetros recorridos del viaje y litros repostados para calcular `km/L`, `L/100 km` y costo por kilómetro), dispuestos uno debajo del otro ocupando todo el ancho disponible.
 
 ### `ECU`: Enlace OBD-II ELM327 / USB Serial y Diagnóstico Sirius 34
 
-- **Selector de transporte OBD-II (`USB` / `Bluetooth` / `Wi-Fi` próximo)**: cambia al instante entre adaptadores Bluetooth Classic RFCOMM y adaptadores **USB Host Serial** (**Vgate vLinker FS USB FTDI**, **OBDLink SX**, **CH340**, **CP210x**, **PL2303**, **CDC/ACM** vía `usb-serial-for-android`) con detección automática de *baud rate* (`115200` bps por defecto y selector manual en modal).
+- **Selector de transporte OBD-II (`USB` / `Bluetooth` / `Wi-Fi` próximo)**: cambia al instante entre adaptadores Bluetooth Classic RFCOMM y adaptadores **USB Host Serial** (**Vgate vLinker FS USB FTDI**, **OBDLink SX**, **CH340**, **CP210x**, **PL2303** vía `usb-serial-for-android`) con detección automática de *baud rate* (`115200` bps por defecto y selector manual en modal) y filtrado de teléfonos CDC/ACM para convivir con Open Headunit USB (recomendado agregar el VID:PID del escáner, p. ej. `0403`, en *USB Blacklist* de Open Headunit).
 - **Modo Turbo USB / STN y optimización FTDI**: baja la latencia FTDI a `1 ms`, omite drenajes redundantes en puerto limpio, eleva dinámicamente el enlace UART de chips STN/vLinker a `500000` bps (`STSBR` volátil post-`ATZ`), calibra de forma segura el intervalo `P3` KWP2000 (`STPTRQ` `20 ms` / `12 ms` con respaldo automático a `56 ms`) y muestra la tasa real en `HZ` sobre el monitor serial.
 - **Motor y escáner de bloques nativos Renault (KWP2000 Servicio `21 xx`)**: identifica ECUs vía `21 80`, permite escanear bloques `21 xx` (con respaldo de encabezado físico `81 7A F1` y copia del reporte) y habilita lectura agrupada únicamente cuando los valores coinciden contra OBD-II Modo 01.
 - **Interruptor maestro `ECU ON / OFF`**: cierra el puerto USB Serial o el socket RFCOMM SPP al instante cuando no se utiliza telemetría.
@@ -82,7 +82,7 @@
 
 - **Menú unificado en 6 categorías**: *Cuenta, Nube y App*, *Pantalla y Rendimiento*, *Tarjetas del Cockpit*, *Vehículo y Motor*, *OBD-II y Conexión* y *Audio y Car Launcher*, con vista maestro-detalle en pantallas anchas y navegación paso a paso mediante el botón Atrás de Android.
 - **Cuenta opcional en la nube**: inicio de sesión con correo/contraseña (incluye verificación de correo), Google Sign-In y GitHub OAuth mediante Firebase Auth, más foto de perfil en Firebase Storage.
-- **Alertas audibles y sonidos táctiles**: aviso Shift-Beep sintetizado, alertas por voz TTS para sobrecalentamiento y bajo voltaje y sonidos táctiles globales (`soft`, `lcd`, `chime` interceptando `SystemSound.play` en toda la aplicación y al soltar sliders mediante `onChangeEnd`).
+- **Alertas audibles y sonidos táctiles**: aviso Shift-Beep sintetizado, alertas por voz TTS para sobrecalentamiento y bajo voltaje y sonidos táctiles globales de baja latencia vía `SoundPool` (`soft`, `lcd`, `chime` interceptando `SystemSound.play` en toda la aplicación y al soltar sliders mediante `onChangeEnd`).
 - **Car Launcher renovado**: soporte multi-actividad (`pkg/activity`) para pantallas Android automotrices, pestañas `FAVORITAS` y `TODAS` con scroll continuo (`CustomScrollView` + `Scrollbar`), hasta **24 favoritas** reordenables (`ORDENAR`), barra de **recientes** (hasta 6), filtros rápidos (`Todas`, `Audio / DSP`, `Navegación`, `Recientes`), alternancia cuadrícula/lista, búsqueda global instantánea y menú por pulsación prolongada para fijar al inicio, pantalla dividida o vincular al botón DSP de Multimedia.
 
 ## Arquitectura
@@ -209,7 +209,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (78 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit con ángulo/calle/segundos, conexión no_ui, voz, overlay de llamadas, envío de destinos, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (82 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, odómetro solo OBD2/manual, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit con ángulo/calle/segundos, conexión no_ui, voz, overlay de llamadas, envío de destinos, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, filtrado/reconexión USB OBD2, guardado Blackbox silencioso, cooldown táctil, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

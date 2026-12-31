@@ -37,7 +37,7 @@ class FcmTopicsState {
   final bool trackDaysSubscribed; // track_day_events
   final bool otaThemesSubscribed; // ota_gauge_themes
 
-  // Seguimiento automático de kilometraje del vehículo (OBD-II ECU + GPS)
+  // Seguimiento automático de kilometraje del vehículo (OBD-II ECU / Manual)
   final double vehicleOdometerKm;
   final double sessionDistanceKm;
   final OdometerSource odometerSource;
@@ -51,7 +51,7 @@ class FcmTopicsState {
     this.otaThemesSubscribed = false,
     this.vehicleOdometerKm = 148200.0,
     this.sessionDistanceKm = 0.0,
-    this.odometerSource = OdometerSource.gps,
+    this.odometerSource = OdometerSource.manual,
     this.lastOilServiceKm = 140000.0,
     this.lastSparkPlugsKm = 125000.0,
     this.lastTimingBeltKm = 100000.0,
@@ -97,7 +97,7 @@ class FcmTopicsState {
 
 /// Notifier que gestiona:
 /// 1) Notificaciones nativas del sistema Android (sin banner interno duplicado).
-/// 2) Cálculo automático de kilometraje en vivo (integración OBD2 / GPS) y disparo
+/// 2) Cálculo automático de kilometraje en vivo (integración OBD2 / Manual) y disparo
 ///    automático de alertas de mantenimiento (Aceite, Bujías, Distribución + VVT).
 class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
   final FlutterLocalNotificationsPlugin _localNotifications =
@@ -113,7 +113,6 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
 
   DateTime _lastPersistedAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastEcuAbsoluteSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
-  DateTime _lastObdSpeedDeltaAt = DateTime.fromMillisecondsSinceEpoch(0);
   double _lastPersistedOdometerKm = -1.0;
   final Set<String> _notifiedAlertsThisSession = <String>{};
 
@@ -143,10 +142,13 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
       final trackSub = prefs.getBool('fcm_topic_track_day_events');
       final otaSub = prefs.getBool('fcm_topic_ota_gauge_themes');
 
-      final parsedSource = OdometerSource.values
+      var parsedSource = OdometerSource.values
               .where((s) => s.name == savedSourceName)
               .firstOrNull ??
           state.odometerSource;
+      if (parsedSource == OdometerSource.gps) {
+        parsedSource = OdometerSource.manual;
+      }
 
       _lastPersistedOdometerKm = savedOdo ?? state.vehicleOdometerKm;
 
@@ -262,27 +264,23 @@ class FcmTopicsNotifier extends Notifier<FcmTopicsState> {
     } catch (_) {}
   }
 
-  /// Suma automáticamente los kilómetros recorridos (provenientes de OBD2 o GPS real)
-  /// sin duplicar conteo entre fuentes y persiste de forma continua.
+  /// Suma automáticamente los kilómetros recorridos provenientes de OBD2
+  /// y persiste de forma continua (ignora GPS en el odómetro total).
   Future<void> addDrivenDistanceKm(
     double deltaKm, {
-    OdometerSource source = OdometerSource.gps,
+    OdometerSource source = OdometerSource.obdSpeed,
     DateTime? now,
   }) async {
+    if (source == OdometerSource.gps) {
+      return; // El odómetro total ya no se alimenta por GPS
+    }
     if (deltaKm <= 0.0 || deltaKm > 5.0) {
-      return; // Descartar saltos GPS imposibles
+      return; // Descartar saltos imposibles
     }
     final ts = now ?? DateTime.now();
     if (source != OdometerSource.ecuAbsolute &&
         ts.difference(_lastEcuAbsoluteSyncAt).inSeconds < 120) {
       return; // Priorizar odómetro absoluto directo de ECU
-    }
-    if (source == OdometerSource.gps &&
-        ts.difference(_lastObdSpeedDeltaAt).inSeconds < 5) {
-      return; // Evitar doble conteo cuando OBD2 está reportando velocidad
-    }
-    if (source == OdometerSource.obdSpeed) {
-      _lastObdSpeedDeltaAt = ts;
     }
 
     final nextOdo = state.vehicleOdometerKm + deltaKm;
