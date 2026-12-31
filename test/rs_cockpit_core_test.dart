@@ -10,6 +10,10 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/core/l10n/app_l10n.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/launcher/car_launcher_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/app_theme.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/models/open_headunit_models.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/providers/open_headunit_provider.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/screens/android_auto_hub_screen.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_turn_by_turn_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
@@ -516,6 +520,7 @@ void main() {
         equals(const <CockpitSectionTab>[
           CockpitSectionTab.cockpitHud,
           CockpitSectionTab.multimediaHub,
+          CockpitSectionTab.androidAuto,
           CockpitSectionTab.trackMapGps,
           CockpitSectionTab.digitalGarage,
           CockpitSectionTab.ecuDiagnostics,
@@ -3643,6 +3648,441 @@ void main() {
         // Cerrar sheet antes de la siguiente iteración
         await tester.tap(find.byIcon(Icons.close_rounded).first);
         await tester.pumpAndSettle();
+      }
+    });
+
+    test(
+        'OpenHeadunitSettings y AppSettingsState serializan con defaults retrocompatibles',
+        () {
+      final legacy = AppSettingsState.fromJson(<String, dynamic>{});
+      expect(legacy.openHeadunit.showDockTab, isTrue);
+      expect(legacy.openHeadunit.showTurnByTurnHud, isTrue);
+      expect(legacy.openHeadunit.autoSyncNightMode, isTrue);
+      expect(legacy.openHeadunit.launchSplitScreenByDefault, isFalse);
+      expect(legacy.openHeadunit.enableMediaKeyBridge, isTrue);
+      expect(legacy.openHeadunit.defaultTargetHost, isEmpty);
+
+      final modified = legacy.copyWith(
+        openHeadunit: const OpenHeadunitSettings(
+          showDockTab: false,
+          showTurnByTurnHud: false,
+          autoSyncNightMode: false,
+          launchSplitScreenByDefault: true,
+          enableMediaKeyBridge: false,
+          defaultTargetHost: '  192.168.43.1  ',
+        ),
+      );
+      final decoded = AppSettingsState.fromJson(modified.toJson());
+      expect(decoded.openHeadunit.showDockTab, isFalse);
+      expect(decoded.openHeadunit.showTurnByTurnHud, isFalse);
+      expect(decoded.openHeadunit.autoSyncNightMode, isFalse);
+      expect(decoded.openHeadunit.launchSplitScreenByDefault, isTrue);
+      expect(decoded.openHeadunit.enableMediaKeyBridge, isFalse);
+      expect(decoded.openHeadunit.defaultTargetHost, equals('192.168.43.1'));
+    });
+
+    test(
+        'OpenHeadunit models parsean sesion, navegacion turn-by-turn, tema y destino IP/MAC/Nombre',
+        () {
+      final session = OpenHeadunitSessionState.fromChannelMap(<String, dynamic>{
+        'state': 'projecting',
+        'transport': 'wifi',
+        'reason': '',
+        'uptime_ms': 125000,
+        'receivedAtMs': 999,
+      });
+      expect(session.phase, equals(OpenHeadunitSessionPhase.projecting));
+      expect(session.transport, equals(OpenHeadunitTransport.wifi));
+      expect(session.isActive, isTrue);
+      expect(session.isProjecting, isTrue);
+      expect(session.formattedUptime, equals('02:05'));
+
+      final nav = OpenHeadunitNavGuidance.fromChannelMap(<String, dynamic>{
+        'distance_meters': 250,
+        'time_seconds': 25,
+        'road': 'Av. Reforma',
+        'current_road': 'Av. Insurgentes',
+        'destination': 'Autódromo',
+        'next_event_type': 4,
+        'action_text': 'Gira a la derecha',
+        'turn_side': 2,
+        'total_distance_meters': 5400,
+        'total_time_seconds': 720,
+        'estimated_arrival': '18:45',
+        'receivedAtMs': 1234,
+      });
+      expect(nav.hasActiveGuidance, isTrue);
+      expect(nav.formattedNextDistance, equals('250 m'));
+      expect(nav.formattedTotalDistance, equals('5.4 km'));
+      expect(nav.formattedRemainingTime, equals('12 min'));
+      expect(nav.maneuverIcon, equals(Icons.turn_right_rounded));
+
+      expect(resolveOpenHeadunitNightMode(ThemeMode.light), equals('day'));
+      expect(resolveOpenHeadunitNightMode(ThemeMode.dark), equals('night'));
+      expect(resolveOpenHeadunitNightMode(ThemeMode.system), equals('auto'));
+
+      expect(classifyOpenHeadunitConnectTarget(''), isEmpty);
+      expect(
+        classifyOpenHeadunitConnectTarget('192.168.1.25'),
+        equals(<String, dynamic>{'ip': '192.168.1.25'}),
+      );
+      expect(
+        classifyOpenHeadunitConnectTarget('aa:bb:cc:dd:ee:ff'),
+        equals(<String, dynamic>{'mac': 'AA:BB:CC:DD:EE:FF'}),
+      );
+      expect(
+        classifyOpenHeadunitConnectTarget('Pixel 8 Pro'),
+        equals(<String, dynamic>{'device_name': 'Pixel 8 Pro'}),
+      );
+    });
+
+    test(
+        'OpenHeadunitNotifier envia comandos AutomationReceiver, parsea QUERY_STATE y procesa broadcasts en vivo',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final sentCalls = <MethodCall>[];
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        sentCalls.add(call);
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': true,
+            'session': <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        if (call.method == 'sendCommand') {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          final action = args?['action'] as String?;
+          if (action == OpenHeadunitNotifier.actionQueryState) {
+            return <String, dynamic>{
+              'sent': true,
+              'ok': true,
+              'resultCode': 0,
+              'replyJson': jsonEncode(<String, dynamic>{
+                'state': 'connected',
+                'transport': 'usb',
+                'uptime_ms': 42000,
+              }),
+            };
+          }
+          return <String, dynamic>{
+            'sent': true,
+            'ok': true,
+            'resultCode': 0,
+            'replyJson': '{"ok":true}',
+          };
+        }
+        if (call.method == 'launchApp') return true;
+        if (call.method == 'sendMediaKey') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(openHeadunitProvider.notifier);
+      await notifier.refreshStatus(queryLiveState: true);
+
+      final loaded = container.read(openHeadunitProvider);
+      expect(loaded.isInstalled, isTrue);
+      expect(loaded.installedVersion, equals('4.3.0-beta1'));
+      expect(loaded.zlinkDetected, isTrue);
+      expect(loaded.session.phase, equals(OpenHeadunitSessionPhase.connected));
+      expect(loaded.session.transport, equals(OpenHeadunitTransport.usb));
+
+      expect(await notifier.connect(target: '192.168.1.44'), isTrue);
+      expect(await notifier.syncNightMode(ThemeMode.dark), isTrue);
+      expect(await notifier.raiseProjection(splitScreen: false), isTrue);
+      expect(await notifier.sendMediaKey('next'), isTrue);
+
+      final commandActions = sentCalls
+          .where((c) => c.method == 'sendCommand')
+          .map((c) => (c.arguments as Map<dynamic, dynamic>?)?['action'])
+          .toList();
+      expect(commandActions, contains(OpenHeadunitNotifier.actionQueryState));
+      expect(commandActions, contains(OpenHeadunitNotifier.actionConnect));
+      expect(commandActions, contains(OpenHeadunitNotifier.actionSetNightMode));
+      expect(
+        commandActions,
+        contains(OpenHeadunitNotifier.actionRaiseProjection),
+      );
+
+      // Simular broadcast SESSION_STATE y NAVIGATION_UPDATE en vivo
+      notifier.ingestSessionMap(<String, dynamic>{
+        'state': 'projecting',
+        'transport': 'wifi',
+        'uptime_ms': 90000,
+        'receivedAtMs': DateTime.now().millisecondsSinceEpoch + 5000,
+      });
+      notifier.ingestNavigationMap(<String, dynamic>{
+        'distance_meters': 400,
+        'road': 'Calle 10',
+        'action_text': 'Gira a la izquierda',
+        'turn_side': 1,
+        'next_event_type': 4,
+        'receivedAtMs': DateTime.now().millisecondsSinceEpoch + 5000,
+      });
+      expect(container.read(openHeadunitProvider).session.isProjecting, isTrue);
+      expect(
+        container.read(openHeadunitProvider).navigation.road,
+        equals('Calle 10'),
+      );
+
+      notifier.dismissNavBanner();
+      expect(container.read(openHeadunitProvider).navBannerDismissed, isTrue);
+      notifier.ingestNavigationMap(<String, dynamic>{
+        'distance_meters': 150,
+        'road': 'Av. Central',
+        'action_text': 'Sigue recto',
+        'turn_side': 3,
+        'next_event_type': 14,
+        'receivedAtMs': DateTime.now().millisecondsSinceEpoch + 6000,
+      });
+      expect(container.read(openHeadunitProvider).navBannerDismissed, isFalse);
+    });
+
+    testWidgets(
+        'AndroidAutoHubScreen renderiza estados no instalado, listo y proyectando sin overflow en RS Modern y R.S. Monitor',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var installed = false;
+      var sessionState = 'disconnected';
+      var zlink = false;
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': installed,
+            'versionName': installed ? '4.3.0-beta1' : null,
+            'zlinkDetected': zlink,
+            'session': installed
+                ? <String, dynamic>{
+                    'state': sessionState,
+                    'transport': 'wifi',
+                    'uptime_ms': sessionState == 'projecting' ? 65000 : 0,
+                    'receivedAtMs': 5000,
+                  }
+                : <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        if (call.method == 'sendCommand') {
+          return <String, dynamic>{'sent': true, 'ok': true, 'resultCode': 0};
+        }
+        if (call.method == 'openReleasesPage' || call.method == 'launchApp') {
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      tester.view.physicalSize = const Size(800, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final isRetro in <bool>[false, true]) {
+        final theme =
+            isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme;
+        final container = ProviderContainer();
+        var disposed = false;
+        addTearDown(() {
+          if (!disposed) container.dispose();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(10),
+                  child: AndroidAutoHubScreen(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // No instalado
+        installed = false;
+        zlink = false;
+        await container
+            .read(openHeadunitProvider.notifier)
+            .refreshStatus(queryLiveState: false);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey<String>('ohu_download_button')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Instalado en espera + aviso ZLink
+        installed = true;
+        zlink = true;
+        sessionState = 'disconnected';
+        await container
+            .read(openHeadunitProvider.notifier)
+            .refreshStatus(queryLiveState: false);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey<String>('ohu_raise_or_open_button')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('ohu_wireless_button')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Proyectando
+        sessionState = 'projecting';
+        container.read(openHeadunitProvider.notifier).ingestSessionMap(
+          <String, dynamic>{
+            'state': 'projecting',
+            'transport': 'wifi',
+            'uptime_ms': 65000,
+            'receivedAtMs': 9000,
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey<String>('ohu_disconnect_button')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        disposed = true;
+        container.dispose();
+      }
+    });
+
+    testWidgets(
+        'AaTurnByTurnBanner muestra maniobra en RS Modern y R.S. Monitor, eleva proyeccion y permite descartar',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var raised = false;
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{
+              'state': 'projecting',
+              'transport': 'wifi',
+              'uptime_ms': 20000,
+              'receivedAtMs': 1000,
+            },
+            'navigation': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        if (call.method == 'sendCommand') {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          if (args?['action'] == OpenHeadunitNotifier.actionRaiseProjection) {
+            raised = true;
+          }
+          return <String, dynamic>{'sent': true, 'ok': true, 'resultCode': 0};
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      tester.view.physicalSize = const Size(800, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final isRetro in <bool>[false, true]) {
+        raised = false;
+        final theme =
+            isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme;
+        final container = ProviderContainer();
+        var disposed = false;
+        addTearDown(() {
+          if (!disposed) container.dispose();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Column(
+                    children: [
+                      AaTurnByTurnBanner(),
+                      Expanded(child: SizedBox()),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await container
+            .read(openHeadunitProvider.notifier)
+            .refreshStatus(queryLiveState: false);
+        container.read(openHeadunitProvider.notifier).ingestNavigationMap(
+          <String, dynamic>{
+            'distance_meters': 300,
+            'road': 'Av. Vallarta',
+            'action_text': 'Gira a la derecha',
+            'turn_side': 2,
+            'next_event_type': 4,
+            'total_distance_meters': 4200,
+            'total_time_seconds': 540,
+            'receivedAtMs': 5000,
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final banner = find.byKey(const ValueKey<String>('aa_tbt_banner'));
+        expect(banner, findsOneWidget);
+        expect(
+          find.text(isRetro ? 'AV. VALLARTA' : 'Av. Vallarta'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(banner);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(raised, isTrue);
+
+        await tester
+            .tap(find.byKey(const ValueKey<String>('aa_tbt_dismiss_button')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(banner, findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        disposed = true;
+        container.dispose();
       }
     });
   });

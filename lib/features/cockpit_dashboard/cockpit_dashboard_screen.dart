@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
+import '../android_auto/providers/open_headunit_provider.dart';
+import '../android_auto/screens/android_auto_hub_screen.dart';
+import '../android_auto/widgets/aa_turn_by_turn_banner.dart';
 import '../app_update/widgets/app_update_widgets.dart';
 import '../cloud_sync_fcm/blackbox_hub_screen.dart';
 import '../cloud_sync_fcm/blackbox_realtime_service.dart';
@@ -301,6 +304,8 @@ class _CockpitDashboardScreenState
     ref.watch(blackboxRealtimeProvider);
     ref.watch(obdPollingProfileSyncProvider);
     ref.watch(speedAutoVolumeProvider);
+    ref.watch(openHeadunitProvider.select((s) => s.isInstalled));
+    ref.watch(openHeadunitNightModeSyncProvider);
     ref.watch(appSettingsProvider.select((s) => s.hardwareProfile.loaded));
     ref.watch(tripSessionProvider.select((s) => s.startedAt));
     ref.watch(drivingEcoProvider.select((s) => s.hasSamples));
@@ -341,6 +346,7 @@ class _CockpitDashboardScreenState
                                 ),
                                 const SizedBox(height: 8),
                                 const AppUpdateAvailableBanner(),
+                                const AaTurnByTurnBanner(),
                               ],
 
                               // Contenido Principal Responsivo (se adapta al 100% en pantalla completa)
@@ -352,6 +358,8 @@ class _CockpitDashboardScreenState
                                         : const _CompactModularCockpitView(),
                                   CockpitSectionTab.multimediaHub =>
                                     const MultimediaHubScreen(),
+                                  CockpitSectionTab.androidAuto =>
+                                    const AndroidAutoHubScreen(),
                                   CockpitSectionTab.trackMapGps =>
                                     const TrackMapScreen(
                                       isMiniLiveMap: false,
@@ -833,6 +841,7 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     const AppUpdateAvailableBanner(),
+                    const AaTurnByTurnBanner(),
                   ],
 
                   // 2. Panel principal enmarcado (ocupa 100% en pantalla completa)
@@ -848,6 +857,8 @@ class _RsRetroCockpitShell extends ConsumerWidget {
                           const VehicleGarageScreen(),
                         CockpitSectionTab.multimediaHub =>
                           const MultimediaHubScreen(),
+                        CockpitSectionTab.androidAuto =>
+                          const AndroidAutoHubScreen(),
                         CockpitSectionTab.ecuDiagnostics =>
                           const DtcDiagnosticSheet(),
                         CockpitSectionTab.blackboxCloud =>

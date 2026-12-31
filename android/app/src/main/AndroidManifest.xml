@@ -63,6 +63,10 @@
         <package android:name="com.waze" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.google.android.apps.youtube.music" />
+        <!-- Integración externa con Open Headunit (Android Auto) y detección de conflicto ZLink -->
+        <package android:name="com.andrerinas.headunitrevived" />
+        <package android:name="com.zjinnova.zlink" />
+        <package android:name="com.zjinnova.zlink5" />
         <!-- Paquetes comunes de pantallas Android automotrices (FYT / Topway / XYAuto / Microntek) -->
         <intent>
             <action android:name="com.syu.ms.toolkit" />

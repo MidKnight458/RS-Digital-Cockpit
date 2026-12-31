@@ -32,7 +32,7 @@ class AppUpdateState {
   final String? errorMessage;
 
   const AppUpdateState({
-    this.installedVersion = '2.14.0',
+    this.installedVersion = '2.15.0',
     this.status = AppUpdateStatus.idle,
     this.availableRelease,
     this.downloadedBytes = 0,
@@ -56,7 +56,7 @@ class AppUpdateState {
   String get installedDisplayTag {
     final parsed = AppVersion.tryParse(installedVersion);
     return parsed?.displayTag ??
-        (installedVersion.isEmpty ? 'v2.14.0' : 'v$installedVersion');
+        (installedVersion.isEmpty ? 'v2.15.0' : 'v$installedVersion');
   }
 
   AppUpdateState copyWith({

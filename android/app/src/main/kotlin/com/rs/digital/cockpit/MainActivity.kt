@@ -81,6 +81,34 @@ class MainActivity : FlutterFragmentActivity() {
         private const val LAUNCHER_CHANNEL = "com.renaultsport.clio172/launcher"
         private const val RFCOMM_CHANNEL = "com.renaultsport.clio172/rfcomm"
         private const val APP_UPDATE_CHANNEL = "com.rs.digital.cockpit/app_update"
+        private const val OPEN_HEADUNIT_CHANNEL = "com.rs.digital.cockpit/open_headunit"
+        private const val OHU_PACKAGE = "com.andrerinas.headunitrevived"
+        private const val OHU_AUTOMATION_RECEIVER =
+            "com.andrerinas.openheadunit.automation.AutomationReceiver"
+        private const val OHU_ACTION_PREFIX = "com.andrerinas.openheadunit."
+        private const val OHU_ACTION_SESSION_STATE =
+            "com.andrerinas.headunitrevived.SESSION_STATE"
+        private const val OHU_ACTION_NAVIGATION_UPDATE =
+            "com.andrerinas.headunitrevived.NAVIGATION_UPDATE"
+        private const val OHU_ACTION_MEDIA_KEYPRESS =
+            "com.andrerinas.headunitrevived.ACTION_MEDIA_KEYPRESS"
+        private const val OHU_RELEASES_URL =
+            "https://github.com/andreknieriem/open-headunit/releases"
+        private val ALLOWED_OHU_ACTIONS = setOf(
+            "${OHU_ACTION_PREFIX}ACTION_CONNECT",
+            "${OHU_ACTION_PREFIX}ACTION_DISCONNECT",
+            "${OHU_ACTION_PREFIX}ACTION_STOP_SERVICE",
+            "${OHU_ACTION_PREFIX}ACTION_RAISE_PROJECTION",
+            "${OHU_ACTION_PREFIX}ACTION_START_WIRELESS",
+            "${OHU_ACTION_PREFIX}ACTION_STOP_WIRELESS",
+            "${OHU_ACTION_PREFIX}ACTION_START_WIRELESS_SCAN",
+            "${OHU_ACTION_PREFIX}ACTION_NATIVE_AA_POKE",
+            "${OHU_ACTION_PREFIX}ACTION_CHECK_USB",
+            "${OHU_ACTION_PREFIX}ACTION_START_SELF_MODE",
+            "${OHU_ACTION_PREFIX}ACTION_RESTART_AUDIO",
+            "${OHU_ACTION_PREFIX}ACTION_SET_NIGHT_MODE",
+            "${OHU_ACTION_PREFIX}ACTION_QUERY_STATE",
+        )
         private const val BT_PERMISSION_REQ_CODE = 1720
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
@@ -110,6 +138,13 @@ class MainActivity : FlutterFragmentActivity() {
     private val ioLock = Any()
     private val socketStateLock = Any()
     private var obdUsbBridge: ObdUsbSerialBridge? = null
+    private var openHeadunitChannel: MethodChannel? = null
+    @Volatile
+    private var lastOhuSessionMap: Map<String, Any?> = emptyMap()
+    @Volatile
+    private var lastOhuNavMap: Map<String, Any?> = emptyMap()
+    @Volatile
+    private var ohuMediaKeyBridgeEnabled: Boolean = true
 
     private var cabinTts: TextToSpeech? = null
     @Volatile
@@ -196,11 +231,55 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private val openHeadunitBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            when (intent.action) {
+                OHU_ACTION_SESSION_STATE -> {
+                    val map = mapOf<String, Any?>(
+                        "state" to (intent.getStringExtra("state") ?: "disconnected"),
+                        "transport" to (intent.getStringExtra("transport") ?: "unknown"),
+                        "reason" to (intent.getStringExtra("reason") ?: ""),
+                        "uptime_ms" to intent.getLongExtra("uptime_ms", 0L),
+                        "receivedAtMs" to System.currentTimeMillis(),
+                    )
+                    lastOhuSessionMap = map
+                    runOnUiThread {
+                        openHeadunitChannel?.invokeMethod("onSessionState", map)
+                    }
+                }
+                OHU_ACTION_NAVIGATION_UPDATE -> {
+                    val map = mapOf<String, Any?>(
+                        "distance_meters" to intent.getIntExtra("distance_meters", -1),
+                        "time_seconds" to intent.getIntExtra("time_seconds", -1),
+                        "road" to (intent.getStringExtra("road") ?: ""),
+                        "current_road" to (intent.getStringExtra("current_road") ?: ""),
+                        "destination" to (intent.getStringExtra("destination") ?: ""),
+                        "next_event_type" to intent.getIntExtra("next_event_type", 0),
+                        "action_text" to (intent.getStringExtra("action_text") ?: ""),
+                        "turn_side" to intent.getIntExtra("turn_side", 3),
+                        "turn_number" to intent.getIntExtra("turn_number", -1),
+                        "turn_angle" to intent.getIntExtra("turn_angle", -1),
+                        "total_distance_meters" to intent.getIntExtra("total_distance_meters", -1),
+                        "total_time_seconds" to intent.getLongExtra("total_time_seconds", -1L),
+                        "estimated_arrival" to (intent.getStringExtra("estimated_arrival") ?: ""),
+                        "receivedAtMs" to System.currentTimeMillis(),
+                    )
+                    lastOhuNavMap = map
+                    runOnUiThread {
+                        openHeadunitChannel?.invokeMethod("onNavigationUpdate", map)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyImmersiveFullscreen()
         syncHeadUnitAudioConfiguration()
         registerMediaBroadcastReceiver()
+        registerOpenHeadunitBroadcastReceiver()
     }
 
     override fun onResume() {
@@ -268,6 +347,11 @@ class MainActivity : FlutterFragmentActivity() {
             unregisterReceiver(mediaBroadcastReceiver)
         } catch (_: Exception) {
         }
+        try {
+            unregisterReceiver(openHeadunitBroadcastReceiver)
+        } catch (_: Exception) {
+        }
+        openHeadunitChannel = null
         obdUsbBridge?.dispose()
         obdUsbBridge = null
         super.onDestroy()
@@ -286,6 +370,26 @@ class MainActivity : FlutterFragmentActivity() {
                 registerReceiver(mediaBroadcastReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 registerReceiver(mediaBroadcastReceiver, filter)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun registerOpenHeadunitBroadcastReceiver() {
+        try {
+            val filter = IntentFilter().apply {
+                addAction(OHU_ACTION_SESSION_STATE)
+                addAction(OHU_ACTION_NAVIGATION_UPDATE)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    openHeadunitBroadcastReceiver,
+                    filter,
+                    Context.RECEIVER_EXPORTED,
+                )
+            } else {
+                registerReceiver(openHeadunitBroadcastReceiver, filter)
             }
         } catch (_: Exception) {
         }
@@ -521,6 +625,60 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 4. Canal de Integración Externa con Open Headunit (Android Auto)
+        val ohuChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            OPEN_HEADUNIT_CHANNEL,
+        )
+        openHeadunitChannel = ohuChannel
+        ohuChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getStatus" -> {
+                    val installed = isPackageInstalled(OHU_PACKAGE)
+                    val versionName = if (installed) readPackageVersionName(OHU_PACKAGE) else null
+                    val zlinkDetected = isPackageInstalled("com.zjinnova.zlink") ||
+                        isPackageInstalled("com.zjinnova.zlink5")
+                    result.success(
+                        mapOf<String, Any?>(
+                            "installed" to installed,
+                            "versionName" to versionName,
+                            "zlinkDetected" to zlinkDetected,
+                            "session" to lastOhuSessionMap,
+                            "navigation" to lastOhuNavMap,
+                        ),
+                    )
+                }
+                "sendCommand" -> {
+                    val action = call.argument<String>("action") ?: ""
+                    val extras = call.argument<Map<String, Any?>>("extras")
+                    sendOpenHeadunitCommand(action, extras, result)
+                }
+                "launchApp" -> {
+                    val splitScreen = call.argument<Boolean>("splitScreen") ?: false
+                    result.success(
+                        launchAppOrFallback(
+                            OHU_PACKAGE,
+                            null,
+                            null,
+                            splitScreen,
+                        ),
+                    )
+                }
+                "sendMediaKey" -> {
+                    val command = call.argument<String>("command") ?: "play_pause"
+                    result.success(dispatchOpenHeadunitMediaKey(command))
+                }
+                "setMediaKeyBridgeEnabled" -> {
+                    ohuMediaKeyBridgeEnabled = call.argument<Boolean>("enabled") ?: true
+                    result.success(true)
+                }
+                "openReleasesPage" -> {
+                    result.success(openValidatedExternalHttpsUrl(OHU_RELEASES_URL))
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         // 2. Canal Bluetooth Classic RFCOMM para Adaptador OBD2 ELM327
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RFCOMM_CHANNEL)
@@ -1571,6 +1729,12 @@ class MainActivity : FlutterFragmentActivity() {
                 return readSystemMediaSessionState()
             }
 
+            if (ohuMediaKeyBridgeEnabled && isOpenHeadunitSessionActive()) {
+                if (dispatchOpenHeadunitMediaKey(command)) {
+                    return readSystemMediaSessionState()
+                }
+            }
+
             val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val keyCode = when (command) {
                 "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
@@ -1868,19 +2032,158 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun readInstalledVersionName(): String {
+    private fun readInstalledVersionName(): String = readPackageVersionName(packageName)
+
+    @Suppress("DEPRECATION")
+    private fun readPackageVersionName(targetPackage: String): String {
         return try {
             val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(
-                    packageName,
+                    targetPackage,
                     PackageManager.PackageInfoFlags.of(0)
                 )
             } else {
-                packageManager.getPackageInfo(packageName, 0)
+                packageManager.getPackageInfo(targetPackage, 0)
             }
             pkgInfo.versionName ?: ""
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    private fun isOpenHeadunitSessionActive(): Boolean {
+        val state = lastOhuSessionMap["state"] as? String ?: return false
+        return state == "connected" || state == "projecting"
+    }
+
+    private fun dispatchOpenHeadunitMediaKey(command: String): Boolean {
+        if (!isPackageInstalled(OHU_PACKAGE)) return false
+        return try {
+            val keyCode = when (command) {
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            val now = SystemClock.uptimeMillis()
+            val events = listOf(
+                KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
+                KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0),
+            )
+            for (ev in events) {
+                val intent = Intent(OHU_ACTION_MEDIA_KEYPRESS).apply {
+                    setPackage(OHU_PACKAGE)
+                    putExtra("event", ev)
+                }
+                sendBroadcast(intent)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendOpenHeadunitCommand(
+        action: String,
+        extras: Map<String, Any?>?,
+        result: MethodChannel.Result,
+    ) {
+        if (action !in ALLOWED_OHU_ACTIONS) {
+            result.success(
+                mapOf<String, Any?>(
+                    "sent" to false,
+                    "ok" to false,
+                    "error" to "Action not allowed: $action",
+                ),
+            )
+            return
+        }
+        if (!isPackageInstalled(OHU_PACKAGE)) {
+            result.success(
+                mapOf<String, Any?>(
+                    "sent" to false,
+                    "ok" to false,
+                    "error" to "Open Headunit not installed",
+                ),
+            )
+            return
+        }
+
+        val intent = Intent(action).apply {
+            component = ComponentName(OHU_PACKAGE, OHU_AUTOMATION_RECEIVER)
+            extras?.forEach { (key, value) ->
+                when (value) {
+                    is String -> putExtra(key, value)
+                    is Boolean -> putExtra(key, value)
+                    is Int -> putExtra(key, value)
+                    is Long -> putExtra(key, value)
+                    is Double -> putExtra(key, value.toLong())
+                }
+            }
+        }
+
+        val completed = AtomicBoolean(false)
+        val timeoutTask = connectWatchdog.schedule(
+            {
+                if (completed.compareAndSet(false, true)) {
+                    runOnUiThread {
+                        result.success(
+                            mapOf<String, Any?>(
+                                "sent" to true,
+                                "ok" to true,
+                                "resultCode" to -1,
+                                "replyJson" to null,
+                                "timedOut" to true,
+                            ),
+                        )
+                    }
+                }
+            },
+            1500L,
+            TimeUnit.MILLISECONDS,
+        )
+
+        try {
+            sendOrderedBroadcast(
+                intent,
+                null,
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, resultIntent: Intent?) {
+                        timeoutTask.cancel(false)
+                        if (completed.compareAndSet(false, true)) {
+                            val code = resultCode
+                            val data = resultData
+                            runOnUiThread {
+                                result.success(
+                                    mapOf<String, Any?>(
+                                        "sent" to true,
+                                        "ok" to (code == 0 || data == null),
+                                        "resultCode" to code,
+                                        "replyJson" to data,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+                null,
+                0,
+                null,
+                null,
+            )
+        } catch (e: Exception) {
+            timeoutTask.cancel(false)
+            if (completed.compareAndSet(false, true)) {
+                result.success(
+                    mapOf<String, Any?>(
+                        "sent" to false,
+                        "ok" to false,
+                        "error" to (e.message ?: e.javaClass.simpleName),
+                    ),
+                )
+            }
         }
     }
 

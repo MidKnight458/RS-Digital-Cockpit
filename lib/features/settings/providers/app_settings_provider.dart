@@ -278,6 +278,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     );
   }
 
+  Future<void> setOpenHeadunitSettings(OpenHeadunitSettings next) async {
+    await _persist(state.copyWith(openHeadunit: next));
+  }
+
   Future<void> setKeepScreenOnMode(KeepScreenOnMode mode) async {
     await _persist(state.copyWith(keepScreenOnMode: mode));
   }

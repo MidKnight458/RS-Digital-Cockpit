@@ -690,6 +690,86 @@ class MultimediaDspShortcutConfig {
   int get hashCode => Object.hash(visible, packageName, activityName, appLabel);
 }
 
+/// Configuración persistente de integración externa con **Open Headunit** (Android Auto).
+class OpenHeadunitSettings {
+  final bool showDockTab;
+  final bool showTurnByTurnHud;
+  final bool autoSyncNightMode;
+  final bool launchSplitScreenByDefault;
+  final bool enableMediaKeyBridge;
+  final String defaultTargetHost;
+
+  const OpenHeadunitSettings({
+    this.showDockTab = true,
+    this.showTurnByTurnHud = true,
+    this.autoSyncNightMode = true,
+    this.launchSplitScreenByDefault = false,
+    this.enableMediaKeyBridge = true,
+    this.defaultTargetHost = '',
+  });
+
+  OpenHeadunitSettings copyWith({
+    bool? showDockTab,
+    bool? showTurnByTurnHud,
+    bool? autoSyncNightMode,
+    bool? launchSplitScreenByDefault,
+    bool? enableMediaKeyBridge,
+    String? defaultTargetHost,
+  }) {
+    return OpenHeadunitSettings(
+      showDockTab: showDockTab ?? this.showDockTab,
+      showTurnByTurnHud: showTurnByTurnHud ?? this.showTurnByTurnHud,
+      autoSyncNightMode: autoSyncNightMode ?? this.autoSyncNightMode,
+      launchSplitScreenByDefault:
+          launchSplitScreenByDefault ?? this.launchSplitScreenByDefault,
+      enableMediaKeyBridge: enableMediaKeyBridge ?? this.enableMediaKeyBridge,
+      defaultTargetHost: (defaultTargetHost ?? this.defaultTargetHost).trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'showDockTab': showDockTab,
+        'showTurnByTurnHud': showTurnByTurnHud,
+        'autoSyncNightMode': autoSyncNightMode,
+        'launchSplitScreenByDefault': launchSplitScreenByDefault,
+        'enableMediaKeyBridge': enableMediaKeyBridge,
+        'defaultTargetHost': defaultTargetHost.trim(),
+      };
+
+  factory OpenHeadunitSettings.fromJson(Map<String, dynamic> json) {
+    return OpenHeadunitSettings(
+      showDockTab: (json['showDockTab'] as bool?) ?? true,
+      showTurnByTurnHud: (json['showTurnByTurnHud'] as bool?) ?? true,
+      autoSyncNightMode: (json['autoSyncNightMode'] as bool?) ?? true,
+      launchSplitScreenByDefault:
+          (json['launchSplitScreenByDefault'] as bool?) ?? false,
+      enableMediaKeyBridge: (json['enableMediaKeyBridge'] as bool?) ?? true,
+      defaultTargetHost: ((json['defaultTargetHost'] as String?) ?? '').trim(),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is OpenHeadunitSettings &&
+        other.showDockTab == showDockTab &&
+        other.showTurnByTurnHud == showTurnByTurnHud &&
+        other.autoSyncNightMode == autoSyncNightMode &&
+        other.launchSplitScreenByDefault == launchSplitScreenByDefault &&
+        other.enableMediaKeyBridge == enableMediaKeyBridge &&
+        other.defaultTargetHost == defaultTargetHost;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        showDockTab,
+        showTurnByTurnHud,
+        autoSyncNightMode,
+        launchSplitScreenByDefault,
+        enableMediaKeyBridge,
+        defaultTargetHost,
+      );
+}
+
 /// Estado global de ajustes de **RS Digital Cockpit**.
 class AppSettingsState {
   final bool performanceMode;
@@ -702,6 +782,7 @@ class AppSettingsState {
   final bool multimediaGesturesEnabled;
   final bool multimediaVisualizerEnabled;
   final MultimediaDspShortcutConfig multimediaDspShortcut;
+  final OpenHeadunitSettings openHeadunit;
   final KeepScreenOnMode keepScreenOnMode;
   final CockpitLayoutConfig cockpitLayout;
   final bool hasCustomPerformanceSetting;
@@ -719,6 +800,7 @@ class AppSettingsState {
     this.multimediaGesturesEnabled = true,
     this.multimediaVisualizerEnabled = true,
     this.multimediaDspShortcut = const MultimediaDspShortcutConfig(),
+    this.openHeadunit = const OpenHeadunitSettings(),
     this.keepScreenOnMode = KeepScreenOnMode.cockpitMediaEcu,
     this.cockpitLayout = CockpitLayoutConfig.classicRs,
     this.hasCustomPerformanceSetting = false,
@@ -743,6 +825,7 @@ class AppSettingsState {
     bool? multimediaGesturesEnabled,
     bool? multimediaVisualizerEnabled,
     MultimediaDspShortcutConfig? multimediaDspShortcut,
+    OpenHeadunitSettings? openHeadunit,
     KeepScreenOnMode? keepScreenOnMode,
     CockpitLayoutConfig? cockpitLayout,
     bool? hasCustomPerformanceSetting,
@@ -764,6 +847,7 @@ class AppSettingsState {
           multimediaVisualizerEnabled ?? this.multimediaVisualizerEnabled,
       multimediaDspShortcut:
           multimediaDspShortcut ?? this.multimediaDspShortcut,
+      openHeadunit: openHeadunit ?? this.openHeadunit,
       keepScreenOnMode: keepScreenOnMode ?? this.keepScreenOnMode,
       cockpitLayout: cockpitLayout ?? this.cockpitLayout,
       hasCustomPerformanceSetting:
@@ -785,6 +869,7 @@ class AppSettingsState {
         'multimediaGesturesEnabled': multimediaGesturesEnabled,
         'multimediaVisualizerEnabled': multimediaVisualizerEnabled,
         'multimediaDspShortcut': multimediaDspShortcut.toJson(),
+        'openHeadunit': openHeadunit.toJson(),
         'keepScreenOnMode': keepScreenOnMode.id,
         'cockpitLayout': cockpitLayout.toJson(),
         'hasCustomPerformanceSetting': hasCustomPerformanceSetting,
@@ -817,6 +902,15 @@ class AppSettingsState {
               )
             : const MultimediaDspShortcutConfig());
 
+    final ohuRaw = json['openHeadunit'];
+    final ohu = ohuRaw is Map<String, dynamic>
+        ? OpenHeadunitSettings.fromJson(ohuRaw)
+        : (ohuRaw is Map
+            ? OpenHeadunitSettings.fromJson(
+                Map<String, dynamic>.from(ohuRaw),
+              )
+            : const OpenHeadunitSettings());
+
     return AppSettingsState(
       performanceMode: (json['performanceMode'] as bool?) ?? false,
       tachometer30FpsCap: (json['tachometer30FpsCap'] as bool?) ?? false,
@@ -834,6 +928,7 @@ class AppSettingsState {
       multimediaVisualizerEnabled:
           (json['multimediaVisualizerEnabled'] as bool?) ?? true,
       multimediaDspShortcut: dsp,
+      openHeadunit: ohu,
       keepScreenOnMode: KeepScreenOnMode.fromId(
         json['keepScreenOnMode'] as String?,
       ),

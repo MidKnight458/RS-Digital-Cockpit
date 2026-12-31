@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../android_auto/models/open_headunit_models.dart';
+import '../../android_auto/providers/open_headunit_provider.dart';
 import '../../onboarding/onboarding_provider.dart';
 import '../../rs_monitor/services/tactile_sound_service.dart';
 import '../../settings/models/app_settings_models.dart';
@@ -14,10 +16,11 @@ import '../../telemetry/services/cabin_audio_alert_service.dart';
 import '../../telemetry/services/elm327_service.dart';
 
 /// Apartados principales centrados en la barra inferior:
-/// COCKPIT, MULTIMEDIA, TRACK, GARAGE, ECU, BLACKBOX, AJUSTES
+/// COCKPIT, MULTIMEDIA, A. AUTO, TRACK, GARAGE, ECU, BLACKBOX, AJUSTES
 enum CockpitSectionTab {
   cockpitHud('COCKPIT', Icons.speed_rounded),
   multimediaHub('MULTIMEDIA', Icons.headphones_rounded),
+  androidAuto('A. AUTO', Icons.directions_car_filled_rounded),
   trackMapGps('TRACK', Icons.map_rounded),
   digitalGarage('GARAGE', Icons.garage_rounded),
   ecuDiagnostics('ECU', Icons.memory_rounded),
@@ -31,6 +34,7 @@ enum CockpitSectionTab {
   String localizedLabel(AppL10n l10n) => switch (this) {
         CockpitSectionTab.cockpitHud => 'COCKPIT',
         CockpitSectionTab.multimediaHub => 'MULTIMEDIA',
+        CockpitSectionTab.androidAuto => 'A. AUTO',
         CockpitSectionTab.trackMapGps => 'TRACK',
         CockpitSectionTab.digitalGarage => 'GARAGE',
         CockpitSectionTab.ecuDiagnostics => 'ECU',
@@ -142,6 +146,7 @@ class ScreenWakeLockNotifier extends Notifier<bool> {
       KeepScreenOnMode.cockpitMediaEcu =>
         activeTab == CockpitSectionTab.cockpitHud ||
             activeTab == CockpitSectionTab.multimediaHub ||
+            activeTab == CockpitSectionTab.androidAuto ||
             activeTab == CockpitSectionTab.ecuDiagnostics,
     };
 
@@ -171,7 +176,7 @@ final screenWakeLockProvider = NotifierProvider<ScreenWakeLockNotifier, bool>(
 
 /// Barra inferior unificada para **RS Digital Cockpit**:
 /// - Izquierda: acceso rápido al cajón de apps (Car Launcher).
-/// - Centro: las 7 pestañas (`COCKPIT`, `MULTIMEDIA`, `TRACK`, `GARAGE`, `ECU`, `BLACKBOX`, `AJUSTES`).
+/// - Centro: pestañas principales (`COCKPIT`, `MULTIMEDIA`, `A. AUTO` opcional, `TRACK`, `GARAGE`, `ECU`, `BLACKBOX`, `AJUSTES`).
 /// - Derecha (pantallas anchas): silenciar alertas y reloj de cabina.
 class LauncherDockWidget extends ConsumerWidget {
   final VoidCallback? onOpenAppsDrawer;
@@ -185,10 +190,11 @@ class LauncherDockWidget extends ConsumerWidget {
     BuildContext context,
     AppL10n l10n,
     RsRetroPalette? retro,
+    List<CockpitSectionTab> tabs,
   ) {
     final textScaler = MediaQuery.textScalerOf(context);
     var totalWidth = 0.0;
-    for (final tab in CockpitSectionTab.values) {
+    for (final tab in tabs) {
       final painter = TextPainter(
         text: TextSpan(
           text: tab.localizedLabel(l10n),
@@ -217,7 +223,14 @@ class LauncherDockWidget extends ConsumerWidget {
     final retro = RsRetroPalette.maybeOf(context);
     final primary = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fullTabsWidth = _measureFullTabsWidth(context, l10n, retro);
+    final showAndroidAutoTab = ref.watch(
+      appSettingsProvider.select((s) => s.openHeadunit.showDockTab),
+    );
+    final visibleTabs = CockpitSectionTab.values
+        .where((t) => t != CockpitSectionTab.androidAuto || showAndroidAutoTab)
+        .toList(growable: false);
+    final fullTabsWidth =
+        _measureFullTabsWidth(context, l10n, retro, visibleTabs);
 
     return LayoutBuilder(
       builder: (context, outerConstraints) {
@@ -309,7 +322,7 @@ class LauncherDockWidget extends ConsumerWidget {
 
                     if (useIconOnlyMode) {
                       return Row(
-                        children: CockpitSectionTab.values.map((tab) {
+                        children: visibleTabs.map((tab) {
                           final selected = tab == activeTab;
                           final fgColor =
                               selected ? retroActiveFg : retroInactiveFg;
@@ -364,6 +377,14 @@ class LauncherDockWidget extends ConsumerWidget {
                                               top: -3,
                                               right: -5,
                                               child: _DockEcuStatusDot(),
+                                            )
+                                          else if (tab ==
+                                              CockpitSectionTab.androidAuto)
+                                            const Positioned(
+                                              top: -3,
+                                              right: -5,
+                                              child:
+                                                  _DockAndroidAutoStatusDot(),
                                             ),
                                         ],
                                       ),
@@ -381,7 +402,7 @@ class LauncherDockWidget extends ConsumerWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: CockpitSectionTab.values.map((tab) {
+                        children: visibleTabs.map((tab) {
                           final selected = tab == activeTab;
                           final fgColor =
                               selected ? retroActiveFg : retroInactiveFg;
@@ -444,6 +465,11 @@ class LauncherDockWidget extends ConsumerWidget {
                                         CockpitSectionTab.ecuDiagnostics) ...[
                                       const SizedBox(width: 5),
                                       const _DockEcuStatusDot(),
+                                    ] else if (tab ==
+                                        CockpitSectionTab.androidAuto) ...[
+                                      const _DockAndroidAutoStatusDot(
+                                        inlineSpacing: true,
+                                      ),
                                     ],
                                   ],
                                 ),
@@ -506,6 +532,50 @@ class _DockEcuStatusDot extends ConsumerWidget {
         shape: retro != null ? BoxShape.rectangle : BoxShape.circle,
         border: Border.all(color: Colors.black54, width: 0.8),
       ),
+    );
+  }
+}
+
+class _DockAndroidAutoStatusDot extends ConsumerWidget {
+  final bool inlineSpacing;
+
+  const _DockAndroidAutoStatusDot({this.inlineSpacing = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final phase = ref.watch(
+      openHeadunitProvider.select(
+        (s) => s.isInstalled
+            ? s.session.phase
+            : OpenHeadunitSessionPhase.disconnected,
+      ),
+    );
+    final Color? dotColor = switch (phase) {
+      OpenHeadunitSessionPhase.projecting ||
+      OpenHeadunitSessionPhase.connected =>
+        RenaultSportPalette.shiftGreen(context),
+      OpenHeadunitSessionPhase.connecting =>
+        RenaultSportPalette.accentGold(context),
+      OpenHeadunitSessionPhase.disconnected ||
+      OpenHeadunitSessionPhase.failed =>
+        null,
+    };
+    if (dotColor == null) return const SizedBox.shrink();
+
+    final retro = RsRetroPalette.maybeOf(context);
+    final dot = Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: dotColor,
+        shape: retro != null ? BoxShape.rectangle : BoxShape.circle,
+        border: Border.all(color: Colors.black54, width: 0.8),
+      ),
+    );
+    if (!inlineSpacing) return dot;
+    return Padding(
+      padding: const EdgeInsets.only(left: 5),
+      child: dot,
     );
   }
 }

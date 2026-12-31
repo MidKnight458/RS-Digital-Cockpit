@@ -4,6 +4,7 @@ import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../android_auto/providers/open_headunit_provider.dart';
 import '../../app_update/widgets/app_update_widgets.dart';
 import '../../auth_profile/screens/pilot_profile_screen.dart';
 import '../../cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
@@ -1589,6 +1590,9 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
     final tactileNotifier = ref.read(tactileSoundProvider.notifier);
     final galaState = ref.watch(speedAutoVolumeProvider);
     final resolvedSpeed = ref.watch(resolvedVehicleSpeedProvider);
+    final ohuState = ref.watch(openHeadunitProvider);
+    final ohuNotifier = ref.read(openHeadunitProvider.notifier);
+    final ohuSettings = settings.openHeadunit;
     final retro = RsRetroPalette.maybeOf(context);
     final hw = settings.hardwareProfile;
     final primary = Theme.of(context).colorScheme.primary;
@@ -2273,6 +2277,208 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.directions_car_filled_rounded, color: primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ANDROID AUTO (OPEN HEADUNIT)',
+                        style: AppTheme.renaultSportHeaderStyle(
+                          fontSize: 15,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  ohuState.isInstalled
+                      ? '${l10n.pick('Instalado', 'Installed')}'
+                          '${ohuState.installedVersion != null ? ' v${ohuState.installedVersion}' : ''}'
+                          ' · ${ohuState.session.phase.localizedLabel(l10n)}'
+                      : l10n.pick(
+                          'Open Headunit no está instalado en este dispositivo.',
+                          'Open Headunit is not installed on this device.',
+                        ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        TactileSoundHook.playTap();
+                        if (ohuState.isInstalled) {
+                          ref
+                              .read(cockpitTabProvider.notifier)
+                              .selectTab(CockpitSectionTab.androidAuto);
+                        } else {
+                          ohuNotifier.openDownloadPage();
+                        }
+                      },
+                      icon: Icon(
+                        ohuState.isInstalled
+                            ? Icons.open_in_new_rounded
+                            : Icons.download_rounded,
+                        size: 17,
+                      ),
+                      label: Text(
+                        ohuState.isInstalled
+                            ? l10n.pick(
+                                'ABRIR PESTAÑA A. AUTO', 'OPEN A. AUTO TAB')
+                            : l10n.pick(
+                                'DESCARGAR OPEN HEADUNIT',
+                                'DOWNLOAD OPEN HEADUNIT',
+                              ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        TactileSoundHook.playTap();
+                        ohuNotifier.refreshStatus(queryLiveState: true);
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: Text(l10n.pick('COMPROBAR', 'CHECK')),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_show_dock_tab_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Mostrar pestaña A. AUTO en la barra inferior',
+                      'Show A. AUTO tab in bottom bar',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Acceso directo al panel de control externo de Open Headunit.',
+                      'Direct shortcut to the external Open Headunit control hub.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.showDockTab,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(showDockTab: v),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_tbt_hud_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'HUD Turn-by-Turn en Cockpit',
+                      'Turn-by-Turn HUD in Cockpit',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Muestra la siguiente maniobra recibida desde Open Headunit (requiere activar compartir navegación en su menú).',
+                      'Shows the next maneuver broadcast by Open Headunit (enable Share navigation in its settings).',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.showTurnByTurnHud,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(showTurnByTurnHud: v),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_auto_night_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Sincronizar tema día/noche automáticamente',
+                      'Auto-sync day/night theme',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Envía day, night o auto a Open Headunit al cambiar el tema de RS Digital Cockpit.',
+                      'Sends day, night or auto to Open Headunit when RS Digital Cockpit theme changes.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.autoSyncNightMode,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(autoSyncNightMode: v),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_split_default_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Abrir proyección en pantalla dividida por defecto',
+                      'Open projection in split screen by default',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Usa FLAG_ACTIVITY_LAUNCH_ADJACENT en pantallas Android compatibles con multi-ventana.',
+                      'Uses FLAG_ACTIVITY_LAUNCH_ADJACENT on multi-window capable Android head units.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.launchSplitScreenByDefault,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(launchSplitScreenByDefault: v),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey<String>('ohu_media_key_bridge_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    l10n.pick(
+                      'Puente de teclas multimedia (ACTION_MEDIA_KEYPRESS)',
+                      'Media key bridge (ACTION_MEDIA_KEYPRESS)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.pick(
+                      'Envía play/pausa/siguiente/anterior directo a Open Headunit cuando no hay MediaController primario.',
+                      'Routes play/pause/next/previous directly to Open Headunit when no primary MediaController is active.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: ohuSettings.enableMediaKeyBridge,
+                  onChanged: (v) {
+                    TactileSoundHook.playTap();
+                    settingsNotifier.setOpenHeadunitSettings(
+                      ohuSettings.copyWith(enableMediaKeyBridge: v),
+                    );
+                    ohuNotifier.setMediaKeyBridgeEnabled(v);
+                  },
                 ),
               ],
             ),

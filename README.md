@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.14.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.15.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -41,6 +41,14 @@
 - **Botón rápido DSP / App configurable**: visible por defecto en la barra superior del reproductor y activable/ocultable desde **Ajustes -> Audio y Car Launcher**. Inicia vacío y al tocarlo permite elegir cualquier aplicación o actividad instalada (incluyendo accesos multi-actividad `DSP / EQ`, `Radio` o `BT` de pantallas chinas bajo el mismo paquete); al mantenerlo pulsado permite cambiarla o desvincularla.
 - **Control de volumen multi-backend con detección automática**: soporta estrategias `Automático`, `Estándar Android (Silencioso)`, `Pantalla Automotriz (MCU / Híbrido)` compatible con buses FYT (`com.syu.ms`), `CarAudioManager` y teclas físicas SWC, así como `Panel del Sistema` nativo.
 - **Flexibilidad en cabina**: permite ocultar la barra de volumen desde Ajustes si una unidad principal gestiona el audio únicamente por hardware, e incluye botón `ATT` para atenuar el volumen un **75 %** y restaurar el nivel anterior con un toque.
+
+### `A. AUTO`: Integración externa con Open Headunit (Android Auto)
+
+- **Sin inflar el APK ni afectar la licencia**: se integra mediante el contrato oficial de **Open Headunit** (`com.andrerinas.headunitrevived`) instalado como app independiente, sin incrustar su código AGPL-3.0 ni competir por USB Host / `MediaCodec` en el mismo proceso.
+- **Control remoto oficial (`AutomationReceiver`)**: muestra estado de sesión en vivo (`SESSION_STATE`: `connecting`, `connected`, `projecting`, `disconnected`, `failed`), transporte (`USB`/`WI-FI`/`SELF`), tiempo activo y aviso si detecta ZLink instalado; incluye acciones rápidas para abrir proyección, pantalla dividida, armar Wi-Fi / Native AA, comprobar USB, iniciar Self-Mode, reiniciar audio, desconectar, detener servicio y guardar un destino IP / MAC / nombre.
+- **HUD Turn-by-Turn en Cockpit (`NAVIGATION_UPDATE`)**: franja compacta sobre RS Modern y R.S. Monitor con icono de maniobra, distancia, calle, ETA y distancia restante (al tocar eleva la proyección y permite descartar). Requiere activar *Compartir navegación con apps* en la compilación GitHub de Open Headunit.
+- **Sincronización automática y Multimedia**: envía el modo día/noche (`day`/`night`/`auto`) al cambiar el tema de RS Digital Cockpit y habilita el puente `ACTION_MEDIA_KEYPRESS` cuando no hay `MediaController` primario, aprovechando el `MediaSessionCompat` publicado por Open Headunit.
+- **Personalización en Ajustes -> Audio y Car Launcher**: permite mostrar/ocultar la pestaña `A. AUTO`, el HUD Turn-by-Turn, la sincronización día/noche, el inicio en pantalla dividida y el puente de teclas multimedia.
 
 ### `TRACK`: Mapa GPS, Lugares Cercanos y Cronómetro
 
@@ -84,6 +92,7 @@ flowchart TD
     UI --> CH2["MethodChannel rfcomm (com.renaultsport.clio172/rfcomm)"]
     UI --> CH3["MethodChannel obd_usb (com.renaultsport.clio172/obd_usb)"]
     UI --> CH4["MethodChannel app_update (com.rs.digital.cockpit/app_update)"]
+    UI --> CH5["MethodChannel open_headunit (com.rs.digital.cockpit/open_headunit)"]
     UI --> IMU["sensors_plus (Acelerometro y Giroscopio)"]
     UI --> CLOUD["Firebase (Auth, Realtime Database, Storage, FCM)"]
     UI --> MAPS["Google Maps SDK + Nominatim / Photon / OSRM"]
@@ -93,6 +102,7 @@ flowchart TD
     CH2 --> AND2["MainActivity.kt: Socket Bluetooth Classic RFCOMM SPP hacia ELM327 / Sirius 34"]
     CH3 --> AND3["ObdUsbSerialBridge.kt: Puerto USB Host Serial (FTDI, CH340, CP210x, PL2303) hacia vLinker FS / ELM327"]
     CH4 --> AND4["MainActivity.kt: Version instalada y permiso de paquetes desconocidos"]
+    CH5 --> AND5["MainActivity.kt: AutomationReceiver, SESSION_STATE, NAVIGATION_UPDATE y ACTION_MEDIA_KEYPRESS hacia Open Headunit"]
 ```
 
 ### Stack técnico
@@ -131,6 +141,7 @@ flowchart TD
 │   │   ├── launcher/             # Servicio Car Launcher y apps instaladas
 │   │   └── theme/                # Temas RS Moderno, R.S. Monitor y preset en nube
 │   ├── features/
+│   │   ├── android_auto/         # Integración externa Open Headunit y HUD Turn-by-Turn
 │   │   ├── app_update/           # Actualizador OTA desde GitHub Releases
 │   │   ├── auth_profile/         # Firebase Auth, perfil y recuperación
 │   │   ├── cloud_sync_fcm/       # Blackbox RTDB, FCM y odómetro/alertas
@@ -196,7 +207,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (67 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (72 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, integración Open Headunit/Android Auto y HUD Turn-by-Turn, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 
