@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../android_auto/widgets/aa_animated_tbt_widget.dart';
 import '../../cloud_sync_fcm/blackbox_realtime_service.dart';
 import '../../map_track/track_map_screen.dart';
 import '../../sensors/g_force_sensor_service.dart';
@@ -61,10 +62,11 @@ final rsGForcesOverlayOpenProvider =
   RsGForcesOverlayNotifier.new,
 );
 
-/// Modo del panel derecho en **R.S. Monitor Instrumentos**: `Fuerzas G` o `Mini Mapa GPS`.
+/// Modo del panel derecho en **R.S. Monitor Instrumentos**: `Fuerzas G`, `Mini Mapa GPS` o `Turn-by-Turn`.
 enum RsInstrumentsRightPanel {
   gForces,
-  miniMap;
+  miniMap,
+  turnByTurn;
 
   static RsInstrumentsRightPanel fromName(String? raw) {
     return RsInstrumentsRightPanel.values.firstWhere(
@@ -103,9 +105,11 @@ class RsInstrumentsRightPanelNotifier
   }
 
   Future<void> toggle() => setPanel(
-        state == RsInstrumentsRightPanel.gForces
-            ? RsInstrumentsRightPanel.miniMap
-            : RsInstrumentsRightPanel.gForces,
+        switch (state) {
+          RsInstrumentsRightPanel.gForces => RsInstrumentsRightPanel.miniMap,
+          RsInstrumentsRightPanel.miniMap => RsInstrumentsRightPanel.turnByTurn,
+          RsInstrumentsRightPanel.turnByTurn => RsInstrumentsRightPanel.gForces,
+        },
       );
 }
 
@@ -1287,9 +1291,13 @@ class _RsInstrumentsTab extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  rightPanelMode == RsInstrumentsRightPanel.miniMap
-                      ? l10n.pick('MINI MAPA GPS', 'GPS MINI MAP')
-                      : l10n.pick('FUERZAS G', 'G FORCES'),
+                  switch (rightPanelMode) {
+                    RsInstrumentsRightPanel.miniMap =>
+                      l10n.pick('MINI MAPA GPS', 'GPS MINI MAP'),
+                    RsInstrumentsRightPanel.turnByTurn => 'TURN-BY-TURN',
+                    RsInstrumentsRightPanel.gForces =>
+                      l10n.pick('FUERZAS G', 'G FORCES'),
+                  },
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.rsMatrixStyle(fontSize: 16, color: retro.ink),
@@ -1297,6 +1305,7 @@ class _RsInstrumentsTab extends ConsumerWidget {
               ),
               const SizedBox(width: 6),
               InkWell(
+                key: const ValueKey<String>('rs_right_panel_swap_button'),
                 onTap: () {
                   ref.read(tactileSoundProvider.notifier).playTap();
                   ref.read(rsInstrumentsRightPanelProvider.notifier).toggle();
@@ -1320,9 +1329,12 @@ class _RsInstrumentsTab extends ConsumerWidget {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        rightPanelMode == RsInstrumentsRightPanel.miniMap
-                            ? 'G'
-                            : l10n.pick('MAPA', 'MAP'),
+                        switch (rightPanelMode) {
+                          RsInstrumentsRightPanel.gForces =>
+                            l10n.pick('MAPA', 'MAP'),
+                          RsInstrumentsRightPanel.miniMap => 'TBT',
+                          RsInstrumentsRightPanel.turnByTurn => 'G',
+                        },
                         style: AppTheme.rsMatrixStyle(
                           fontSize: 11,
                           color: retro.inverseFg,
@@ -1338,6 +1350,13 @@ class _RsInstrumentsTab extends ConsumerWidget {
           if (rightPanelMode == RsInstrumentsRightPanel.miniMap)
             const Expanded(
               child: TrackMapScreen(isMiniLiveMap: true),
+            )
+          else if (rightPanelMode == RsInstrumentsRightPanel.turnByTurn)
+            const Expanded(
+              child: AaAnimatedTurnByTurnView(
+                compact: true,
+                showOpenHeadunitButton: false,
+              ),
             )
           else ...[
             Expanded(

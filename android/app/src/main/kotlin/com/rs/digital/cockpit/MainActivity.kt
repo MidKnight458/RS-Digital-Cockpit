@@ -1881,11 +1881,14 @@ class MainActivity : FlutterFragmentActivity() {
     private fun playPcmSonification(pcm: ShortArray, sampleRate: Int, totalMs: Long) {
         var track: AudioTrack? = null
         try {
+            // Usar USAGE_MEDIA + CONTENT_TYPE_MUSIC mezcla el clic táctil directamente
+            // sobre el bus multimedia de AudioFlinger sin solicitar AudioFocus ni disparar
+            // el ducking/silenciamiento del MCU o de Android Auto (Open Headunit).
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
                 .setAudioFormat(

@@ -153,6 +153,12 @@ enum CockpitCardType {
     'Vista de navegación en vivo centrada en el vehículo.',
     Icons.map_rounded,
   ),
+  turnByTurn(
+    'turn_by_turn',
+    'Navegación Turn-by-Turn',
+    'Flechas animadas, metros y próxima maniobra en vivo desde Android Auto (Open Headunit).',
+    Icons.turn_right_rounded,
+  ),
   mediaControl(
     'media_control',
     'Control Multimedia',
@@ -202,6 +208,8 @@ enum CockpitCardType {
         CockpitCardType.gForce =>
           l10n.pick('Monitor Fuerzas G', 'G-Force Monitor'),
         CockpitCardType.miniMap => l10n.pick('Mini Mapa GPS', 'GPS Mini Map'),
+        CockpitCardType.turnByTurn =>
+          l10n.pick('Navegación Turn-by-Turn', 'Turn-by-Turn Nav'),
         CockpitCardType.mediaControl =>
           l10n.pick('Control Multimedia', 'Media Control'),
         CockpitCardType.obdLiveMetrics =>
@@ -221,6 +229,10 @@ enum CockpitCardType {
         CockpitCardType.miniMap => l10n.pick(
             'Vista de navegación en vivo centrada en el vehículo.',
             'Live navigation view centered on your vehicle.',
+          ),
+        CockpitCardType.turnByTurn => l10n.pick(
+            'Flechas animadas, metros y próxima maniobra en vivo desde Android Auto (Open Headunit).',
+            'Animated directional arrows, live distance and maneuver from Android Auto (Open Headunit).',
           ),
         CockpitCardType.mediaControl => l10n.pick(
             'Carátula, pista activa, transporte y volumen rápido directo en el Cockpit.',
@@ -281,6 +293,11 @@ class CockpitLayoutConfig {
   static const CockpitLayoutConfig navigationMedia = CockpitLayoutConfig(
     topSideCard: CockpitCardType.mediaControl,
     bottomSideCard: CockpitCardType.miniMap,
+  );
+
+  static const CockpitLayoutConfig turnByTurnMedia = CockpitLayoutConfig(
+    topSideCard: CockpitCardType.mediaControl,
+    bottomSideCard: CockpitCardType.turnByTurn,
   );
 
   static const CockpitLayoutConfig telemetryFocus = CockpitLayoutConfig(

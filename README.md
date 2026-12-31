@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.15.0-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.16.0-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -42,13 +42,13 @@
 - **Control de volumen multi-backend con detección automática**: soporta estrategias `Automático`, `Estándar Android (Silencioso)`, `Pantalla Automotriz (MCU / Híbrido)` compatible con buses FYT (`com.syu.ms`), `CarAudioManager` y teclas físicas SWC, así como `Panel del Sistema` nativo.
 - **Flexibilidad en cabina**: permite ocultar la barra de volumen desde Ajustes si una unidad principal gestiona el audio únicamente por hardware, e incluye botón `ATT` para atenuar el volumen un **75 %** y restaurar el nivel anterior con un toque.
 
-### `A. AUTO`: Integración externa con Open Headunit (Android Auto)
+### `A. AUTO`: Turn-by-Turn Animado con Open Headunit (Android Auto)
 
-- **Sin inflar el APK ni afectar la licencia**: se integra mediante el contrato oficial de **Open Headunit** (`com.andrerinas.headunitrevived`) instalado como app independiente, sin incrustar su código AGPL-3.0 ni competir por USB Host / `MediaCodec` en el mismo proceso.
-- **Control remoto oficial (`AutomationReceiver`)**: muestra estado de sesión en vivo (`SESSION_STATE`: `connecting`, `connected`, `projecting`, `disconnected`, `failed`), transporte (`USB`/`WI-FI`/`SELF`), tiempo activo y aviso si detecta ZLink instalado; incluye acciones rápidas para abrir proyección, pantalla dividida, armar Wi-Fi / Native AA, comprobar USB, iniciar Self-Mode, reiniciar audio, desconectar, detener servicio y guardar un destino IP / MAC / nombre.
-- **HUD Turn-by-Turn en Cockpit (`NAVIGATION_UPDATE`)**: franja compacta sobre RS Modern y R.S. Monitor con icono de maniobra, distancia, calle, ETA y distancia restante (al tocar eleva la proyección y permite descartar). Requiere activar *Compartir navegación con apps* en la compilación GitHub de Open Headunit.
-- **Sincronización automática y Multimedia**: envía el modo día/noche (`day`/`night`/`auto`) al cambiar el tema de RS Digital Cockpit y habilita el puente `ACTION_MEDIA_KEYPRESS` cuando no hay `MediaController` primario, aprovechando el `MediaSessionCompat` publicado por Open Headunit.
-- **Personalización en Ajustes -> Audio y Car Launcher**: permite mostrar/ocultar la pestaña `A. AUTO`, el HUD Turn-by-Turn, la sincronización día/noche, el inicio en pantalla dividida y el puente de teclas multimedia.
+- **Vista dedicada con flechas vectoriales animadas (`AaAnimatedTurnByTurnView`)**: diseñada exclusivamente para navegación Turn-by-Turn (flechas de dirección, glorietas con número de salida, cambios de carril, salidas, vueltas en U, contador animado de metros/km, barra de aproximación, calle, acción, destino y ETA), con trazo redondeado en **RS Modern** y estilo matricial recto en **R.S. Monitor**.
+- **Tarjeta intercambiable en Cockpit**: disponible como `CockpitCardType.turnByTurn` en **RS Modern** (preset *Turn-by-Turn + Música* y botón rápido de intercambio con Mini Mapa, Fuerzas G, Multimedia, etc.) y en el selector derecho de **R.S. Monitor** (`Fuerzas G` -> `Mini Mapa` -> `Turn-by-Turn`).
+- **Banner superior inteligente**: `AaTurnByTurnBanner` muestra la maniobra animada en otras pestañas y se oculta automáticamente cuando `A. AUTO` o la tarjeta Turn-by-Turn ya están visibles en pantalla.
+- **Integración limpia y sin ducking de audio**: usa `SESSION_STATE`, `NAVIGATION_UPDATE`, `ACTION_RAISE_PROJECTION`, sincronización automática día/noche (`day`/`night`/`auto`) y puente `ACTION_MEDIA_KEYPRESS` con Open Headunit (`com.andrerinas.headunitrevived`) sin incrustar código AGPL-3.0. Los sonidos táctiles de RS Digital Cockpit se mezclan con `USAGE_MEDIA` + `CONTENT_TYPE_MUSIC` sin pedir `AudioFocus`, evitando silenciar la música de Android Auto.
+- **Personalización en Ajustes -> Audio y Car Launcher**: permite mostrar/ocultar la pestaña `A. AUTO`, el banner superior Turn-by-Turn, la sincronización día/noche, el inicio en pantalla dividida y el puente de teclas multimedia.
 
 ### `TRACK`: Mapa GPS, Lugares Cercanos y Cronómetro
 
@@ -207,7 +207,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (72 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, integración Open Headunit/Android Auto y HUD Turn-by-Turn, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (74 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, auto-reset de viaje, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Audio/Táctil, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

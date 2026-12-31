@@ -5,6 +5,7 @@ import '../../../core/l10n/app_l10n.dart';
 import '../../../core/launcher/car_launcher_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../android_auto/widgets/aa_animated_tbt_widget.dart';
 import '../../cloud_sync_fcm/fcm_notification_service.dart';
 import '../../map_track/track_map_screen.dart';
 import '../../multimedia/multimedia_hub_screen.dart';
@@ -38,6 +39,9 @@ class CockpitModularCardSlot extends StatelessWidget {
           onRequestChangeCard: () => showCockpitLayoutCustomizerSheet(context),
         ),
       CockpitCardType.miniMap => const TrackMapScreen(isMiniLiveMap: true),
+      CockpitCardType.turnByTurn => CockpitTurnByTurnCard(
+          onRequestChangeCard: () => showCockpitLayoutCustomizerSheet(context),
+        ),
       CockpitCardType.mediaControl => const CockpitMediaMiniCard(),
       CockpitCardType.obdLiveMetrics => CockpitObdMetricsCard(
           onOpenEngineGauges: onSwitchToEngineGauges,
@@ -259,6 +263,15 @@ class CockpitLayoutEditorPanel extends ConsumerWidget {
               isDark: isDark,
               onTap: () => notifier.applyCockpitPreset(
                 CockpitLayoutConfig.navigationMedia,
+              ),
+            ),
+            _PresetActionChip(
+              label: l10n.pick('Turn-by-Turn + Música', 'Turn-by-Turn + Media'),
+              selected: layout == CockpitLayoutConfig.turnByTurnMedia,
+              primary: primary,
+              isDark: isDark,
+              onTap: () => notifier.applyCockpitPreset(
+                CockpitLayoutConfig.turnByTurnMedia,
               ),
             ),
             _PresetActionChip(
@@ -1239,6 +1252,80 @@ class CockpitQuickAppsCard extends ConsumerWidget {
                         },
                       ),
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta modular de navegación **Turn-by-Turn** animada para la columna lateral del Cockpit.
+class CockpitTurnByTurnCard extends StatelessWidget {
+  final VoidCallback? onRequestChangeCard;
+
+  const CockpitTurnByTurnCard({
+    super.key,
+    this.onRequestChangeCard,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.turn_right_rounded, size: 17, color: primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'TURN-BY-TURN',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.renaultSportHeaderStyle(
+                      fontSize: 12.5,
+                      color: primary,
+                    ),
+                  ),
+                ),
+                if (onRequestChangeCard != null)
+                  Tooltip(
+                    message: l10n.pick(
+                      'Cambiar tarjeta (Mapa, G-Force, TBT...)',
+                      'Swap card (Map, G-Force, TBT...)',
+                    ),
+                    child: InkWell(
+                      key: const ValueKey<String>('cockpit_tbt_swap_button'),
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        TactileSoundHook.playTap();
+                        onRequestChangeCard!();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.swap_horiz_rounded,
+                          size: 17,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Expanded(
+              child: AaAnimatedTurnByTurnView(
+                compact: true,
+                showOpenHeadunitButton: false,
+              ),
             ),
           ],
         ),

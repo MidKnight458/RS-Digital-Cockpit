@@ -2364,14 +2364,14 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     l10n.pick(
-                      'Mostrar pestaña A. AUTO en la barra inferior',
-                      'Show A. AUTO tab in bottom bar',
+                      'Mostrar pestaña A. AUTO (Turn-by-Turn)',
+                      'Show A. AUTO tab (Turn-by-Turn)',
                     ),
                   ),
                   subtitle: Text(
                     l10n.pick(
-                      'Acceso directo al panel de control externo de Open Headunit.',
-                      'Direct shortcut to the external Open Headunit control hub.',
+                      'Vista dedicada con flechas animadas, metros y próxima maniobra desde Open Headunit.',
+                      'Dedicated view with animated arrows, distance and next maneuver from Open Headunit.',
                     ),
                     style: const TextStyle(fontSize: 12),
                   ),
@@ -2388,14 +2388,14 @@ class _AudioLauncherSettingsSection extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     l10n.pick(
-                      'HUD Turn-by-Turn en Cockpit',
-                      'Turn-by-Turn HUD in Cockpit',
+                      'Banner superior Turn-by-Turn',
+                      'Top Turn-by-Turn banner',
                     ),
                   ),
                   subtitle: Text(
                     l10n.pick(
-                      'Muestra la siguiente maniobra recibida desde Open Headunit (requiere activar compartir navegación en su menú).',
-                      'Shows the next maneuver broadcast by Open Headunit (enable Share navigation in its settings).',
+                      'Se oculta automáticamente cuando la pestaña A. AUTO o la tarjeta Turn-by-Turn ya están en pantalla.',
+                      'Auto-hides whenever the A. AUTO tab or Turn-by-Turn Cockpit card is already visible.',
                     ),
                     style: const TextStyle(fontSize: 12),
                   ),

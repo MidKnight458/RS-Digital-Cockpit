@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/theme_provider.dart';
 import '../../cockpit_dashboard/widgets/launcher_dock_widget.dart';
+import '../../rs_monitor/screens/rs_monitor_workspace.dart';
 import '../../rs_monitor/services/tactile_sound_service.dart';
+import '../../settings/models/app_settings_models.dart';
 import '../../settings/providers/app_settings_provider.dart';
+import '../models/open_headunit_models.dart';
 import '../providers/open_headunit_provider.dart';
+import 'aa_animated_tbt_widget.dart';
 
-/// Franja compacta Turn-by-Turn alimentada por `NAVIGATION_UPDATE` de Open Headunit.
+/// Franja compacta animada Turn-by-Turn alimentada por `NAVIGATION_UPDATE` de Open Headunit.
+/// Se oculta automáticamente cuando la vista o tarjeta Turn-by-Turn ya está visible.
 class AaTurnByTurnBanner extends ConsumerWidget {
   const AaTurnByTurnBanner({super.key});
 
@@ -17,24 +23,40 @@ class AaTurnByTurnBanner extends ConsumerWidget {
     final showHud = ref.watch(
       appSettingsProvider.select((s) => s.openHeadunit.showTurnByTurnHud),
     );
+    final cockpitLayout = ref.watch(
+      appSettingsProvider.select((s) => s.cockpitLayout),
+    );
+    final reduceGpuEffects = ref.watch(
+      appSettingsProvider.select((s) => s.effectiveDisableHeavyEffects),
+    );
+    final uiStyle = ref.watch(cockpitUiStyleProvider);
+    final rsRightPanel = ref.watch(rsInstrumentsRightPanelProvider);
     final activeTab = ref.watch(cockpitTabProvider);
     final ohuState = ref.watch(openHeadunitProvider);
     final nav = ohuState.navigation;
 
+    final tbtAlreadyOnScreen = activeTab == CockpitSectionTab.androidAuto ||
+        (activeTab == CockpitSectionTab.cockpitHud &&
+            (uiStyle.isRetroRs
+                ? rsRightPanel == RsInstrumentsRightPanel.turnByTurn
+                : cockpitLayout.containsCard(CockpitCardType.turnByTurn)));
+
     if (!showHud ||
         !nav.hasActiveGuidance ||
         ohuState.navBannerDismissed ||
-        activeTab == CockpitSectionTab.androidAuto) {
+        tbtAlreadyOnScreen) {
       return const SizedBox.shrink();
     }
 
     final retro = RsRetroPalette.maybeOf(context);
     final theme = Theme.of(context);
-    final primary = retro?.accent ?? theme.colorScheme.primary;
+    final isUrgent = nav.distanceMeters >= 0 && nav.distanceMeters <= 150;
+    final primary = isUrgent
+        ? (retro?.accent ?? RenaultSportPalette.revLimiterRed)
+        : (retro?.accent ?? theme.colorScheme.primary);
     final isDark = theme.brightness == Brightness.dark;
     final isWide = MediaQuery.sizeOf(context).width >= 640;
 
-    final nextDist = nav.formattedNextDistance;
     final totalDist = nav.formattedTotalDistance;
     final remainingTime = nav.formattedRemainingTime;
     final primaryTitle = nav.road.isNotEmpty
@@ -51,7 +73,8 @@ class AaTurnByTurnBanner extends ConsumerWidget {
     final bgColor = retro != null
         ? retro.panel
         : (isDark ? const Color(0xFF161C24) : primary.withValues(alpha: 0.08));
-    final borderColor = retro?.ink ?? primary.withValues(alpha: 0.55);
+    final borderColor =
+        isUrgent ? primary : (retro?.ink ?? primary.withValues(alpha: 0.55));
     final inkColor = retro?.ink ?? theme.colorScheme.onSurface;
     final mutedColor = retro?.muted ?? RenaultSportPalette.subtleText(context);
 
@@ -75,18 +98,18 @@ class AaTurnByTurnBanner extends ConsumerWidget {
             ref.read(openHeadunitProvider.notifier).raiseProjection();
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 46),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                       color: retro != null
                           ? retro.inverseBg
-                          : primary.withValues(alpha: 0.18),
+                          : primary.withValues(alpha: 0.16),
                       borderRadius: retro != null
                           ? BorderRadius.zero
                           : BorderRadius.circular(8),
@@ -95,26 +118,46 @@ class AaTurnByTurnBanner extends ConsumerWidget {
                           : null,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(
-                      nav.maneuverIcon,
-                      size: 20,
+                    child: AaAnimatedManeuverArrow(
+                      nextEventType: nav.nextEventType,
+                      turnSide: nav.turnSide,
+                      turnNumber: nav.turnNumber,
+                      active: true,
+                      urgent: isUrgent,
+                      size: 28,
                       color: retro != null ? retro.inverseFg : primary,
+                      secondaryColor: retro != null
+                          ? retro.inverseFg.withValues(alpha: 0.35)
+                          : primary.withValues(alpha: 0.30),
+                      isRetro: retro != null,
+                      reduceGpuEffects: reduceGpuEffects,
                     ),
                   ),
                   const SizedBox(width: 10),
-                  if (nextDist.isNotEmpty) ...[
-                    Text(
-                      retro != null ? nextDist.toUpperCase() : nextDist,
-                      style: retro != null
-                          ? AppTheme.rsMatrixStyle(
-                              fontSize: 15,
-                              color: retro.ink,
-                            )
-                          : AppTheme.telemetryNumericStyle(
-                              fontSize: 15,
-                              color: primary,
-                              fontWeight: FontWeight.w800,
-                            ),
+                  if (nav.distanceMeters >= 0) ...[
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: nav.distanceMeters.toDouble()),
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, val, __) {
+                        final formatted =
+                            OpenHeadunitNavGuidance.formatDistance(
+                          val.round(),
+                        );
+                        return Text(
+                          retro != null ? formatted.toUpperCase() : formatted,
+                          style: retro != null
+                              ? AppTheme.rsMatrixStyle(
+                                  fontSize: 15,
+                                  color: isUrgent ? retro.accent : retro.ink,
+                                )
+                              : AppTheme.telemetryNumericStyle(
+                                  fontSize: 15,
+                                  color: primary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                        );
+                      },
                     ),
                     const SizedBox(width: 10),
                   ],

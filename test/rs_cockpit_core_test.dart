@@ -13,11 +13,13 @@ import 'package:clio_rs_172_cockpit_telemetry_hub/core/theme/theme_provider.dart
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/models/open_headunit_models.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/providers/open_headunit_provider.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/screens/android_auto_hub_screen.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_animated_tbt_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/android_auto/widgets/aa_turn_by_turn_banner.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/auth_profile/models/pilot_profile.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cloud_sync_fcm/fcm_notification_service.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/cockpit_dashboard_screen.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/cabin_apps_drawer_sheet.dart';
+import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/cockpit_modular_cards.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/cockpit_dashboard/widgets/launcher_dock_widget.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/map_track/map_providers.dart';
 import 'package:clio_rs_172_cockpit_telemetry_hub/features/multimedia/multimedia_hub_screen.dart';
@@ -1297,7 +1299,7 @@ void main() {
     });
 
     test(
-        'rsInstrumentsRightPanelProvider alterna y persiste gForces <-> miniMap',
+        'rsInstrumentsRightPanelProvider alterna y persiste gForces -> miniMap -> turnByTurn -> gForces',
         () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final container = ProviderContainer();
@@ -1315,6 +1317,16 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('rs_monitor_right_panel_v1'), equals('miniMap'));
+
+      await container.read(rsInstrumentsRightPanelProvider.notifier).toggle();
+      expect(
+        container.read(rsInstrumentsRightPanelProvider),
+        equals(RsInstrumentsRightPanel.turnByTurn),
+      );
+      expect(
+        prefs.getString('rs_monitor_right_panel_v1'),
+        equals('turnByTurn'),
+      );
 
       await container.read(rsInstrumentsRightPanelProvider.notifier).toggle();
       expect(
@@ -3932,7 +3944,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
 
-        // Instalado en espera + aviso ZLink
+        // Instalado en espera (vista TBT simplificada)
         installed = true;
         zlink = true;
         sessionState = 'disconnected';
@@ -3944,13 +3956,10 @@ void main() {
           find.byKey(const ValueKey<String>('ohu_raise_or_open_button')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey<String>('ohu_wireless_button')),
-          findsOneWidget,
-        );
+        expect(find.byType(AaAnimatedManeuverArrow), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Proyectando
+        // Proyectando con maniobra Turn-by-Turn animada activa
         sessionState = 'projecting';
         container.read(openHeadunitProvider.notifier).ingestSessionMap(
           <String, dynamic>{
@@ -3960,17 +3969,232 @@ void main() {
             'receivedAtMs': 9000,
           },
         );
-        await tester.pump(const Duration(milliseconds: 100));
+        container.read(openHeadunitProvider.notifier).ingestNavigationMap(
+          <String, dynamic>{
+            'distance_meters': 120,
+            'road': 'Av. Patria',
+            'action_text': 'Gira a la derecha',
+            'turn_side': 2,
+            'next_event_type': 4,
+            'total_distance_meters': 3100,
+            'total_time_seconds': 420,
+            'estimated_arrival': '19:12',
+            'receivedAtMs': 9500,
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 450));
         expect(
-          find.byKey(const ValueKey<String>('ohu_disconnect_button')),
+          find.text(isRetro ? 'AV. PATRIA' : 'Av. Patria'),
           findsOneWidget,
         );
+        expect(find.byType(AaAnimatedManeuverArrow), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
         disposed = true;
         container.dispose();
       }
+    });
+
+    testWidgets(
+        'CockpitCardType.turnByTurn serializa y CockpitTurnByTurnCard renderiza maniobra animada sin overflow en RS Modern y R.S. Monitor',
+        (WidgetTester tester) async {
+      const preset = CockpitLayoutConfig.turnByTurnMedia;
+      final roundtrip = CockpitLayoutConfig.fromJson(preset.toJson());
+      expect(roundtrip.topSideCard, equals(CockpitCardType.mediaControl));
+      expect(roundtrip.bottomSideCard, equals(CockpitCardType.turnByTurn));
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{
+              'state': 'projecting',
+              'transport': 'wifi',
+              'uptime_ms': 10000,
+              'receivedAtMs': 1000,
+            },
+            'navigation': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      tester.view.physicalSize = const Size(800, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final isRetro in <bool>[false, true]) {
+        final theme =
+            isRetro ? AppTheme.rsMonitorTheme : AppTheme.nightStageTheme;
+        final container = ProviderContainer();
+        var disposed = false;
+        addTearDown(() {
+          if (!disposed) container.dispose();
+        });
+        var swapped = false;
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 220,
+                    height: 200,
+                    child: isRetro
+                        ? const AaAnimatedTurnByTurnView(
+                            compact: true,
+                            showOpenHeadunitButton: false,
+                          )
+                        : CockpitTurnByTurnCard(
+                            onRequestChangeCard: () => swapped = true,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await container
+            .read(openHeadunitProvider.notifier)
+            .refreshStatus(queryLiveState: false);
+        container.read(openHeadunitProvider.notifier).ingestNavigationMap(
+          <String, dynamic>{
+            'distance_meters': 240,
+            'road': 'Glorieta Minerva',
+            'action_text': '2da salida',
+            'turn_side': 2,
+            'next_event_type': 13,
+            'turn_number': 2,
+            'total_distance_meters': 6500,
+            'total_time_seconds': 660,
+            'receivedAtMs': 7000,
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 450));
+
+        expect(find.byType(AaAnimatedManeuverArrow), findsOneWidget);
+        expect(
+          find.text(isRetro ? 'GLORIETA MINERVA' : 'Glorieta Minerva'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        if (!isRetro) {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('cockpit_tbt_swap_button')),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(swapped, isTrue);
+        }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        disposed = true;
+        container.dispose();
+      }
+    });
+
+    testWidgets(
+        'AaTurnByTurnBanner se oculta automaticamente cuando la tarjeta TBT ya esta visible en Cockpit',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      const channel = MethodChannel('com.rs.digital.cockpit/open_headunit');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getStatus') {
+          return <String, dynamic>{
+            'installed': true,
+            'versionName': '4.3.0-beta1',
+            'zlinkDetected': false,
+            'session': <String, dynamic>{},
+            'navigation': <String, dynamic>{},
+          };
+        }
+        if (call.method == 'setMediaKeyBridgeEnabled') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final container = ProviderContainer();
+      var disposed = false;
+      addTearDown(() {
+        if (!disposed) container.dispose();
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.nightStageTheme,
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  AaTurnByTurnBanner(),
+                  Expanded(child: SizedBox()),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await container
+          .read(openHeadunitProvider.notifier)
+          .refreshStatus(queryLiveState: false);
+      container.read(openHeadunitProvider.notifier).ingestNavigationMap(
+        <String, dynamic>{
+          'distance_meters': 350,
+          'road': 'Av. Lopez Mateos',
+          'action_text': 'Continua recto',
+          'turn_side': 3,
+          'next_event_type': 14,
+          'receivedAtMs': 8000,
+        },
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final banner = find.byKey(const ValueKey<String>('aa_tbt_banner'));
+      expect(banner, findsOneWidget);
+
+      // En RS Modern con tarjeta turnByTurn en Cockpit -> se oculta
+      await container
+          .read(appSettingsProvider.notifier)
+          .applyCockpitPreset(CockpitLayoutConfig.turnByTurnMedia);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(banner, findsNothing);
+
+      // Al volver a R.S. Monitor con panel gForces -> reaparece; al pasar a turnByTurn -> se oculta
+      await container
+          .read(cockpitUiStyleProvider.notifier)
+          .setStyle(CockpitUiStyle.rsMonitor);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(banner, findsOneWidget);
+
+      await container
+          .read(rsInstrumentsRightPanelProvider.notifier)
+          .setPanel(RsInstrumentsRightPanel.turnByTurn);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(banner, findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      disposed = true;
+      container.dispose();
     });
 
     testWidgets(
