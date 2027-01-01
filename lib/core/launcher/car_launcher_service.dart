@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../features/settings/providers/app_settings_provider.dart';
 
 /// Aplicación o actividad lanzable en Android para el Car Launcher y accesos rápidos.
 class InstalledCabinApp {
@@ -174,12 +175,14 @@ class CabinLauncherState {
   final List<String> recentAppKeys;
   final List<InstalledCabinApp> installedApps;
   final bool isLoadingApps;
+  final bool hasFullInstalledAppsCatalog;
 
   const CabinLauncherState({
     this.favoritePackages = const <String>[],
     this.recentAppKeys = const <String>[],
     this.installedApps = const <InstalledCabinApp>[],
     this.isLoadingApps = false,
+    this.hasFullInstalledAppsCatalog = false,
   });
 
   InstalledCabinApp? findInstalledByKey(String? key) {
@@ -226,12 +229,15 @@ class CabinLauncherState {
     List<String>? recentAppKeys,
     List<InstalledCabinApp>? installedApps,
     bool? isLoadingApps,
+    bool? hasFullInstalledAppsCatalog,
   }) {
     return CabinLauncherState(
       favoritePackages: favoritePackages ?? this.favoritePackages,
       recentAppKeys: recentAppKeys ?? this.recentAppKeys,
       installedApps: installedApps ?? this.installedApps,
       isLoadingApps: isLoadingApps ?? this.isLoadingApps,
+      hasFullInstalledAppsCatalog:
+          hasFullInstalledAppsCatalog ?? this.hasFullInstalledAppsCatalog,
     );
   }
 }
@@ -241,11 +247,29 @@ class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
   static const int maxRecentApps = 6;
   static const String _prefFavoritesKey = 'rs_cabin_favorite_apps_v2';
   static const String _prefRecentKey = 'rs_cabin_recent_apps_v1';
+  int _activeCatalogConsumers = 0;
 
   @override
   CabinLauncherState build() {
     _loadSavedFavorites();
     return const CabinLauncherState();
+  }
+
+  /// Marca que un selector/cajón de apps está abierto para no podar el catálogo mientras tanto.
+  void beginCatalogSession() {
+    _activeCatalogConsumers++;
+  }
+
+  /// Libera la sesión de selector/cajón y poda iconos no esenciales cuando no queden consumidores.
+  void endCatalogSession({
+    Iterable<String> extraKeepKeys = const <String>[],
+  }) {
+    if (_activeCatalogConsumers > 0) {
+      _activeCatalogConsumers--;
+    }
+    if (_activeCatalogConsumers == 0) {
+      pruneNonEssentialInstalledApps(extraKeepKeys: extraKeepKeys);
+    }
   }
 
   Future<void> _loadSavedFavorites() async {
@@ -261,6 +285,7 @@ class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
         if ((savedFavs != null && savedFavs.isNotEmpty) ||
             (savedRecent != null && savedRecent.isNotEmpty)) {
           await loadInstalledApps();
+          pruneNonEssentialInstalledApps();
         }
       }
     } catch (_) {}
@@ -268,7 +293,11 @@ class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
 
   Future<void> loadInstalledApps({bool forceRefresh = false}) async {
     if (state.isLoadingApps) return;
-    if (state.installedApps.isNotEmpty && !forceRefresh) return;
+    if (state.hasFullInstalledAppsCatalog &&
+        state.installedApps.isNotEmpty &&
+        !forceRefresh) {
+      return;
+    }
 
     state = state.copyWith(isLoadingApps: true);
     final apps =
@@ -276,6 +305,42 @@ class CabinLauncherNotifier extends Notifier<CabinLauncherState> {
     state = state.copyWith(
       installedApps: apps,
       isLoadingApps: false,
+      hasFullInstalledAppsCatalog: true,
+    );
+  }
+
+  /// Libera iconos PNG en RAM de apps que no están en favoritos, recientes ni DSP.
+  void pruneNonEssentialInstalledApps({
+    Iterable<String> extraKeepKeys = const <String>[],
+    bool force = false,
+  }) {
+    if (_activeCatalogConsumers > 0 && !force) return;
+    if (state.installedApps.isEmpty) {
+      if (state.hasFullInstalledAppsCatalog) {
+        state = state.copyWith(hasFullInstalledAppsCatalog: false);
+      }
+      return;
+    }
+    final keepKeys = <String>{
+      ...state.favoritePackages,
+      ...state.recentAppKeys,
+      ...extraKeepKeys,
+    };
+    try {
+      final dspKey = ref.read(appSettingsProvider).multimediaDspShortcut.appKey;
+      if (dspKey.isNotEmpty) {
+        keepKeys.add(dspKey);
+      }
+    } catch (_) {}
+
+    final kept = keepKeys.isEmpty
+        ? const <InstalledCabinApp>[]
+        : state.installedApps
+            .where((app) => keepKeys.any(app.matchesStoredKey))
+            .toList(growable: false);
+    state = state.copyWith(
+      installedApps: kept,
+      hasFullInstalledAppsCatalog: false,
     );
   }
 

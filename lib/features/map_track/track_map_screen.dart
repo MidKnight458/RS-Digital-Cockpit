@@ -343,21 +343,15 @@ class TrackMapScreen extends ConsumerWidget {
         children: [
           Listener(
             onPointerMove: (_) => mapNotifier.pauseTrackMapFollow(),
-            child: GoogleMap(
-              initialCameraPosition: CameraPosition(
-                target: mapState.currentGpsPosition,
-                zoom: 16.2,
-              ),
-              style: isDark ? _darkMapStyleJson : null,
+            child: _ManagedFullTrackMapHost(
+              initialPosition: mapState.currentGpsPosition,
+              mapStyleJson: isDark ? _darkMapStyleJson : null,
               onMapCreated: mapNotifier.attachFullTrackMapController,
+              onDisposeMap: mapNotifier.detachFullTrackMapController,
               markers: markers,
               circles: circles,
               polylines: polylines,
               myLocationEnabled: mapState.hasRealGpsFix,
-              myLocationButtonEnabled: false,
-              zoomControlsEnabled: true,
-              compassEnabled: true,
-              mapToolbarEnabled: false,
             ),
           ),
 
@@ -1343,6 +1337,60 @@ class _ManagedMiniMapHostState extends State<_ManagedMiniMapHost> {
       compassEnabled: false,
       mapToolbarEnabled: false,
       buildingsEnabled: !widget.miniMap2dLite,
+    );
+  }
+}
+
+class _ManagedFullTrackMapHost extends StatefulWidget {
+  final LatLng initialPosition;
+  final String? mapStyleJson;
+  final void Function(GoogleMapController controller) onMapCreated;
+  final VoidCallback onDisposeMap;
+  final Set<Marker> markers;
+  final Set<Circle> circles;
+  final Set<Polyline> polylines;
+  final bool myLocationEnabled;
+
+  const _ManagedFullTrackMapHost({
+    required this.initialPosition,
+    required this.mapStyleJson,
+    required this.onMapCreated,
+    required this.onDisposeMap,
+    required this.markers,
+    required this.circles,
+    required this.polylines,
+    required this.myLocationEnabled,
+  });
+
+  @override
+  State<_ManagedFullTrackMapHost> createState() =>
+      _ManagedFullTrackMapHostState();
+}
+
+class _ManagedFullTrackMapHostState extends State<_ManagedFullTrackMapHost> {
+  @override
+  void dispose() {
+    widget.onDisposeMap();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GoogleMap(
+      initialCameraPosition: CameraPosition(
+        target: widget.initialPosition,
+        zoom: 16.2,
+      ),
+      style: widget.mapStyleJson,
+      onMapCreated: widget.onMapCreated,
+      markers: widget.markers,
+      circles: widget.circles,
+      polylines: widget.polylines,
+      myLocationEnabled: widget.myLocationEnabled,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: true,
+      compassEnabled: true,
+      mapToolbarEnabled: false,
     );
   }
 }

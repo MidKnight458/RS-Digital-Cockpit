@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5250,6 +5252,239 @@ void main() {
         equals(ObdLinkStatus.connectedEcuReady),
       );
       await notifier.cancelConnecting();
+    });
+
+    test(
+        'MultimediaHubNotifier preserva identidad de Uint8List cuando artworkUnchanged es true y limpia al cambiar pista',
+        () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(multimediaHubProvider.notifier);
+      final initialBytes = Uint8List.fromList(<int>[1, 2, 3, 4, 5]);
+      notifier.applyMediaSessionMapForTest(<String, dynamic>{
+        'hasPermission': true,
+        'hasActiveSession': true,
+        'title': 'Track A',
+        'artist': 'Artist A',
+        'album': 'Album A',
+        'artworkKey': 'pkg|Track A|Artist A|Album A|',
+        'artworkUnchanged': false,
+        'albumArtBytes': initialBytes,
+      });
+
+      final afterFirst = container.read(multimediaHubProvider);
+      expect(identical(afterFirst.albumArtBytes, initialBytes), isTrue);
+      expect(afterFirst.artworkKey, equals('pkg|Track A|Artist A|Album A|'));
+
+      notifier.applyMediaSessionMapForTest(<String, dynamic>{
+        'hasPermission': true,
+        'hasActiveSession': true,
+        'title': 'Track A',
+        'artist': 'Artist A',
+        'album': 'Album A',
+        'positionMs': 4000,
+        'artworkKey': 'pkg|Track A|Artist A|Album A|',
+        'artworkUnchanged': true,
+        'albumArtBytes': null,
+      });
+
+      final afterDelta = container.read(multimediaHubProvider);
+      expect(identical(afterDelta.albumArtBytes, initialBytes), isTrue);
+      expect(afterDelta.positionMs, equals(4000));
+
+      notifier.applyMediaSessionMapForTest(<String, dynamic>{
+        'hasPermission': true,
+        'hasActiveSession': true,
+        'title': 'Track B',
+        'artist': 'Artist B',
+        'album': 'Album B',
+        'artworkKey': 'pkg|Track B|Artist B|Album B|',
+        'artworkUnchanged': false,
+        'albumArtBytes': null,
+      });
+
+      final afterChange = container.read(multimediaHubProvider);
+      expect(afterChange.albumArtBytes, isNull);
+      expect(afterChange.artworkKey, equals('pkg|Track B|Artist B|Album B|'));
+    });
+
+    test(
+        'CabinLauncherNotifier.pruneNonEssentialInstalledApps conserva favoritos, recientes y DSP y permite recargar',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      var loadCalls = 0;
+      const launcherChannel =
+          MethodChannel('com.renaultsport.clio172/launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(launcherChannel, (call) async {
+        if (call.method == 'getInstalledLaunchableApps') {
+          loadCalls++;
+          return <Map<String, dynamic>>[
+            <String, dynamic>{
+              'packageName': 'com.fav.app',
+              'activityName': 'Main',
+              'label': 'Fav App',
+              'iconBytes': Uint8List.fromList(<int>[1, 2, 3]),
+            },
+            <String, dynamic>{
+              'packageName': 'com.recent.app',
+              'activityName': 'Main',
+              'label': 'Recent App',
+              'iconBytes': Uint8List.fromList(<int>[4, 5, 6]),
+            },
+            <String, dynamic>{
+              'packageName': 'com.dsp.eq',
+              'activityName': 'EqActivity',
+              'label': 'DSP EQ',
+              'iconBytes': Uint8List.fromList(<int>[7, 8, 9]),
+            },
+            <String, dynamic>{
+              'packageName': 'com.unused.app',
+              'activityName': 'Main',
+              'label': 'Unused App',
+              'iconBytes': Uint8List.fromList(<int>[10, 11, 12]),
+            },
+          ];
+        }
+        return null;
+      });
+      addTearDown(
+          () => messenger.setMockMethodCallHandler(launcherChannel, null));
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container
+          .read(appSettingsProvider.notifier)
+          .setMultimediaDspShortcutApp(
+            packageName: 'com.dsp.eq',
+            activityName: 'EqActivity',
+            appLabel: 'DSP EQ',
+          );
+      final launcher = container.read(cabinLauncherProvider.notifier);
+      await launcher.toggleFavorite('com.fav.app/Main');
+      await launcher.recordRecentLaunch('com.recent.app/Main');
+      await launcher.loadInstalledApps();
+
+      expect(loadCalls, equals(1));
+      expect(container.read(cabinLauncherProvider).installedApps.length, 4);
+      expect(
+        container.read(cabinLauncherProvider).hasFullInstalledAppsCatalog,
+        isTrue,
+      );
+
+      launcher.pruneNonEssentialInstalledApps();
+      final pruned = container.read(cabinLauncherProvider);
+      expect(pruned.hasFullInstalledAppsCatalog, isFalse);
+      expect(
+        pruned.installedApps.map((a) => a.packageName).toSet(),
+        equals(<String>{'com.fav.app', 'com.recent.app', 'com.dsp.eq'}),
+      );
+
+      await launcher.loadInstalledApps();
+      expect(loadCalls, equals(2));
+      expect(container.read(cabinLauncherProvider).installedApps.length, 4);
+      expect(
+        container.read(cabinLauncherProvider).hasFullInstalledAppsCatalog,
+        isTrue,
+      );
+    });
+
+    test('TrackMapTelemetryNotifier.detachFullTrackMapController es seguro',
+        () {
+      final container = ProviderContainer(
+        overrides: [
+          trackMapTelemetryProvider.overrideWith(_TestTrackMapNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(
+        () => container
+            .read(trackMapTelemetryProvider.notifier)
+            .detachFullTrackMapController(),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'parseRealtimeSpectrumEvent parsea Float64List y List<num>, acota rangos y rechaza datos invalidos',
+        () {
+      final payload = Float64List(21);
+      for (var i = 0; i < 20; i++) {
+        payload[i] = i == 0 ? -0.5 : (i == 19 ? 1.8 : i / 20.0);
+      }
+      payload[20] = 1.0;
+
+      final frame = parseRealtimeSpectrumEvent(payload);
+      expect(frame, isNotNull);
+      expect(frame!.bands.length, equals(20));
+      expect(frame.bands.first, equals(0.0));
+      expect(frame.bands.last, equals(1.0));
+      expect(frame.hasLiveSignal, isTrue);
+
+      final silent = List<num>.filled(21, 0.0);
+      final silentFrame = parseRealtimeSpectrumEvent(silent);
+      expect(silentFrame, isNotNull);
+      expect(silentFrame!.hasLiveSignal, isFalse);
+
+      expect(parseRealtimeSpectrumEvent(const <double>[0.1, 0.2]), isNull);
+      expect(parseRealtimeSpectrumEvent('invalid'), isNull);
+      final bad = List<dynamic>.filled(20, 0.5);
+      bad[5] = double.nan;
+      expect(parseRealtimeSpectrumEvent(bad), isNull);
+    });
+
+    testWidgets(
+        'MultimediaSpectrumWidget en R.S. Monitor procesa FFT en tiempo real y hace fallback ante silencio',
+        (WidgetTester tester) async {
+      final controller = StreamController<dynamic>.broadcast();
+      addTearDown(controller.close);
+      const retro = RsRetroPalette.rsMonitor;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 360,
+                child: MultimediaSpectrumWidget(
+                  isActive: true,
+                  volumePercent: 0.8,
+                  isAttenuated: false,
+                  trackSeed: 7,
+                  reduceGpuEffects: true,
+                  cap30Fps: true,
+                  realtimeEnabled: true,
+                  realtimeStreamOverride: controller.stream,
+                  primaryColor: retro.ink,
+                  inkColor: retro.ink,
+                  retro: retro,
+                  isDark: true,
+                  height: 44,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final liveFrame = Float64List(21);
+      for (var i = 0; i < 20; i++) {
+        liveFrame[i] = 0.75;
+      }
+      liveFrame[20] = 1.0;
+      controller.add(liveFrame);
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(tester.takeException(), isNull);
+
+      final silentFrame = Float64List(21);
+      controller.add(silentFrame);
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(tester.takeException(), isNull);
     });
   });
 }

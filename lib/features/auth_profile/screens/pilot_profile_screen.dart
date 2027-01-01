@@ -156,10 +156,14 @@ class AccountProfileSettingsCard extends ConsumerWidget {
                                   File(profile.localAvatarPath!).existsSync()
                               ? Image.file(
                                   File(profile.localAvatarPath!),
+                                  cacheWidth: 184,
+                                  cacheHeight: 184,
                                   fit: BoxFit.cover,
                                 )
                               : CachedNetworkImage(
                                   imageUrl: profile.avatarUrl,
+                                  memCacheWidth: 184,
+                                  memCacheHeight: 184,
                                   fit: BoxFit.cover,
                                   placeholder: (_, __) => const Center(
                                     child: CircularProgressIndicator(

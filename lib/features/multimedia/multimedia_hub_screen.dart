@@ -30,6 +30,10 @@ class MultimediaHubState {
   final String sourceAppName;
   final Uint8List? albumArtBytes;
   final String? albumArtUri;
+  final String artworkKey;
+  final bool hasAudioVisualizerPermission;
+  final bool audioVisualizerSupported;
+  final bool audioVisualizerChecked;
   final bool shuffleEnabled;
   final MediaRepeatMode repeatMode;
 
@@ -56,6 +60,10 @@ class MultimediaHubState {
     this.sourceAppName = 'Reproductor del Sistema',
     this.albumArtBytes,
     this.albumArtUri,
+    this.artworkKey = '',
+    this.hasAudioVisualizerPermission = false,
+    this.audioVisualizerSupported = false,
+    this.audioVisualizerChecked = false,
     this.shuffleEnabled = false,
     this.repeatMode = MediaRepeatMode.off,
     this.volumePercent = 0.65,
@@ -94,6 +102,10 @@ class MultimediaHubState {
     bool clearAlbumArt = false,
     String? albumArtUri,
     bool clearAlbumArtUri = false,
+    String? artworkKey,
+    bool? hasAudioVisualizerPermission,
+    bool? audioVisualizerSupported,
+    bool? audioVisualizerChecked,
     bool? shuffleEnabled,
     MediaRepeatMode? repeatMode,
     double? volumePercent,
@@ -119,6 +131,13 @@ class MultimediaHubState {
       albumArtBytes:
           clearAlbumArt ? null : (albumArtBytes ?? this.albumArtBytes),
       albumArtUri: clearAlbumArtUri ? null : (albumArtUri ?? this.albumArtUri),
+      artworkKey: artworkKey ?? this.artworkKey,
+      hasAudioVisualizerPermission:
+          hasAudioVisualizerPermission ?? this.hasAudioVisualizerPermission,
+      audioVisualizerSupported:
+          audioVisualizerSupported ?? this.audioVisualizerSupported,
+      audioVisualizerChecked:
+          audioVisualizerChecked ?? this.audioVisualizerChecked,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
       repeatMode: repeatMode ?? this.repeatMode,
       volumePercent: volumePercent ?? this.volumePercent,
@@ -195,10 +214,39 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     _isVisibleActive = visible;
     if (visible) {
       _pollSystemMediaSession();
+      refreshAudioVisualizerStatus();
       _restartPollTimer();
     } else {
       _sessionPollTimer?.cancel();
       _sessionPollTimer = null;
+    }
+  }
+
+  Future<void> refreshAudioVisualizerStatus() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getAudioVisualizerStatus');
+      if (raw == null) return;
+      state = state.copyWith(
+        hasAudioVisualizerPermission: (raw['hasPermission'] as bool?) ?? false,
+        audioVisualizerSupported: (raw['supported'] as bool?) ?? false,
+        audioVisualizerChecked: true,
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> requestAudioVisualizerPermission() async {
+    try {
+      final granted =
+          await _channel.invokeMethod<bool>('requestAudioVisualizerPermission');
+      final ok = granted ?? false;
+      state = state.copyWith(
+        hasAudioVisualizerPermission: ok,
+        audioVisualizerChecked: true,
+      );
+      return ok;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -212,12 +260,18 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
 
   Future<void> _pollSystemMediaSession() async {
     try {
-      final raw = await _channel
-          .invokeMethod<Map<dynamic, dynamic>>('getSystemMediaSession');
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getSystemMediaSession',
+        <String, dynamic>{'lastArtworkKey': state.artworkKey},
+      );
       if (raw == null) return;
       _applyMediaSessionMap(raw);
     } catch (_) {}
   }
+
+  @visibleForTesting
+  void applyMediaSessionMapForTest(Map<dynamic, dynamic> raw) =>
+      _applyMediaSessionMap(raw);
 
   void _applyMediaSessionMap(Map<dynamic, dynamic> raw) {
     final hasPerm = (raw['hasPermission'] as bool?) ?? state.hasMediaPermission;
@@ -231,8 +285,14 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
     final isPlaying = (raw['isPlaying'] as bool?) ?? false;
     final sourcePkg = (raw['sourcePackage'] as String?) ?? state.sourcePackage;
     final sourceName = (raw['sourceAppName'] as String?) ?? state.sourceAppName;
-    final artBytes = raw['albumArtBytes'] as Uint8List?;
-    final artUri = raw['albumArtUri'] as String?;
+    final artworkKey = (raw['artworkKey'] as String?) ?? state.artworkKey;
+    final artworkUnchanged = (raw['artworkUnchanged'] as bool?) ?? false;
+    final artBytes = artworkUnchanged
+        ? state.albumArtBytes
+        : raw['albumArtBytes'] as Uint8List?;
+    final artUri = artworkUnchanged
+        ? ((raw['albumArtUri'] as String?) ?? state.albumArtUri)
+        : raw['albumArtUri'] as String?;
 
     var currentStep = state.currentStep;
     var maxStep = state.maxStep;
@@ -263,10 +323,11 @@ class MultimediaHubNotifier extends Notifier<MultimediaHubState> {
       isPlaying: isPlaying,
       sourcePackage: sourcePkg,
       sourceAppName: sourceName,
+      artworkKey: artworkKey,
       albumArtBytes: artBytes,
-      clearAlbumArt: artBytes == null,
+      clearAlbumArt: !artworkUnchanged && artBytes == null,
       albumArtUri: artUri,
-      clearAlbumArtUri: artUri == null,
+      clearAlbumArtUri: !artworkUnchanged && artUri == null,
       currentStep: currentStep,
       maxStep: maxStep,
       volumePercent: volumePercent,
@@ -860,6 +921,7 @@ class _FullArtworkCenteredPlayerCardState
               if (state.albumArtBytes != null)
                 Image.memory(
                   state.albumArtBytes!,
+                  cacheWidth: 384,
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
                 )
@@ -868,6 +930,7 @@ class _FullArtworkCenteredPlayerCardState
                       state.albumArtUri!.startsWith('https://')))
                 CachedNetworkImage(
                   imageUrl: state.albumArtUri!,
+                  memCacheWidth: 384,
                   fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => _FallbackBackdrop(
                     primary: primary,
@@ -984,6 +1047,64 @@ class _FullArtworkCenteredPlayerCardState
                                   isDark: isDark,
                                   onTap: widget.onTapDspShortcut,
                                   onLongPress: widget.onLongPressDspShortcut,
+                                ),
+                              if (widget.visualizerEnabled &&
+                                  state.audioVisualizerChecked &&
+                                  state.audioVisualizerSupported &&
+                                  !state.hasAudioVisualizerPermission)
+                                InkWell(
+                                  borderRadius: retro != null
+                                      ? BorderRadius.zero
+                                      : BorderRadius.circular(20),
+                                  onTap: () {
+                                    TactileSoundHook.playTap();
+                                    notifier.requestAudioVisualizerPermission();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: retro != null
+                                          ? retro.panel
+                                          : (isDark
+                                              ? const Color(0xFF1C2026)
+                                                  .withValues(alpha: 0.74)
+                                              : Colors.white
+                                                  .withValues(alpha: 0.74)),
+                                      borderRadius: retro != null
+                                          ? BorderRadius.zero
+                                          : BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: retro?.ink ?? primary,
+                                        width: retro != null ? 1.5 : 1.1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.graphic_eq_rounded,
+                                          size: 14,
+                                          color: retro?.ink ?? primary,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          l10n.pick('FFT REAL', 'LIVE FFT'),
+                                          style: retro != null
+                                              ? AppTheme.rsMatrixStyle(
+                                                  fontSize: 11,
+                                                  color: retro.ink,
+                                                )
+                                              : AppTheme.telemetryNumericStyle(
+                                                  fontSize: 11,
+                                                  color: inkColor,
+                                                ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               if (widget.galaState.isBoosting)
                                 Container(
@@ -1127,6 +1248,8 @@ class _FullArtworkCenteredPlayerCardState
                                               .hashCode,
                                       reduceGpuEffects: reduceGpuEffects,
                                       cap30Fps: widget.cap30Fps,
+                                      realtimeEnabled:
+                                          state.hasAudioVisualizerPermission,
                                       primaryColor: primary,
                                       inkColor: inkColor,
                                       retro: retro,
@@ -1625,6 +1748,8 @@ class _MultimediaDspShortcutPill extends StatelessWidget {
                     installedApp!.iconBytes!,
                     width: 17,
                     height: 17,
+                    cacheWidth: 48,
+                    cacheHeight: 48,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
                   ),

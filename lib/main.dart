@@ -44,6 +44,8 @@ class RsCockpitWidgetsFlutterBinding extends WidgetsFlutterBinding {
 /// Punto de entrada principal de **RS Digital Cockpit** (`com.rs.digital.cockpit`).
 Future<void> main() async {
   RsCockpitWidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 28 * 1024 * 1024;
+  PaintingBinding.instance.imageCache.maximumSize = 120;
 
   try {
     if (Firebase.apps.isEmpty) {
@@ -77,12 +79,14 @@ class RsDigitalCockpitApp extends ConsumerStatefulWidget {
       _RsDigitalCockpitAppState();
 }
 
-class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
+class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp>
+    with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -96,6 +100,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
       onPause: () {
         ref.read(tripSessionProvider.notifier).onAppPaused();
         ref.read(fcmTopicsProvider.notifier).flushOdometerPersistence();
+        PaintingBinding.instance.imageCache.clear();
       },
       onInactive: () {
         ref.read(fcmTopicsProvider.notifier).flushOdometerPersistence();
@@ -107,7 +112,15 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
   }
 
   @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycleListener.dispose();
     super.dispose();
   }

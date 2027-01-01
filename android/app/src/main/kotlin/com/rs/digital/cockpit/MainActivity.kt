@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,7 @@ import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.SoundPool
 import android.media.VolumeProvider
+import android.media.audiofx.Visualizer
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -51,6 +53,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,13 +66,17 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -235,9 +242,12 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val LAUNCHER_CHANNEL = "com.renaultsport.clio172/launcher"
+        private const val AUDIO_SPECTRUM_CHANNEL = "com.renaultsport.clio172/audio_spectrum"
         private const val RFCOMM_CHANNEL = "com.renaultsport.clio172/rfcomm"
         private const val APP_UPDATE_CHANNEL = "com.rs.digital.cockpit/app_update"
         private const val OPEN_HEADUNIT_CHANNEL = "com.rs.digital.cockpit/open_headunit"
+        private const val AUDIO_VIS_PERMISSION_REQUEST_CODE = 4201
+        private const val SPECTRUM_BAND_COUNT = 20
         private const val OHU_PACKAGE = "com.andrerinas.headunitrevived"
         private const val OHU_AUTOMATION_RECEIVER =
             "com.andrerinas.openheadunit.automation.AutomationReceiver"
@@ -286,9 +296,15 @@ class MainActivity : FlutterFragmentActivity() {
     private val connectExecutor = Executors.newSingleThreadExecutor()
     private val disconnectExecutor = Executors.newSingleThreadExecutor()
     private val connectWatchdog: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
-    private val geocodeExecutor = Executors.newSingleThreadExecutor()
-    private val toneExecutor = Executors.newSingleThreadExecutor()
-    private val buttonFallbackExecutor = Executors.newSingleThreadExecutor()
+    private val backgroundTaskExecutor = ThreadPoolExecutor(
+        2,
+        2,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
     private var buttonSoundPool: SoundPool? = null
     private val buttonSoundSampleIds = ConcurrentHashMap<String, Int>()
     private val buttonSoundLoaded = ConcurrentHashMap<Int, Boolean>()
@@ -298,7 +314,17 @@ class MainActivity : FlutterFragmentActivity() {
     private var activeFallbackButtonTrack: AudioTrack? = null
     @Volatile
     private var lastButtonSoundAtMs: Long = 0L
-    private val appListExecutor = Executors.newSingleThreadExecutor()
+    private val audioVisualizerLock = Any()
+    private var audioVisualizer: Visualizer? = null
+    @Volatile
+    private var audioSpectrumSink: EventChannel.EventSink? = null
+    @Volatile
+    private var audioSpectrumRequested: Boolean = false
+    private var pendingAudioPermResult: MethodChannel.Result? = null
+    @Volatile
+    private var lastNonZeroFftAtMs: Long = 0L
+    @Volatile
+    private var agcPeak: Double = 18.0
     private val ioLock = Any()
     private val socketStateLock = Any()
     private var obdUsbBridge: ObdUsbSerialBridge? = null
@@ -468,6 +494,42 @@ class MainActivity : FlutterFragmentActivity() {
         super.onResume()
         applyImmersiveFullscreen()
         syncHeadUnitAudioConfiguration()
+        resumeAudioVisualizerIfNeeded()
+    }
+
+    override fun onPause() {
+        releaseAudioVisualizer()
+        super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            cachedArtworkBytes = null
+            cachedArtworkKey = ""
+            cachedArtworkUri = null
+            releaseAudioVisualizer()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == AUDIO_VIS_PERMISSION_REQUEST_CODE) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val cb = pendingAudioPermResult
+            pendingAudioPermResult = null
+            cb?.success(granted)
+            if (granted && audioSpectrumRequested && audioSpectrumSink != null) {
+                startAudioVisualizerInternal()
+            }
+        }
     }
 
     private fun syncHeadUnitAudioConfiguration() {
@@ -511,6 +573,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        audioSpectrumRequested = false
+        audioSpectrumSink = null
+        releaseAudioVisualizer()
+        val pendingPerm = pendingAudioPermResult
+        pendingAudioPermResult = null
+        pendingPerm?.success(false)
         connectGeneration.incrementAndGet()
         abortActiveSockets(Int.MAX_VALUE)
         try {
@@ -518,6 +586,10 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {
         }
         releaseButtonSoundPlayer()
+        try {
+            backgroundTaskExecutor.shutdownNow()
+        } catch (_: Exception) {
+        }
         tryUnbindFytToolkit()
         try {
             cabinTts?.stop()
@@ -605,7 +677,38 @@ class MainActivity : FlutterFragmentActivity() {
                         )
                     }
                     "getSystemMediaSession" -> {
-                        result.success(readSystemMediaSessionState())
+                        val lastArtworkKey = call.argument<String>("lastArtworkKey")
+                        result.success(readSystemMediaSessionState(lastArtworkKey))
+                    }
+                    "getAudioVisualizerStatus" -> {
+                        result.success(
+                            mapOf(
+                                "hasPermission" to hasRecordAudioPermission(),
+                                "supported" to isAudioVisualizerSupported(),
+                                "active" to (audioVisualizer != null),
+                            )
+                        )
+                    }
+                    "requestAudioVisualizerPermission" -> {
+                        if (hasRecordAudioPermission()) {
+                            if (audioSpectrumRequested && audioSpectrumSink != null) {
+                                startAudioVisualizerInternal()
+                            }
+                            result.success(true)
+                        } else {
+                            pendingAudioPermResult?.success(false)
+                            pendingAudioPermResult = result
+                            try {
+                                ActivityCompat.requestPermissions(
+                                    this,
+                                    arrayOf(Manifest.permission.RECORD_AUDIO),
+                                    AUDIO_VIS_PERMISSION_REQUEST_CODE,
+                                )
+                            } catch (_: Throwable) {
+                                pendingAudioPermResult = null
+                                result.success(false)
+                            }
+                        }
                     }
                     "seekMediaTo" -> {
                         val positionMs = (call.argument<Number>("positionMs")?.toLong()) ?: 0L
@@ -657,7 +760,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "reverseGeocode" -> {
                         val lat = call.argument<Double>("lat") ?: 0.0
                         val lng = call.argument<Double>("lng") ?: 0.0
-                        geocodeExecutor.execute {
+                        backgroundTaskExecutor.execute {
                             val street = resolveStreetNameNative(lat, lng)
                             runOnUiThread { result.success(street) }
                         }
@@ -731,7 +834,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val volume = call.argument<Double>("volume") ?: 0.75
                         val repeatCount = call.argument<Int>("repeatCount") ?: 1
                         val gapMs = call.argument<Int>("gapMs") ?: 60
-                        toneExecutor.execute {
+                        backgroundTaskExecutor.execute {
                             playSynthesizedTone(freqHz, durationMs, volume, repeatCount, gapMs)
                         }
                         result.success(true)
@@ -757,7 +860,7 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "getInstalledLaunchableApps" -> {
-                        appListExecutor.execute {
+                        backgroundTaskExecutor.execute {
                             val apps = queryInstalledLaunchableApps()
                             runOnUiThread { result.success(apps) }
                         }
@@ -769,6 +872,24 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 1b. EventChannel de espectro musical FFT en tiempo real (android.media.audiofx.Visualizer(0))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_SPECTRUM_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    audioSpectrumSink = events
+                    audioSpectrumRequested = true
+                    if (hasRecordAudioPermission()) {
+                        startAudioVisualizerInternal()
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    audioSpectrumRequested = false
+                    audioSpectrumSink = null
+                    releaseAudioVisualizer()
+                }
+            })
 
         // 3. Canal de Actualizaciones In-App desde GitHub Releases
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_UPDATE_CHANNEL)
@@ -1003,7 +1124,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun readSystemMediaSessionState(): Map<String, Any?> {
+    private fun readSystemMediaSessionState(lastArtworkKey: String? = null): Map<String, Any?> {
         val volumeInfo = readAudioVolumeState()
         val hasPermission = isNotificationListenerEnabled()
         val controller = getPrimaryMediaController()
@@ -1049,13 +1170,20 @@ class MainActivity : FlutterFragmentActivity() {
 
             val artKey = "${controller.packageName}|$title|$artist|$album|${artUri ?: ""}"
             if (artKey != cachedArtworkKey || (cachedArtworkBytes == null && cachedArtworkUri == null)) {
-                val directBmp: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                val metaBmp: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                     ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                    ?: loadBitmapFromContentUri(artUri)
+                val contentBmp: Bitmap? = if (metaBmp == null) loadBitmapFromContentUri(artUri) else null
+                val directBmp: Bitmap? = metaBmp ?: contentBmp
 
                 if (directBmp != null) {
-                    cachedArtworkBytes = compressArtworkBitmap(directBmp)
+                    try {
+                        cachedArtworkBytes = compressArtworkBitmap(directBmp)
+                    } finally {
+                        if (contentBmp != null && !contentBmp.isRecycled) {
+                            contentBmp.recycle()
+                        }
+                    }
                     cachedArtworkUri = artUri
                     cachedArtworkKey = artKey
                 } else if (!artUri.isNullOrEmpty() && (artUri.startsWith("http://") || artUri.startsWith("https://"))) {
@@ -1069,6 +1197,10 @@ class MainActivity : FlutterFragmentActivity() {
                     cachedArtworkKey = artKey
                 }
             }
+
+            val artUnchanged = !lastArtworkKey.isNullOrEmpty() &&
+                lastArtworkKey == cachedArtworkKey &&
+                (cachedArtworkBytes != null || cachedArtworkUri != null)
 
             val customActionNames = pb?.customActions?.map {
                 "${it.action}:${it.name}".lowercase(Locale.ROOT)
@@ -1086,7 +1218,9 @@ class MainActivity : FlutterFragmentActivity() {
                 "isPlaying" to isPlaying,
                 "sourcePackage" to srcPkg,
                 "sourceAppName" to resolveAppName(srcPkg),
-                "albumArtBytes" to cachedArtworkBytes,
+                "artworkKey" to cachedArtworkKey,
+                "artworkUnchanged" to artUnchanged,
+                "albumArtBytes" to (if (artUnchanged) null else cachedArtworkBytes),
                 "albumArtUri" to cachedArtworkUri,
                 "supportsShuffle" to customActionNames.any { it.contains("shuffle") },
                 "supportsRepeat" to customActionNames.any { it.contains("repeat") },
@@ -1119,6 +1253,8 @@ class MainActivity : FlutterFragmentActivity() {
             "isPlaying" to audioActive,
             "sourcePackage" to (broadcastPackage ?: "com.spotify.music"),
             "sourceAppName" to resolveAppName(broadcastPackage),
+            "artworkKey" to "",
+            "artworkUnchanged" to false,
             "albumArtBytes" to null,
             "albumArtUri" to null,
             "supportsShuffle" to false,
@@ -1139,11 +1275,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun compressArtworkBitmap(source: Bitmap): ByteArray? {
+        var scaled: Bitmap = source
         return try {
-            val maxDim = 600
+            val maxDim = 384
             val width = source.width
             val height = source.height
-            val scaled = if (width > maxDim || height > maxDim) {
+            scaled = if (width > maxDim || height > maxDim) {
                 val ratio = width.toFloat() / height.toFloat()
                 val targetW = if (ratio >= 1f) maxDim else (maxDim * ratio).roundToInt().coerceAtLeast(1)
                 val targetH = if (ratio >= 1f) (maxDim / ratio).roundToInt().coerceAtLeast(1) else maxDim
@@ -1152,10 +1289,14 @@ class MainActivity : FlutterFragmentActivity() {
                 source
             }
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
             out.toByteArray()
         } catch (_: Exception) {
             null
+        } finally {
+            if (scaled !== source && !scaled.isRecycled) {
+                scaled.recycle()
+            }
         }
     }
 
@@ -2027,7 +2168,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
             buttonSoundPool = pool
-            buttonFallbackExecutor.execute {
+            backgroundTaskExecutor.execute {
                 val sampleRate = 22050
                 for (soundId in listOf("soft", "lcd", "chime")) {
                     try {
@@ -2066,10 +2207,6 @@ class MainActivity : FlutterFragmentActivity() {
         buttonSoundSampleIds.clear()
         buttonSoundLoaded.clear()
         stopActiveFallbackButtonTrack()
-        try {
-            buttonFallbackExecutor.shutdownNow()
-        } catch (_: Exception) {
-        }
     }
 
     private fun stopActiveFallbackButtonTrack() {
@@ -2212,7 +2349,7 @@ class MainActivity : FlutterFragmentActivity() {
         // Respaldo inmediato si SoundPool aún carga muestras: cancela el audio previo y descarta cola vieja.
         stopActiveFallbackButtonTrack()
         try {
-            buttonFallbackExecutor.execute {
+            backgroundTaskExecutor.execute {
                 if (buttonSoundGen.get() != gen) return@execute
                 val sampleRate = 22050
                 val pcm = synthesizeButtonSoundPcm(soundId, volume, sampleRate) ?: return@execute
@@ -3057,5 +3194,159 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {
         }
         return hadAny
+    }
+
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isAudioVisualizerSupported(): Boolean {
+        return try {
+            val range = Visualizer.getCaptureSizeRange()
+            range.size >= 2 && range[1] >= 128 && Visualizer.getMaxCaptureRate() > 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun resumeAudioVisualizerIfNeeded() {
+        if (audioSpectrumRequested && audioSpectrumSink != null && hasRecordAudioPermission()) {
+            startAudioVisualizerInternal()
+        }
+    }
+
+    private fun startAudioVisualizerInternal() {
+        synchronized(audioVisualizerLock) {
+            releaseAudioVisualizerLocked()
+            if (!hasRecordAudioPermission() || audioSpectrumSink == null) return
+            try {
+                val vis = Visualizer(0)
+                val range = Visualizer.getCaptureSizeRange()
+                val desired = 512.coerceIn(range[0], range[1])
+                var pow2 = range[0].coerceAtLeast(128)
+                while (pow2 * 2 <= desired && pow2 * 2 <= range[1]) {
+                    pow2 *= 2
+                }
+                vis.captureSize = pow2
+                vis.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                val maxRate = Visualizer.getMaxCaptureRate().coerceAtLeast(1000)
+                vis.setDataCaptureListener(
+                    object : Visualizer.OnDataCaptureListener {
+                        override fun onWaveFormDataCapture(
+                            visualizer: Visualizer?,
+                            waveform: ByteArray?,
+                            samplingRate: Int,
+                        ) {
+                        }
+
+                        override fun onFftDataCapture(
+                            visualizer: Visualizer?,
+                            fft: ByteArray?,
+                            samplingRate: Int,
+                        ) {
+                            if (fft == null || fft.size < 4 || audioSpectrumSink == null) return
+                            val payload = computeFftBandsPayload(fft, samplingRate)
+                            runOnUiThread {
+                                try {
+                                    audioSpectrumSink?.success(payload)
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        }
+                    },
+                    maxRate,
+                    false,
+                    true,
+                )
+                vis.enabled = true
+                audioVisualizer = vis
+            } catch (_: Throwable) {
+                releaseAudioVisualizerLocked()
+            }
+        }
+    }
+
+    private fun releaseAudioVisualizer() {
+        synchronized(audioVisualizerLock) {
+            releaseAudioVisualizerLocked()
+        }
+    }
+
+    private fun releaseAudioVisualizerLocked() {
+        val vis = audioVisualizer
+        audioVisualizer = null
+        if (vis != null) {
+            try {
+                vis.enabled = false
+            } catch (_: Throwable) {
+            }
+            try {
+                vis.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun computeFftBandsPayload(fft: ByteArray, samplingRateMilliHz: Int): DoubleArray {
+        val out = DoubleArray(SPECTRUM_BAND_COUNT + 1)
+        val nBins = (fft.size / 2) - 1
+        if (nBins < 2) return out
+
+        val sampleRateHz = if (samplingRateMilliHz > 0) samplingRateMilliHz / 1000.0 else 44100.0
+        val binHz = sampleRateHz / fft.size.toDouble()
+        val minFreq = 55.0
+        val maxFreq = min(13500.0, sampleRateHz * 0.45)
+        val ratio = (maxFreq / minFreq).coerceAtLeast(1.1)
+
+        var maxRawMag = 0.0
+        var prevEndBin = 1
+        val rawBands = DoubleArray(SPECTRUM_BAND_COUNT)
+        for (i in 0 until SPECTRUM_BAND_COUNT) {
+            val fLow = minFreq * Math.pow(ratio, i.toDouble() / SPECTRUM_BAND_COUNT)
+            val fHigh = minFreq * Math.pow(ratio, (i + 1).toDouble() / SPECTRUM_BAND_COUNT)
+            var startBin = (fLow / binHz).toInt().coerceIn(prevEndBin, nBins)
+            var endBin = (fHigh / binHz).toInt().coerceIn(startBin, nBins)
+            if (startBin > nBins) startBin = nBins
+            if (endBin < startBin) endBin = startBin
+            prevEndBin = endBin.coerceAtMost(nBins)
+
+            var sumMag = 0.0
+            var count = 0
+            for (k in startBin..endBin) {
+                val re = fft[2 * k].toDouble()
+                val im = fft[2 * k + 1].toDouble()
+                val mag = hypot(re, im)
+                sumMag += mag
+                count++
+            }
+            val avgMag = if (count > 0) sumMag / count else 0.0
+            rawBands[i] = avgMag
+            if (avgMag > maxRawMag) maxRawMag = avgMag
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        if (maxRawMag > 1.5) {
+            lastNonZeroFftAtMs = nowMs
+        }
+
+        val currentPeak = agcPeak
+        val nextPeak = if (maxRawMag > currentPeak) {
+            maxRawMag
+        } else {
+            max(14.0, currentPeak * 0.96)
+        }
+        agcPeak = nextPeak
+        val denom = ln(1.0 + nextPeak * 2.4).coerceAtLeast(0.5)
+
+        for (i in 0 until SPECTRUM_BAND_COUNT) {
+            val tilt = 1.0 + 0.35 * (i.toDouble() / (SPECTRUM_BAND_COUNT - 1))
+            val norm = (ln(1.0 + rawBands[i] * 2.4) / denom) * tilt
+            out[i] = norm.coerceIn(0.0, 1.0)
+        }
+        out[SPECTRUM_BAND_COUNT] = if (nowMs - lastNonZeroFftAtMs <= 1400L) 1.0 else 0.0
+        return out
     }
 }

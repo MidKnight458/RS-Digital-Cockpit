@@ -564,6 +564,8 @@ class CockpitMediaMiniCard extends ConsumerWidget {
                     child: media.albumArtBytes != null
                         ? Image.memory(
                             media.albumArtBytes!,
+                            cacheWidth: 96,
+                            cacheHeight: 96,
                             fit: BoxFit.cover,
                             gaplessPlayback: true,
                           )
@@ -1224,6 +1226,8 @@ class CockpitQuickAppsCard extends ConsumerWidget {
                                         app.iconBytes!,
                                         width: 24,
                                         height: 24,
+                                        cacheWidth: 64,
+                                        cacheHeight: 64,
                                         fit: BoxFit.cover,
                                       ),
                                     )

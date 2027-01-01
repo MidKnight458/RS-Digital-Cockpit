@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Usado exclusivamente por android.media.audiofx.Visualizer(0) para FFT de espectro musical (sin grabar ni guardar audio) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Actualizaciones in-app desde GitHub Releases -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

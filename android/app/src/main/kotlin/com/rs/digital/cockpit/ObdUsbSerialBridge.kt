@@ -441,7 +441,12 @@ class ObdUsbSerialBridge(
         }
     }
 
-    private fun configureSerialPort(port: UsbSerialPort, driver: UsbSerialDriver, baudRate: Int) {
+    private fun configureSerialPort(
+        port: UsbSerialPort,
+        driver: UsbSerialDriver,
+        baudRate: Int,
+        purgeBuffers: Boolean = true,
+    ) {
         port.setParameters(
             baudRate,
             8,
@@ -463,9 +468,11 @@ class ObdUsbSerialBridge(
             port.setRTS(true)
         } catch (_: Exception) {
         }
-        try {
-            port.purgeHwBuffers(true, true)
-        } catch (_: Exception) {
+        if (purgeBuffers) {
+            try {
+                port.purgeHwBuffers(true, true)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -601,12 +608,22 @@ class ObdUsbSerialBridge(
             }
         }
 
+        // Dar margen a que el chip FTDI/CH340/CP210x y el driver usbfs del estéreo se estabilicen
+        // antes de enviar transferencias de control USB (baud rate, latency timer, DTR/RTS, purge).
+        try {
+            Thread.sleep(120L)
+        } catch (_: InterruptedException) {
+        }
+        if (connectGeneration.get() != gen) {
+            throw IllegalStateException("Conexión USB cancelada")
+        }
+
         val activeConn = connection!!
         try {
 
             val resolvedBaud: Int
             if (requestedBaudRate != null && requestedBaudRate > 0) {
-                configureSerialPort(port, driver, requestedBaudRate)
+                configureSerialPort(port, driver, requestedBaudRate, purgeBuffers = true)
                 try {
                     port.write("\r".toByteArray(Charsets.US_ASCII), 300)
                     Thread.sleep(120L)
@@ -644,7 +661,7 @@ class ObdUsbSerialBridge(
                             throw IllegalStateException("Conexión USB cancelada")
                         }
                         try {
-                            configureSerialPort(port, driver, candidate)
+                            configureSerialPort(port, driver, candidate, purgeBuffers = false)
                             if (sendWakeAndProbeAti(port, 650L)) {
                                 detectedBaud = candidate
                                 break

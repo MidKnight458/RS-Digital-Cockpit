@@ -302,6 +302,8 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
       _gpsSubscription = null;
       _lapStopwatchTimer?.cancel();
       _previousGpsTimestamp = null;
+      _miniMapController = null;
+      _fullTrackMapController = null;
     });
     return TrackMapTelemetryState(
       currentGpsPosition: const LatLng(20.6597, -103.3496),
@@ -332,6 +334,10 @@ class TrackMapTelemetryNotifier extends Notifier<TrackMapTelemetryState> {
 
   void detachMiniMapController() {
     _miniMapController = null;
+  }
+
+  void detachFullTrackMapController() {
+    _fullTrackMapController = null;
   }
 
   void attachFullTrackMapController(GoogleMapController controller) {

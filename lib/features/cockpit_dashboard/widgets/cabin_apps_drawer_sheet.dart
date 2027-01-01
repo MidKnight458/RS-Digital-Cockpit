@@ -29,30 +29,58 @@ Future<InstalledAppPickerResult?> showInstalledAppPickerSheet(
   String? currentAppKey,
   bool allowClear = false,
   bool prioritizeAudioApps = false,
-}) {
-  return showModalBottomSheet<InstalledAppPickerResult>(
-    context: context,
-    isScrollControlled: true,
-    enableDrag: false,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _InstalledAppPickerSheet(
-      title: title,
-      currentAppKey: currentAppKey,
-      allowClear: allowClear,
-      prioritizeAudioApps: prioritizeAudioApps,
-    ),
-  );
+}) async {
+  ProviderContainer? container;
+  try {
+    container = ProviderScope.containerOf(context, listen: false);
+    container.read(cabinLauncherProvider.notifier).beginCatalogSession();
+  } catch (_) {}
+  InstalledAppPickerResult? result;
+  try {
+    result = await showModalBottomSheet<InstalledAppPickerResult>(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _InstalledAppPickerSheet(
+        title: title,
+        currentAppKey: currentAppKey,
+        allowClear: allowClear,
+        prioritizeAudioApps: prioritizeAudioApps,
+      ),
+    );
+    return result;
+  } finally {
+    try {
+      container?.read(cabinLauncherProvider.notifier).endCatalogSession(
+            extraKeepKeys: result?.app != null
+                ? <String>[result!.app!.appKey]
+                : const <String>[],
+          );
+    } catch (_) {}
+  }
 }
 
 /// Abre el cajón renovado de Car Launcher / Apps Favoritas (100% scrolleable).
-Future<void> showCabinAppsDrawerSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    enableDrag: false,
-    backgroundColor: Colors.transparent,
-    builder: (_) => const _CabinAppsDrawerSheet(),
-  );
+Future<void> showCabinAppsDrawerSheet(BuildContext context) async {
+  ProviderContainer? container;
+  try {
+    container = ProviderScope.containerOf(context, listen: false);
+    container.read(cabinLauncherProvider.notifier).beginCatalogSession();
+  } catch (_) {}
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _CabinAppsDrawerSheet(),
+    );
+  } finally {
+    try {
+      container?.read(cabinLauncherProvider.notifier).endCatalogSession();
+    } catch (_) {}
+  }
 }
 
 Widget _buildCabinAppIcon(
@@ -69,6 +97,8 @@ Widget _buildCabinAppIcon(
         app.iconBytes!,
         width: size,
         height: size,
+        cacheWidth: 96,
+        cacheHeight: 96,
         fit: BoxFit.cover,
         gaplessPlayback: true,
       ),
