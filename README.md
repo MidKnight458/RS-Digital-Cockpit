@@ -6,7 +6,7 @@
 
 **Car Launcher Android, telemetría OBD-II KWP2000 en tiempo real y centro multimedia automotriz para Renault Clio II Sport 172 Fase 2 (motor F4R 736, ECU Siemens Sirius 34).**
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.17.1-FF411A?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-2.17.2-FF411A?style=for-the-badge)
 ![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.22-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)
 ![Riverpod](https://img.shields.io/badge/Riverpod-2.6-00B4AB?style=for-the-badge)
@@ -69,7 +69,7 @@
 - **Selector de transporte OBD-II (`USB` / `Bluetooth` / `Wi-Fi` próximo)**: cambia al instante entre adaptadores Bluetooth Classic RFCOMM y adaptadores **USB Host Serial** (**Vgate vLinker FS USB FTDI**, **OBDLink SX**, **CH340**, **CP210x**, **PL2303** vía `usb-serial-for-android`) con detección automática de *baud rate* (`115200` bps por defecto y selector manual en modal) y filtrado de teléfonos CDC/ACM para convivir con Open Headunit USB (recomendado agregar el VID:PID del escáner, p. ej. `0403`, en *USB Blacklist* de Open Headunit).
 - **Modo Turbo USB / STN y optimización FTDI**: baja la latencia FTDI a `1 ms`, omite drenajes redundantes en puerto limpio, eleva dinámicamente el enlace UART de chips STN/vLinker a `500000` bps (`STSBR` volátil post-`ATZ`), calibra de forma segura el intervalo `P3` KWP2000 (`STPTRQ` `20 ms` / `12 ms` con respaldo automático a `56 ms`) y muestra la tasa real en `HZ` sobre el monitor serial.
 - **Motor y escáner de bloques nativos Renault (KWP2000 Servicio `21 xx`)**: identifica ECUs vía `21 80`, permite escanear bloques `21 xx` (con respaldo de encabezado físico `81 7A F1` y copia del reporte) y habilita lectura agrupada únicamente cuando los valores coinciden contra OBD-II Modo 01.
-- **Interruptor maestro `ECU ON / OFF`**: cierra el puerto USB Serial o el socket RFCOMM SPP al instante cuando no se utiliza telemetría.
+- **Recuperación automática al despertar ECU y arranque USB tardío**: reintento automático de `ATZ` / despertar `115200` bps para adaptadores en reposo (*BatterySaver*), reinicio seguro de `BUS INIT` (`ATPC` / `ATST64` / `ATAT1` / `ATSP5`->`ATSP4`->`ATSP0`) en estado de espera, inicialización temprana al abrir la app y vigilancia periódica de presencia USB cuando el hub del estéreo enumera el escáner después del arranque.
 - **Protocolo KWP2000 optimizado**: negociación automática K-Line ISO 14230-4 a 10.4 kbps (`ATSP5` -> `ATSP4` -> `ATSP0`) y perfiles dinámicos de sondeo (`rpmOnly`, `engineParameters`, `rsMonitorFast`, `backgroundMinimal`), manteniendo telemetría continua `rsMonitorFast` en todas las pestañas sobre **USB Serial** y reservando `backgroundMinimal` únicamente para coexistencia A2DP sobre **Bluetooth**.
 - **Fuente global de velocidad (`OBD-II` / `GPS`)**: configurable en **Ajustes -> OBD-II y Conexión** y aplicada de forma unificada en Cockpit, R.S. Monitor, marchas JC5, Driving Eco², `0-100 km/h`, viaje, odómetro, Track y GALA.
 - **Telemetría, DTCs y terminal**: lectura de PIDs Modo 01 (`010C`, `010D`, `0105`, `010F`, `0111`, `010B`, `010E`, `0104`, `0142` / `ATRV`, `01A6`, `0131`), lectura y borrado de códigos de falla (Modos 03 y 04), monitor serial KWP2000 en vivo y Simulador **F4R 736**.
@@ -209,7 +209,7 @@ dart format --output=none --set-exit-if-changed lib/ test/
 # Análisis estático estricto
 flutter analyze
 
-# Suite de pruebas unitarias y de widget (82 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, odómetro solo OBD2/manual, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit con ángulo/calle/segundos, conexión no_ui, voz, overlay de llamadas, envío de destinos, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, filtrado/reconexión USB OBD2, guardado Blackbox silencioso, cooldown táctil, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
+# Suite de pruebas unitarias y de widget (85 pruebas: parser KWP2000, filtro embrague JC5, Driving Eco², fuente global OBD/GPS, odómetro solo OBD2/manual, GALA/SDVC, espectro/gestos multimedia, botón DSP/App multi-actividad, Car Launcher scrolleable, Turn-by-Turn animado Open Headunit con ángulo/calle/segundos, conexión no_ui, voz, overlay de llamadas, envío de destinos, tarjeta TBT en Cockpit y auto-ocultado de banner, sondeo continuo USB vs BT, recuperación automática ECU/ATZ/watcher USB tardío, filtrado/reconexión USB OBD2, guardado Blackbox silencioso, cooldown táctil, bloques nativos Renault 21xx, Turbo STN/USB, Auth, Garage, Ajustes, L10n, RFCOMM/USB y OTA GitHub)
 flutter test
 ```
 

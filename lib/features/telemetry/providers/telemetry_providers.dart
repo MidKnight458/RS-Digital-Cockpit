@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -398,17 +399,25 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   static const String _savedRenaultCustomProfileKey =
       'rs_obd_renault_custom_profile';
 
+  @visibleForTesting
+  static Duration usbWatchInterval = const Duration(seconds: 3);
+
   late final RealElm327BluetoothDataSource _realDataSource;
   late final Clio172TrackSimulatorDataSource _simulatorDataSource;
   StreamSubscription<ObdLinkStatus>? _realLinkSub;
   Timer? _autoReconnectTimer;
+  Timer? _usbPresenceWatchTimer;
+  Future<void>? _initialLoadFuture;
   int _connectAttemptId = 0;
   ObdLinkStatus _previousRealLinkStatus = ObdLinkStatus.disconnected;
   bool _sessionAutoSavedForCurrentRun = false;
   bool _hasUserConfigMutation = false;
+  bool _usbPermissionDeniedUntilManual = false;
+  bool _disposed = false;
 
   @override
   ObdAdapterState build() {
+    _disposed = false;
     _realDataSource = RealElm327BluetoothDataSource();
     _simulatorDataSource = Clio172TrackSimulatorDataSource();
 
@@ -416,15 +425,17 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     _usbChannel.setMethodCallHandler(_handleUsbNativeCallback);
 
     ref.onDispose(() {
+      _disposed = true;
       _connectAttemptId++;
       _cancelAutoReconnect();
+      _stopUsbPresenceWatcher();
       _realLinkSub?.cancel();
       _usbChannel.setMethodCallHandler(null);
       _realDataSource.disconnect();
       _simulatorDataSource.disconnect();
     });
 
-    _loadSavedAdapterAndScan();
+    _initialLoadFuture = _loadSavedAdapterAndScan();
     return ObdAdapterState(
       statusText: AppL10n.pickSystem(
         'Selecciona tu adaptador OBD2 en ECU',
@@ -445,7 +456,8 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
 
   Future<void> _onUsbHardwareEvent(String event, int? deviceId) async {
     await scanUsbDevices();
-    if (!state.ecuEnabled ||
+    if (_disposed ||
+        !state.ecuEnabled ||
         !state.isUsbTransport ||
         !state.mode.isRealAdapter) {
       return;
@@ -456,6 +468,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           !state.usbDevices.any((d) => d.deviceId == deviceId)) {
         return;
       }
+      _usbPermissionDeniedUntilManual = false;
       if (state.autoConnectEnabled &&
           !state.isConnected &&
           !state.isConnecting &&
@@ -487,6 +500,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
             'USB OBD2 adapter unplugged',
           ),
         );
+        _syncUsbPresenceWatcher();
       }
     }
   }
@@ -530,6 +544,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     switch (linkStatus) {
       case ObdLinkStatus.connectedEcuReady:
         _cancelAutoReconnect();
+        _stopUsbPresenceWatcher();
         _sessionAutoSavedForCurrentRun = false;
         final usbBaud = _realDataSource.activeUsbBaudRate;
         state = state.copyWith(
@@ -555,6 +570,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         );
       case ObdLinkStatus.adapterConnectedEcuWaiting:
         _cancelAutoReconnect();
+        _stopUsbPresenceWatcher();
         state = state.copyWith(
           linkStatus: linkStatus,
           isConnecting: false,
@@ -590,6 +606,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
               'USB OBD2 adapter unplugged',
             ),
           );
+          _syncUsbPresenceWatcher();
           return;
         }
         state = state.copyWith(
@@ -632,6 +649,70 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   void _cancelAutoReconnect() {
     _autoReconnectTimer?.cancel();
     _autoReconnectTimer = null;
+  }
+
+  void _stopUsbPresenceWatcher() {
+    _usbPresenceWatchTimer?.cancel();
+    _usbPresenceWatchTimer = null;
+  }
+
+  void _syncUsbPresenceWatcher() {
+    if (_disposed) {
+      _stopUsbPresenceWatcher();
+      return;
+    }
+    final shouldWatch = state.ecuEnabled &&
+        state.autoConnectEnabled &&
+        state.isUsbTransport &&
+        state.mode.isRealAdapter &&
+        !state.isConnected &&
+        !state.isConnecting &&
+        state.linkStatus == ObdLinkStatus.disconnected &&
+        !_usbPermissionDeniedUntilManual;
+    if (!shouldWatch) {
+      _stopUsbPresenceWatcher();
+      return;
+    }
+    if (_usbPresenceWatchTimer != null && _usbPresenceWatchTimer!.isActive) {
+      return;
+    }
+    _usbPresenceWatchTimer = Timer.periodic(usbWatchInterval, (_) async {
+      if (_disposed ||
+          !state.ecuEnabled ||
+          !state.autoConnectEnabled ||
+          !state.isUsbTransport ||
+          !state.mode.isRealAdapter ||
+          state.isConnected ||
+          state.isConnecting ||
+          state.linkStatus != ObdLinkStatus.disconnected ||
+          _usbPermissionDeniedUntilManual) {
+        _stopUsbPresenceWatcher();
+        return;
+      }
+      await scanUsbDevices();
+      if (_disposed ||
+          !state.ecuEnabled ||
+          !state.autoConnectEnabled ||
+          !state.isUsbTransport ||
+          !state.mode.isRealAdapter ||
+          state.isConnected ||
+          state.isConnecting ||
+          state.linkStatus != ObdLinkStatus.disconnected ||
+          _usbPermissionDeniedUntilManual) {
+        _stopUsbPresenceWatcher();
+        return;
+      }
+      if (state.usbDevices.isNotEmpty) {
+        _stopUsbPresenceWatcher();
+        final chosen = state.usbDevices.first;
+        await connectToUsbAdapter(
+          deviceId: chosen.deviceId,
+          deviceName: chosen.displayName,
+          baudRate: state.preferredUsbBaudRate,
+          isAutoRetry: true,
+        );
+      }
+    });
   }
 
   void _scheduleAutoReconnect() {
@@ -759,7 +840,12 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
 
       if (savedTransport == ObdTransportType.usb) {
         await scanUsbDevices();
-        if (!state.ecuEnabled || !autoConnect || _connectAttemptId != 0) return;
+        if (_disposed ||
+            !state.ecuEnabled ||
+            !autoConnect ||
+            _connectAttemptId != 0) {
+          return;
+        }
         if (state.usbDevices.isNotEmpty) {
           final firstUsb = state.usbDevices.first;
           await connectToUsbAdapter(
@@ -767,6 +853,8 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
             deviceName: firstUsb.displayName,
             baudRate: savedBaud,
           );
+        } else {
+          _syncUsbPresenceWatcher();
         }
       } else {
         await scanPairedBluetoothDevices();
@@ -850,8 +938,13 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     if (!state.ecuEnabled) return;
 
     if (next == ObdTransportType.usb) {
+      _usbPermissionDeniedUntilManual = false;
       await scanUsbDevices();
-      if (_connectAttemptId != switchAttemptId || !state.ecuEnabled) return;
+      if (_disposed ||
+          _connectAttemptId != switchAttemptId ||
+          !state.ecuEnabled) {
+        return;
+      }
       if (state.autoConnectEnabled && state.usbDevices.isNotEmpty) {
         final firstUsb = state.usbDevices.first;
         await connectToUsbAdapter(
@@ -859,8 +952,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           deviceName: firstUsb.displayName,
           baudRate: state.preferredUsbBaudRate,
         );
+      } else if (state.autoConnectEnabled) {
+        _syncUsbPresenceWatcher();
       }
     } else {
+      _stopUsbPresenceWatcher();
       await scanPairedBluetoothDevices();
       if (_connectAttemptId != switchAttemptId || !state.ecuEnabled) return;
       if (state.autoConnectEnabled) {
@@ -977,7 +1073,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     try {
       final rawList =
           await _usbChannel.invokeMethod<List<dynamic>>('listDevices');
-      if (rawList == null) return;
+      if (_disposed || rawList == null) return;
 
       final devices = rawList
           .whereType<Map<dynamic, dynamic>>()
@@ -1022,6 +1118,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   }
 
   Future<void> onAppResumed() async {
+    try {
+      await _initialLoadFuture;
+    } catch (_) {}
+    if (_disposed) return;
+    _usbPermissionDeniedUntilManual = false;
     if (!state.ecuEnabled ||
         !state.autoConnectEnabled ||
         !state.mode.isRealAdapter ||
@@ -1031,9 +1132,15 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     }
     if (state.isUsbTransport) {
       await scanUsbDevices();
+      if (_disposed) return;
     }
-    if (state.linkStatus == ObdLinkStatus.disconnected && state.canReconnect) {
+    if ((state.linkStatus == ObdLinkStatus.disconnected ||
+            state.linkStatus == ObdLinkStatus.reconnecting) &&
+        state.canReconnect) {
       await reconnectNow();
+    } else if (state.isUsbTransport &&
+        state.linkStatus == ObdLinkStatus.disconnected) {
+      _syncUsbPresenceWatcher();
     }
   }
 
@@ -1048,6 +1155,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     if (!enabled) {
       _connectAttemptId++;
       _cancelAutoReconnect();
+      _stopUsbPresenceWatcher();
       state = state.copyWith(
         ecuEnabled: false,
         mode: state.isUsbTransport
@@ -1088,8 +1196,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
       ),
     );
     if (state.isUsbTransport) {
+      _usbPermissionDeniedUntilManual = false;
       await scanUsbDevices();
-      if (state.ecuEnabled && state.usbDevices.isNotEmpty) {
+      if (_disposed || !state.ecuEnabled) return;
+      if (state.usbDevices.isNotEmpty) {
         final chosen = state.selectedUsbDeviceId != null
             ? (state.usbDevices
                     .where((d) => d.deviceId == state.selectedUsbDeviceId)
@@ -1101,8 +1211,11 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
           deviceName: chosen.displayName,
           baudRate: state.preferredUsbBaudRate,
         );
+      } else {
+        _syncUsbPresenceWatcher();
       }
     } else {
+      _stopUsbPresenceWatcher();
       await scanPairedBluetoothDevices();
       if (state.ecuEnabled && state.selectedMacAddress != null) {
         await connectToBluetoothAdapter(
@@ -1175,6 +1288,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   Future<void> cancelConnecting() async {
     _connectAttemptId++;
     _cancelAutoReconnect();
+    _stopUsbPresenceWatcher();
     state = state.copyWith(
       linkStatus: ObdLinkStatus.disconnected,
       isConnecting: false,
@@ -1191,6 +1305,12 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
   Future<void> setAutoConnectEnabled(bool enabled) async {
     _hasUserConfigMutation = true;
     state = state.copyWith(autoConnectEnabled: enabled);
+    if (enabled) {
+      _usbPermissionDeniedUntilManual = false;
+      _syncUsbPresenceWatcher();
+    } else {
+      _stopUsbPresenceWatcher();
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_savedAutoConnectKey, enabled);
@@ -1212,7 +1332,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     }
     state = state.copyWith(reconnectAttempt: 0);
     if (state.isUsbTransport) {
+      _usbPermissionDeniedUntilManual = false;
+      _stopUsbPresenceWatcher();
       await scanUsbDevices();
+      if (_disposed || !state.ecuEnabled) return;
       final chosen = state.selectedUsbDeviceId != null
           ? (state.usbDevices
                   .where((d) => d.deviceId == state.selectedUsbDeviceId)
@@ -1241,6 +1364,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     _hasUserConfigMutation = true;
     final attemptId = ++_connectAttemptId;
     _cancelAutoReconnect();
+    _stopUsbPresenceWatcher();
+    if (!isAutoRetry) {
+      _usbPermissionDeniedUntilManual = false;
+    }
 
     final matched = deviceId != null
         ? state.usbDevices.where((d) => d.deviceId == deviceId).firstOrNull
@@ -1345,9 +1472,13 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
         );
       }
     } catch (e) {
-      if (attemptId != _connectAttemptId) return;
+      if (_disposed || attemptId != _connectAttemptId) return;
       if (e is PlatformException &&
           (e.code == 'USB_PERM_DENIED' || e.code == 'NO_USB_DEVICE')) {
+        if (e.code == 'USB_PERM_DENIED') {
+          _usbPermissionDeniedUntilManual = true;
+          _stopUsbPresenceWatcher();
+        }
         state = state.copyWith(
           linkStatus: ObdLinkStatus.disconnected,
           isConnecting: false,
@@ -1364,6 +1495,9 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
                   'No USB OBD2 adapter detected.',
                 ),
         );
+        if (e.code == 'NO_USB_DEVICE') {
+          _syncUsbPresenceWatcher();
+        }
         return;
       }
       state = state.copyWith(
@@ -1384,6 +1518,10 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     _hasUserConfigMutation = true;
     final attemptId = ++_connectAttemptId;
     _cancelAutoReconnect();
+    _stopUsbPresenceWatcher();
+    if (!isAutoRetry) {
+      _usbPermissionDeniedUntilManual = false;
+    }
 
     state = state.copyWith(
       ecuEnabled: true,
@@ -1485,6 +1623,7 @@ class ObdConnectionModeNotifier extends Notifier<ObdAdapterState> {
     _connectAttemptId++;
     _cancelAutoReconnect();
     if (nextMode == ObdConnectionMode.trackSimulator) {
+      _stopUsbPresenceWatcher();
       await _realDataSource.disconnect();
       await _simulatorDataSource.connect();
       state = state.copyWith(

@@ -4994,6 +4994,264 @@ void main() {
       expect(calls.last['bypassCooldown'], isTrue);
     });
   });
+
+  group(
+      '12. Recuperación automática OBD2 v2.17.2 (ECU Waiting, ATZ y Watcher USB)',
+      () {
+    test(
+        'RealElm327BluetoothDataSource recupera automaticamente de adapterConnectedEcuWaiting a connectedEcuReady usando ATPC/ATSP5 con timeout completo (>=4000ms)',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var ecuAlive = false;
+      final recorded = <({String cmd, int timeoutMs})>[];
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'connect') {
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          final cmd =
+              ((args?['command'] as String?) ?? '').trim().toUpperCase();
+          final timeoutMs = (args?['timeoutMs'] as num?)?.toInt() ?? 0;
+          recorded.add((cmd: cmd, timeoutMs: timeoutMs));
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '12.6V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (!ecuAlive && cmd == '010C') return 'UNABLE TO CONNECT';
+          if (ecuAlive && (cmd == '010C' || cmd == '010C1')) {
+            return '41 0C 19 00'; // 1600 RPM
+          }
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(usbChannel, null));
+
+      final ds = RealElm327BluetoothDataSource();
+      await ds.connectUsb(deviceId: 1002, deviceLabel: 'vLinker FS USB');
+      expect(
+        ds.currentLinkStatus,
+        equals(ObdLinkStatus.adapterConnectedEcuWaiting),
+      );
+
+      recorded.clear();
+      ecuAlive = true;
+      for (var i = 0; i < 45; i++) {
+        if (ds.currentLinkStatus == ObdLinkStatus.connectedEcuReady) break;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+
+      expect(ds.currentLinkStatus, equals(ObdLinkStatus.connectedEcuReady));
+      expect(ds.currentFrame.rpm, closeTo(1600.0, 0.1));
+      expect(recorded.any((r) => r.cmd == 'ATPC'), isTrue);
+      expect(recorded.any((r) => r.cmd == 'ATSP5'), isTrue);
+      expect(
+        recorded.any((r) => r.cmd == '010C' && r.timeoutMs >= 4000),
+        isTrue,
+      );
+      await ds.disconnect();
+    });
+
+    test(
+        'RealElm327BluetoothDataSource reintenta ATZ cuando el adaptador USB despierta de reposo',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var atzCount = 0;
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'connect') {
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          if (cmd == 'ATZ') {
+            atzCount++;
+            return atzCount == 1 ? 'TIMEOUT' : 'ELM327 v2.2';
+          }
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '12.8V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(usbChannel, null));
+
+      final ds = RealElm327BluetoothDataSource();
+      await ds.connectUsb(deviceId: 1002, deviceLabel: 'vLinker FS USB');
+
+      expect(atzCount, equals(2));
+      expect(ds.currentLinkStatus, equals(ObdLinkStatus.connectedEcuReady));
+      await ds.disconnect();
+    });
+
+    test(
+        'ObdConnectionModeNotifier detecta USB tardio tras arranque mediante watcher automatico, reintenta en onAppResumed desde reconnecting y no hace spam tras USB_PERM_DENIED',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final prevInterval = ObdConnectionModeNotifier.usbWatchInterval;
+      ObdConnectionModeNotifier.usbWatchInterval =
+          const Duration(milliseconds: 40);
+      addTearDown(() {
+        ObdConnectionModeNotifier.usbWatchInterval = prevInterval;
+      });
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'rs_obd_auto_connect': true,
+        'rs_ecu_bt_enabled': true,
+        'rs_obd_transport_type': 'usb',
+      });
+
+      const usbChannel = MethodChannel('com.renaultsport.clio172/obd_usb');
+      const rfcommChannel = MethodChannel('com.renaultsport.clio172/rfcomm');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      var usbPresent = false;
+      var denyPerm = false;
+      var connectCount = 0;
+
+      messenger.setMockMethodCallHandler(rfcommChannel,
+          (MethodCall call) async {
+        if (call.method == 'getPairedDevices') return <dynamic>[];
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(usbChannel, (MethodCall call) async {
+        if (call.method == 'listDevices') {
+          if (!usbPresent) return <dynamic>[];
+          return <dynamic>[
+            <String, dynamic>{
+              'deviceId': 1002,
+              'deviceName': '/dev/bus/usb/001/002',
+              'productName': 'vLinker FS USB',
+              'vendorId': 0x0403,
+              'productId': 0x6015,
+              'driverName': 'FTDI',
+              'hasPermission': !denyPerm,
+            },
+          ];
+        }
+        if (call.method == 'connect') {
+          connectCount++;
+          if (denyPerm) {
+            throw PlatformException(
+              code: 'USB_PERM_DENIED',
+              message: 'Permiso USB denegado',
+            );
+          }
+          return <String, dynamic>{
+            'connected': true,
+            'deviceId': 1002,
+            'productName': 'vLinker FS USB',
+            'driverName': 'FTDI',
+            'baudRate': 115200,
+          };
+        }
+        if (call.method == 'upgradeStnBaudRate') {
+          return <String, dynamic>{'upgraded': false, 'baudRate': 115200};
+        }
+        if (call.method == 'sendCommand') {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final cmd = (((call.arguments as Map<dynamic, dynamic>?)?['command']
+                      as String?) ??
+                  '')
+              .trim()
+              .toUpperCase();
+          if (cmd == 'ATZ') return 'ELM327 v2.2';
+          if (cmd == 'STI') return '?';
+          if (cmd == 'ATRV') return '13.9V';
+          if (cmd == 'ATDP') return 'ISO 14230-4 KWP';
+          if (cmd == '010C' || cmd == '010C1') return '41 0C 0D AC';
+          if (cmd == '0105' || cmd == '01051') return '41 05 82';
+          return 'OK';
+        }
+        if (call.method == 'disconnect') return true;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(usbChannel, null);
+        messenger.setMockMethodCallHandler(rfcommChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(obdConnectionModeProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(
+        container.read(obdConnectionModeProvider).transportType,
+        equals(ObdTransportType.usb),
+      );
+      expect(container.read(obdConnectionModeProvider).isConnected, isFalse);
+      expect(connectCount, equals(0));
+
+      // El hub USB enumera el escáner después del arranque sin broadcast ATTACHED
+      usbPresent = true;
+      for (var i = 0; i < 40; i++) {
+        if (container.read(obdConnectionModeProvider).isConnected) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(connectCount, equals(1));
+      expect(container.read(obdConnectionModeProvider).isConnected, isTrue);
+
+      // USB_PERM_DENIED detiene el watcher para evitar spam de diálogos
+      denyPerm = true;
+      connectCount = 0;
+      await notifier.connectToUsbAdapter(
+        deviceId: 1002,
+        deviceName: 'vLinker FS USB',
+      );
+      expect(connectCount, equals(1));
+      expect(
+        container.read(obdConnectionModeProvider).linkStatus,
+        equals(ObdLinkStatus.disconnected),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+      expect(connectCount, equals(1));
+
+      // Al volver al frente (onAppResumed), limpia el bloqueo de permiso y reconecta
+      denyPerm = false;
+      await notifier.onAppResumed();
+      expect(connectCount, equals(2));
+      expect(
+        container.read(obdConnectionModeProvider).linkStatus,
+        equals(ObdLinkStatus.connectedEcuReady),
+      );
+      await notifier.cancelConnecting();
+    });
+  });
 }
 
 class _SpyFcmTopicsNotifier extends FcmTopicsNotifier {

@@ -481,11 +481,11 @@ class ObdUsbSerialBridge(
         }
     }
 
-    private fun sendWakeAndProbeAti(port: UsbSerialPort): Boolean {
+    private fun sendWakeAndProbeAti(port: UsbSerialPort, readTimeoutMs: Long = 650L): Boolean {
         return try {
             port.write("\r".toByteArray(Charsets.US_ASCII), 300)
             try {
-                Thread.sleep(120L)
+                Thread.sleep(150L)
             } catch (_: InterruptedException) {
             }
             drainInputBuffer(port)
@@ -495,7 +495,7 @@ class ObdUsbSerialBridge(
             val buf = ByteArray(128)
             val startMs = System.currentTimeMillis()
             var sawPrompt = false
-            while (System.currentTimeMillis() - startMs < 450L && !sawPrompt) {
+            while (System.currentTimeMillis() - startMs < readTimeoutMs && !sawPrompt) {
                 val n = port.read(buf, 45)
                 if (n > 0) {
                     for (i in 0 until n) {
@@ -616,24 +616,55 @@ class ObdUsbSerialBridge(
                 resolvedBaud = requestedBaudRate
             } else {
                 var detectedBaud: Int? = null
-                for (candidate in AUTO_PROBE_BAUD_RATES) {
-                    if (connectGeneration.get() != gen) {
-                        throw IllegalStateException("Conexión USB cancelada")
-                    }
+                // Intentar primero 115200 bps con pulso de despertar doble para adaptadores en reposo (BatterySaver).
+                try {
+                    configureSerialPort(port, driver, DEFAULT_BAUD_RATE)
                     try {
-                        configureSerialPort(port, driver, candidate)
-                        if (sendWakeAndProbeAti(port)) {
-                            detectedBaud = candidate
-                            break
-                        }
+                        port.write("\r".toByteArray(Charsets.US_ASCII), 300)
+                        Thread.sleep(150L)
+                        drainInputBuffer(port)
                     } catch (_: Exception) {
                     }
+                    for (attempt in 0 until 2) {
+                        if (connectGeneration.get() != gen) {
+                            throw IllegalStateException("Conexión USB cancelada")
+                        }
+                        if (sendWakeAndProbeAti(port, 650L)) {
+                            detectedBaud = DEFAULT_BAUD_RATE
+                            break
+                        }
+                    }
+                } catch (_: Exception) {
                 }
+
+                if (detectedBaud == null) {
+                    for (candidate in AUTO_PROBE_BAUD_RATES) {
+                        if (candidate == DEFAULT_BAUD_RATE) continue
+                        if (connectGeneration.get() != gen) {
+                            throw IllegalStateException("Conexión USB cancelada")
+                        }
+                        try {
+                            configureSerialPort(port, driver, candidate)
+                            if (sendWakeAndProbeAti(port, 650L)) {
+                                detectedBaud = candidate
+                                break
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+
                 if (detectedBaud != null) {
                     resolvedBaud = detectedBaud
                     drainInputBuffer(port)
                 } else {
                     configureSerialPort(port, driver, DEFAULT_BAUD_RATE)
+                    try {
+                        port.write("\r".toByteArray(Charsets.US_ASCII), 300)
+                        Thread.sleep(150L)
+                        port.purgeHwBuffers(true, true)
+                    } catch (_: Exception) {
+                    }
                     drainInputBuffer(port)
                     resolvedBaud = DEFAULT_BAUD_RATE
                 }

@@ -126,6 +126,7 @@ class _RsDigitalCockpitAppState extends ConsumerState<RsDigitalCockpitApp> {
     ref.watch(tactileSoundProvider);
     ref.watch(screenWakeLockProvider);
     ref.watch(fcmTopicsProvider);
+    ref.watch(obdConnectionModeProvider.select((s) => s.ecuEnabled));
     if (onboarding.isCompleted) {
       // Mantiene activo el flujo GPS aunque el conductor no abra TRACK ni Mini-Mapa
       ref.watch(trackMapTelemetryProvider.select((s) => s.hasRealGpsFix));

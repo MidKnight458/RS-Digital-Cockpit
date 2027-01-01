@@ -815,13 +815,26 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     for (final cmd in kGenuineElm327InitSequence) {
       if (token != _sessionToken) return;
       final isReset = cmd == 'ATZ';
-      final resp = await _sendCommandSerialized(
+      var resp = await _sendCommandSerialized(
         cmd,
         timeoutMs: isReset ? 2500 : 1000,
         expectedToken: token,
       );
       if (token != _sessionToken) return;
       _appendLog('TX: $cmd  =>  RX: $resp');
+      if (isReset &&
+          (_isTimeoutOrEmpty(resp) || !_isValidElmHandshakeReply(resp))) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (token != _sessionToken) return;
+        final retryResp = await _sendCommandSerialized(
+          cmd,
+          timeoutMs: 2500,
+          expectedToken: token,
+        );
+        if (token != _sessionToken) return;
+        _appendLog('TX: ATZ (retry wake)  =>  RX: $retryResp');
+        resp = retryResp;
+      }
       if (_isValidElmHandshakeReply(resp)) {
         validAtReplies++;
       }
@@ -973,6 +986,9 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       if (token != _sessionToken) return;
       _setLinkStatus(ObdLinkStatus.connectedEcuReady);
     } else {
+      await _sendCommandSerialized('ATSP5',
+          timeoutMs: 800, expectedToken: token);
+      if (token != _sessionToken) return;
       _appendLog(
         'Adaptador ELM327 listo, pero la ECU no responde aún. Esperando contacto (llave en ON)...',
       );
@@ -1213,6 +1229,8 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
     var consecutiveTimeouts = 0;
     var consecutiveIoErrors = 0;
     var nativeBlockFailures = 0;
+    var waitProbeCycle = 0;
+    var waitLineResetDone = false;
 
     Future<void> maybeRevertStnP3OnTimeout() async {
       if (consecutiveTimeouts == 2 &&
@@ -1236,7 +1254,69 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
         }
 
         if (!_ecuReady) {
-          final probe = await _sendCommandSerialized('010C', timeoutMs: 1800);
+          if (!waitLineResetDone) {
+            if (_usingRenaultPhysicalHeader) {
+              await _restoreObdStandardHeader(token: token);
+              if (token != _sessionToken || !_pollingActive) break;
+            }
+            await _sendCommandSerialized(
+              'ATST64',
+              timeoutMs: 500,
+              expectedToken: token,
+            );
+            if (token != _sessionToken || !_pollingActive) break;
+            await _sendCommandSerialized(
+              'ATAT1',
+              timeoutMs: 500,
+              expectedToken: token,
+            );
+            if (token != _sessionToken || !_pollingActive) break;
+            if (_isStnAdapter &&
+                _activeStnP3Ms != null &&
+                _activeStnP3Ms! < 56) {
+              await _sendCommandSerialized(
+                'STPTRQ 56',
+                timeoutMs: 500,
+                expectedToken: token,
+              );
+              if (token != _sessionToken || !_pollingActive) break;
+              _activeStnP3Ms = 56;
+            }
+            waitLineResetDone = true;
+          }
+
+          final slot = waitProbeCycle % 4;
+          waitProbeCycle++;
+          final String protoCmd;
+          final int probeTimeoutMs;
+          if (slot == 0 || slot == 1) {
+            protoCmd = 'ATSP5';
+            probeTimeoutMs = 4200;
+          } else if (slot == 2) {
+            protoCmd = 'ATSP4';
+            probeTimeoutMs = 5200;
+          } else {
+            protoCmd = 'ATSP0';
+            probeTimeoutMs = 6000;
+          }
+
+          await _sendCommandSerialized(
+            'ATPC',
+            timeoutMs: 500,
+            expectedToken: token,
+          );
+          if (token != _sessionToken || !_pollingActive) break;
+          await _sendCommandSerialized(
+            protoCmd,
+            timeoutMs: 800,
+            expectedToken: token,
+          );
+          if (token != _sessionToken || !_pollingActive) break;
+          final probe = await _sendCommandSerialized(
+            '010C',
+            timeoutMs: probeTimeoutMs,
+            expectedToken: token,
+          );
           if (token != _sessionToken || !_pollingActive) break;
 
           if (_isTimeoutOrEmpty(probe)) {
@@ -1255,41 +1335,62 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           consecutiveTimeouts = 0;
           consecutiveIoErrors = 0;
           final probeRpm = Sirius34KwpParser.parseRpm(probe);
-          if (probeRpm != null) {
+          final hasValidRpmReply = probeRpm != null ||
+              probe.contains('410C') ||
+              probe.contains('41 0C');
+          if (hasValidRpmReply) {
             _ecuReady = true;
-            await _configureTurboKLineAndSeedCoolant();
-            _setLinkStatus(ObdLinkStatus.connectedEcuReady);
+            waitProbeCycle = 0;
+            waitLineResetDone = false;
+            final activeProto = await _sendCommandSerialized(
+              'ATDP',
+              timeoutMs: 800,
+              expectedToken: token,
+            );
+            if (token != _sessionToken || !_pollingActive) break;
+            await _configureTurboKLineAndSeedCoolant(token: token);
+            if (token != _sessionToken || !_pollingActive) break;
             _currentFrame = _currentFrame.copyWith(
-              rpm: probeRpm,
+              rpm: probeRpm ?? _currentFrame.rpm,
+              activeProtocol: activeProto.isNotEmpty && activeProto != 'TIMEOUT'
+                  ? activeProto
+                  : _currentFrame.activeProtocol,
               isSimulator: false,
               timestamp: DateTime.now(),
             );
             _emitCurrentFrame();
+            _setLinkStatus(ObdLinkStatus.connectedEcuReady);
           } else {
-            final rawVoltsWait =
-                await _sendCommandSerialized('ATRV', timeoutMs: 900);
-            if (_isTimeoutOrEmpty(rawVoltsWait)) {
-              consecutiveTimeouts++;
-              if (consecutiveTimeouts >= 3) {
-                await _handleLinkLost(
-                  token,
-                  'El adaptador ELM327 dejó de responder. Reconectando...',
-                );
-                break;
-              }
-            } else {
-              final voltsWait = Sirius34KwpParser.parseVoltage(rawVoltsWait);
-              if (voltsWait != null) {
-                _currentFrame = _currentFrame.copyWith(
-                  batteryVolts: voltsWait,
-                  rpm: 0.0,
-                  speedKmh: 0,
-                  timestamp: DateTime.now(),
-                );
-                _emitCurrentFrame();
+            if (!probe.toUpperCase().contains('SEARCHING')) {
+              final rawVoltsWait = await _sendCommandSerialized(
+                'ATRV',
+                timeoutMs: 900,
+                expectedToken: token,
+              );
+              if (token != _sessionToken || !_pollingActive) break;
+              if (_isTimeoutOrEmpty(rawVoltsWait)) {
+                consecutiveTimeouts++;
+                if (consecutiveTimeouts >= 3) {
+                  await _handleLinkLost(
+                    token,
+                    'El adaptador ELM327 dejó de responder. Reconectando...',
+                  );
+                  break;
+                }
+              } else {
+                final voltsWait = Sirius34KwpParser.parseVoltage(rawVoltsWait);
+                if (voltsWait != null) {
+                  _currentFrame = _currentFrame.copyWith(
+                    batteryVolts: voltsWait,
+                    rpm: 0.0,
+                    speedKmh: 0,
+                    timestamp: DateTime.now(),
+                  );
+                  _emitCurrentFrame();
+                }
               }
             }
-            await Future<void>.delayed(const Duration(milliseconds: 1800));
+            await Future<void>.delayed(const Duration(milliseconds: 1500));
           }
           continue;
         }
@@ -1390,17 +1491,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           consecutiveIoErrors = 0;
 
           if (_isEcuUnavailableReply(rawRpm)) {
-            _ecuReady = false;
-            _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
-            _appendLog(
-                'ECU sin respuesta (llave apagada / $rawRpm). En espera...');
-            _currentFrame = _currentFrame.copyWith(
-              rpm: 0.0,
-              speedKmh: 0,
-              kLineHz: 0,
-              timestamp: DateTime.now(),
+            waitProbeCycle = 0;
+            waitLineResetDone = false;
+            await _enterEcuWaitingState(
+              'ECU sin respuesta (llave apagada / $rawRpm). En espera...',
+              token: token,
             );
-            _emitCurrentFrame();
             await Future<void>.delayed(const Duration(milliseconds: 1200));
             continue;
           }
@@ -1595,8 +1691,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           consecutiveIoErrors = 0;
 
           if (!isAt && _isEcuUnavailableReply(rawResp)) {
-            _ecuReady = false;
-            _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
+            waitProbeCycle = 0;
+            waitLineResetDone = false;
+            await _enterEcuWaitingState(
+              'ECU sin respuesta ($rawResp). En espera...',
+              token: token,
+            );
             await Future<void>.delayed(const Duration(milliseconds: 1200));
             continue;
           }
@@ -1753,8 +1853,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
           consecutiveIoErrors = 0;
 
           if (!isAt && _isEcuUnavailableReply(rawResp)) {
-            _ecuReady = false;
-            _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
+            waitProbeCycle = 0;
+            waitLineResetDone = false;
+            await _enterEcuWaitingState(
+              'ECU sin respuesta ($rawResp). En espera...',
+              token: token,
+            );
             await Future<void>.delayed(const Duration(milliseconds: 1200));
             continue;
           }
@@ -1905,8 +2009,12 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
             consecutiveTimeouts = 0;
             consecutiveIoErrors = 0;
             if (_isEcuUnavailableReply(rawSpd)) {
-              _ecuReady = false;
-              _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
+              waitProbeCycle = 0;
+              waitLineResetDone = false;
+              await _enterEcuWaitingState(
+                'ECU sin respuesta ($rawSpd). En espera...',
+                token: token,
+              );
             } else {
               final spd = Sirius34KwpParser.parseSpeedKmh(rawSpd);
               if (spd != null) {
@@ -2040,6 +2148,27 @@ class RealElm327BluetoothDataSource implements ObdDataSource {
       return hz;
     }
     return _currentFrame.kLineHz;
+  }
+
+  Future<void> _enterEcuWaitingState(
+    String logMessage, {
+    int? token,
+  }) async {
+    if (token != null && token != _sessionToken) return;
+    _ecuReady = false;
+    _turboConfigured = false;
+    _activeRenaultProfile = null;
+    if (logMessage.isNotEmpty) {
+      _appendLog(logMessage);
+    }
+    _currentFrame = _currentFrame.copyWith(
+      rpm: 0.0,
+      speedKmh: 0,
+      kLineHz: 0,
+      timestamp: DateTime.now(),
+    );
+    _emitCurrentFrame();
+    _setLinkStatus(ObdLinkStatus.adapterConnectedEcuWaiting);
   }
 
   Future<void> _handleLinkLost(int token, String reason) async {
