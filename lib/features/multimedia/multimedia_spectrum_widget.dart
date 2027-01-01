@@ -43,6 +43,157 @@ RealtimeSpectrumFrame? parseRealtimeSpectrumEvent(
   return RealtimeSpectrumFrame(bands: bands, hasLiveSignal: hasLiveSignal);
 }
 
+/// Bus compartido con conteo de referencias para mantener activo `EventChannel`
+/// y `Visualizer(0)` al cambiar de tema (RS Moderno <-> R.S. Monitor / Claro <-> Oscuro)
+/// sin disparar cancelaciones ni caída temporal al respaldo sintético.
+class _SharedAudioSpectrumBus {
+  static const EventChannel _channel =
+      EventChannel('com.renaultsport.clio172/audio_spectrum');
+  static const int _maxBars = 20;
+  static const int _liveSignalTimeoutMs = 1400;
+  static const Duration _defaultReleaseDebounce = Duration(milliseconds: 200);
+
+  static final _SharedAudioSpectrumBus instance = _SharedAudioSpectrumBus._();
+
+  _SharedAudioSpectrumBus._();
+
+  final StreamController<RealtimeSpectrumFrame> _broadcast =
+      StreamController<RealtimeSpectrumFrame>.broadcast();
+
+  StreamSubscription<dynamic>? _platformSub;
+  Timer? _releaseTimer;
+  int _activeListeners = 0;
+  RealtimeSpectrumFrame? _lastFrame;
+  DateTime? _lastLiveSignalAt;
+
+  StreamSubscription<RealtimeSpectrumFrame> acquire(
+    void Function(RealtimeSpectrumFrame frame) onFrame, {
+    Duration releaseDebounce = _defaultReleaseDebounce,
+  }) {
+    _releaseTimer?.cancel();
+    _releaseTimer = null;
+    _activeListeners++;
+
+    if (_platformSub == null) {
+      try {
+        _platformSub = _channel.receiveBroadcastStream().listen(
+          (dynamic event) {
+            final frame =
+                parseRealtimeSpectrumEvent(event, expectedBands: _maxBars);
+            if (frame == null) return;
+            if (frame.hasLiveSignal) {
+              _lastFrame = frame;
+              _lastLiveSignalAt = DateTime.now();
+            }
+            if (!_broadcast.isClosed) {
+              _broadcast.add(frame);
+            }
+          },
+          onError: (_) {
+            _lastLiveSignalAt = null;
+          },
+          cancelOnError: false,
+        );
+      } catch (_) {
+        _lastLiveSignalAt = null;
+      }
+    }
+
+    final inner = _broadcast.stream.listen(onFrame);
+    final lastAt = _lastLiveSignalAt;
+    if (_lastFrame != null &&
+        lastAt != null &&
+        DateTime.now().difference(lastAt).inMilliseconds <=
+            _liveSignalTimeoutMs) {
+      onFrame(_lastFrame!);
+    }
+
+    return _AcquiredSpectrumHandle(
+      inner: inner,
+      onCancel: () => _release(releaseDebounce),
+    );
+  }
+
+  void _release(Duration releaseDebounce) {
+    if (_activeListeners > 0) {
+      _activeListeners--;
+    }
+    if (_activeListeners == 0 && _platformSub != null) {
+      _releaseTimer?.cancel();
+      _releaseTimer = Timer(releaseDebounce, () {
+        if (_activeListeners == 0) {
+          final sub = _platformSub;
+          _platformSub = null;
+          _lastLiveSignalAt = null;
+          _lastFrame = null;
+          unawaited(sub?.cancel());
+        }
+      });
+    }
+  }
+
+  void resetForTest() {
+    _releaseTimer?.cancel();
+    _releaseTimer = null;
+    final sub = _platformSub;
+    _platformSub = null;
+    unawaited(sub?.cancel());
+    _activeListeners = 0;
+    _lastFrame = null;
+    _lastLiveSignalAt = null;
+  }
+}
+
+class _AcquiredSpectrumHandle
+    implements StreamSubscription<RealtimeSpectrumFrame> {
+  final StreamSubscription<RealtimeSpectrumFrame> _inner;
+  final VoidCallback _onCancel;
+  bool _cancelled = false;
+
+  _AcquiredSpectrumHandle({
+    required StreamSubscription<RealtimeSpectrumFrame> inner,
+    required VoidCallback onCancel,
+  })  : _inner = inner,
+        _onCancel = onCancel;
+
+  @override
+  Future<void> cancel() {
+    if (_cancelled) return Future<void>.value();
+    _cancelled = true;
+    final fut = _inner.cancel();
+    _onCancel();
+    return fut;
+  }
+
+  @override
+  Future<E> asFuture<E>([E? futureValue]) => _inner.asFuture(futureValue);
+
+  @override
+  bool get isPaused => _inner.isPaused;
+
+  @override
+  void onData(void Function(RealtimeSpectrumFrame data)? handleData) =>
+      _inner.onData(handleData);
+
+  @override
+  void onDone(void Function()? handleDone) => _inner.onDone(handleDone);
+
+  @override
+  void onError(Function? handleError) => _inner.onError(handleError);
+
+  @override
+  void pause([Future<void>? resumeSignal]) => _inner.pause(resumeSignal);
+
+  @override
+  void resume() => _inner.resume();
+}
+
+/// Reinicia el bus compartido de espectro FFT entre pruebas unitarias/widget.
+@visibleForTesting
+void resetSharedAudioSpectrumBusForTest() {
+  _SharedAudioSpectrumBus.instance.resetForTest();
+}
+
 /// Calcula bandas de espectro sintéticas reactivas al estado de reproducción y volumen
 /// (respaldo automático cuando falta `RECORD_AUDIO` o el audio pasa por hardware externo).
 List<double> computeSpectrumBands({
@@ -122,8 +273,6 @@ class MultimediaSpectrumWidget extends StatefulWidget {
 
 class _MultimediaSpectrumWidgetState extends State<MultimediaSpectrumWidget>
     with SingleTickerProviderStateMixin {
-  static const EventChannel _spectrumChannel =
-      EventChannel('com.renaultsport.clio172/audio_spectrum');
   static const int _maxBars = 20;
   static const double _idleLevel = 0.03;
   static const int _liveSignalTimeoutMs = 1400;
@@ -134,7 +283,8 @@ class _MultimediaSpectrumWidgetState extends State<MultimediaSpectrumWidget>
   final List<double> _peaks = List<double>.filled(_maxBars, _idleLevel);
   final List<double> _realtimeTargets = List<double>.filled(_maxBars, 0.0);
 
-  StreamSubscription<dynamic>? _realtimeSub;
+  StreamSubscription<dynamic>? _overrideSub;
+  StreamSubscription<RealtimeSpectrumFrame>? _sharedBusSub;
   DateTime? _lastLiveSignalAt;
   Duration? _lastTickElapsed;
   Duration? _lastPaintElapsed;
@@ -155,6 +305,9 @@ class _MultimediaSpectrumWidgetState extends State<MultimediaSpectrumWidget>
     if (oldWidget.isActive != widget.isActive ||
         oldWidget.realtimeEnabled != widget.realtimeEnabled ||
         oldWidget.realtimeStreamOverride != widget.realtimeStreamOverride) {
+      if (oldWidget.realtimeStreamOverride != widget.realtimeStreamOverride) {
+        _cancelRealtimeSubscription();
+      }
       _syncRealtimeSubscription();
     }
     _syncTickerState();
@@ -167,31 +320,45 @@ class _MultimediaSpectrumWidgetState extends State<MultimediaSpectrumWidget>
       _cancelRealtimeSubscription();
       return;
     }
-    if (_realtimeSub != null) return;
-    try {
-      final stream = widget.realtimeStreamOverride ??
-          _spectrumChannel.receiveBroadcastStream();
-      _realtimeSub = stream.listen(
-        _onRealtimeEvent,
-        onError: (_) {
-          _lastLiveSignalAt = null;
-        },
-        cancelOnError: false,
-      );
-    } catch (_) {
-      _lastLiveSignalAt = null;
+    if (widget.realtimeStreamOverride != null) {
+      if (_overrideSub != null) return;
+      _sharedBusSub?.cancel();
+      _sharedBusSub = null;
+      try {
+        _overrideSub = widget.realtimeStreamOverride!.listen(
+          _onRealtimeEvent,
+          onError: (_) {
+            _lastLiveSignalAt = null;
+          },
+          cancelOnError: false,
+        );
+      } catch (_) {
+        _lastLiveSignalAt = null;
+      }
+      return;
     }
+
+    if (_sharedBusSub != null) return;
+    _overrideSub?.cancel();
+    _overrideSub = null;
+    _sharedBusSub = _SharedAudioSpectrumBus.instance.acquire(_applyFrame);
   }
 
   void _cancelRealtimeSubscription() {
-    _realtimeSub?.cancel();
-    _realtimeSub = null;
+    _overrideSub?.cancel();
+    _overrideSub = null;
+    _sharedBusSub?.cancel();
+    _sharedBusSub = null;
     _lastLiveSignalAt = null;
   }
 
   void _onRealtimeEvent(dynamic event) {
     final frame = parseRealtimeSpectrumEvent(event, expectedBands: _maxBars);
     if (frame == null) return;
+    _applyFrame(frame);
+  }
+
+  void _applyFrame(RealtimeSpectrumFrame frame) {
     for (var i = 0; i < _maxBars; i++) {
       _realtimeTargets[i] = frame.bands[i];
     }
@@ -395,8 +562,11 @@ class _SpectrumPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     for (var i = 0; i < barCount; i++) {
-      final sampleIdx =
-          ((i * levels.length) ~/ barCount).clamp(0, levels.length - 1);
+      final sampleIdx = barCount <= 1
+          ? 0
+          : ((i * (levels.length - 1)) / (barCount - 1))
+              .round()
+              .clamp(0, levels.length - 1);
       final activeRows = (levels[sampleIdx] * rows).round().clamp(0, rows);
       final peakRow = ((peaks[sampleIdx] * rows).ceil() - 1).clamp(0, rows - 1);
       final x = i * (colW + hGap);
@@ -438,8 +608,11 @@ class _SpectrumPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     for (var i = 0; i < barCount; i++) {
-      final sampleIdx =
-          ((i * levels.length) ~/ barCount).clamp(0, levels.length - 1);
+      final sampleIdx = barCount <= 1
+          ? 0
+          : ((i * (levels.length - 1)) / (barCount - 1))
+              .round()
+              .clamp(0, levels.length - 1);
       final x = i * (barW + hGap);
       final bgRect = RRect.fromRectAndCorners(
         Rect.fromLTWH(x, 0, barW, size.height),

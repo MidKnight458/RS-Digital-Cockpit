@@ -3,7 +3,7 @@ description: >-
   RS Digital Cockpit - Android Car Launcher & Real-Time KWP2000 Telemetry Suite
   for the 2004 Renault Clio II Sport 172 Phase 2 (F4R 736 / Siemens Sirius 34 ECU).
 publish_to: 'none'
-version: 2.17.3+201
+version: 2.17.4+202
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

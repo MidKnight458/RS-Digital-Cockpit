@@ -77,10 +77,12 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Servicio puente del sistema Android para permitir que `MediaSessionManager`
@@ -324,7 +326,7 @@ class MainActivity : FlutterFragmentActivity() {
     @Volatile
     private var lastNonZeroFftAtMs: Long = 0L
     @Volatile
-    private var agcPeak: Double = 18.0
+    private var agcRefDb: Double = 32.0
     private val ioLock = Any()
     private val socketStateLock = Any()
     private var obdUsbBridge: ObdUsbSerialBridge? = null
@@ -3225,13 +3227,17 @@ class MainActivity : FlutterFragmentActivity() {
             try {
                 val vis = Visualizer(0)
                 val range = Visualizer.getCaptureSizeRange()
-                val desired = 512.coerceIn(range[0], range[1])
+                val desired = 1024.coerceIn(range[0], range[1])
                 var pow2 = range[0].coerceAtLeast(128)
                 while (pow2 * 2 <= desired && pow2 * 2 <= range[1]) {
                     pow2 *= 2
                 }
                 vis.captureSize = pow2
-                vis.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                try {
+                    vis.scalingMode = Visualizer.SCALING_MODE_AS_PLAYED
+                } catch (_: Throwable) {
+                }
+                agcRefDb = 32.0
                 val maxRate = Visualizer.getMaxCaptureRate().coerceAtLeast(1000)
                 vis.setDataCaptureListener(
                     object : Visualizer.OnDataCaptureListener {
@@ -3298,53 +3304,77 @@ class MainActivity : FlutterFragmentActivity() {
         val sampleRateHz = if (samplingRateMilliHz > 0) samplingRateMilliHz / 1000.0 else 44100.0
         val binHz = sampleRateHz / fft.size.toDouble()
         val minFreq = 55.0
-        val maxFreq = min(13500.0, sampleRateHz * 0.45)
+        val maxFreq = min(14000.0, sampleRateHz * 0.45)
         val ratio = (maxFreq / minFreq).coerceAtLeast(1.1)
 
+        fun magAt(k: Int): Double {
+            val idx = k.coerceIn(1, nBins)
+            val re = fft[2 * idx].toDouble()
+            val im = fft[2 * idx + 1].toDouble()
+            return hypot(re, im)
+        }
+
         var maxRawMag = 0.0
-        var prevEndBin = 1
-        val rawBands = DoubleArray(SPECTRUM_BAND_COUNT)
+        var framePeakDb = -40.0
+        val bandDb = DoubleArray(SPECTRUM_BAND_COUNT)
         for (i in 0 until SPECTRUM_BAND_COUNT) {
             val fLow = minFreq * Math.pow(ratio, i.toDouble() / SPECTRUM_BAND_COUNT)
             val fHigh = minFreq * Math.pow(ratio, (i + 1).toDouble() / SPECTRUM_BAND_COUNT)
-            var startBin = (fLow / binHz).toInt().coerceIn(prevEndBin, nBins)
-            var endBin = (fHigh / binHz).toInt().coerceIn(startBin, nBins)
-            if (startBin > nBins) startBin = nBins
-            if (endBin < startBin) endBin = startBin
-            prevEndBin = endBin.coerceAtMost(nBins)
+            val lowBinF = fLow / binHz
+            val highBinF = fHigh / binHz
 
-            var sumMag = 0.0
-            var count = 0
-            for (k in startBin..endBin) {
-                val re = fft[2 * k].toDouble()
-                val im = fft[2 * k + 1].toDouble()
-                val mag = hypot(re, im)
-                sumMag += mag
-                count++
+            val bandMag: Double
+            if (highBinF - lowBinF < 1.0) {
+                val centerBinF = (sqrt(fLow * fHigh) / binHz).coerceIn(1.0, nBins.toDouble())
+                val lo = centerBinF.toInt().coerceIn(1, nBins)
+                val hi = (lo + 1).coerceIn(1, nBins)
+                val frac = (centerBinF - lo).coerceIn(0.0, 1.0)
+                bandMag = magAt(lo) * (1.0 - frac) + magAt(hi) * frac
+            } else {
+                val startBin = lowBinF.toInt().coerceIn(1, nBins)
+                val endBin = highBinF.toInt().coerceIn(startBin, nBins)
+                var sumSq = 0.0
+                var maxBin = 0.0
+                var count = 0
+                for (k in startBin..endBin) {
+                    val mag = magAt(k)
+                    sumSq += mag * mag
+                    if (mag > maxBin) maxBin = mag
+                    count++
+                }
+                val rms = if (count > 0) sqrt(sumSq / count) else 0.0
+                bandMag = 0.7 * rms + 0.3 * maxBin
             }
-            val avgMag = if (count > 0) sumMag / count else 0.0
-            rawBands[i] = avgMag
-            if (avgMag > maxRawMag) maxRawMag = avgMag
+
+            if (bandMag > maxRawMag) maxRawMag = bandMag
+            val weight = 0.65 + 0.70 * (i.toDouble() / (SPECTRUM_BAND_COUNT - 1))
+            val db = 20.0 * log10((bandMag * weight).coerceAtLeast(0.01))
+            bandDb[i] = db
+            if (db > framePeakDb) framePeakDb = db
         }
 
         val nowMs = SystemClock.elapsedRealtime()
-        if (maxRawMag > 1.5) {
+        if (maxRawMag > 0.8) {
             lastNonZeroFftAtMs = nowMs
         }
 
-        val currentPeak = agcPeak
-        val nextPeak = if (maxRawMag > currentPeak) {
-            maxRawMag
+        val currentRef = agcRefDb
+        val nextRef = if (framePeakDb > currentRef) {
+            min(46.0, currentRef * 0.70 + framePeakDb * 0.30)
+        } else if (maxRawMag > 0.8) {
+            max(16.0, currentRef - 0.08)
         } else {
-            max(14.0, currentPeak * 0.96)
+            currentRef
         }
-        agcPeak = nextPeak
-        val denom = ln(1.0 + nextPeak * 2.4).coerceAtLeast(0.5)
+        agcRefDb = nextRef
+
+        val topDb = (nextRef + 2.5).coerceAtLeast(18.0)
+        val floorDb = max(2.0, topDb - 34.0)
+        val spanDb = (topDb - floorDb).coerceAtLeast(14.0)
 
         for (i in 0 until SPECTRUM_BAND_COUNT) {
-            val tilt = 1.0 + 0.35 * (i.toDouble() / (SPECTRUM_BAND_COUNT - 1))
-            val norm = (ln(1.0 + rawBands[i] * 2.4) / denom) * tilt
-            out[i] = norm.coerceIn(0.0, 1.0)
+            val linear = ((bandDb[i] - floorDb) / spanDb).coerceIn(0.0, 1.0)
+            out[i] = Math.pow(linear, 1.45).coerceIn(0.0, 1.0)
         }
         out[SPECTRUM_BAND_COUNT] = if (nowMs - lastNonZeroFftAtMs <= 1400L) 1.0 else 0.0
         return out

@@ -5486,6 +5486,118 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'MultimediaSpectrumWidget mantiene vivo el EventChannel al cambiar de tema y libera al desmontar',
+        (WidgetTester tester) async {
+      resetSharedAudioSpectrumBusForTest();
+      const channelName = 'com.renaultsport.clio172/audio_spectrum';
+      const codec = StandardMethodCodec();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var listenCount = 0;
+      var cancelCount = 0;
+
+      messenger.setMockMethodCallHandler(
+        const MethodChannel(channelName),
+        (MethodCall call) async {
+          if (call.method == 'listen') {
+            listenCount++;
+          } else if (call.method == 'cancel') {
+            cancelCount++;
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        resetSharedAudioSpectrumBusForTest();
+        messenger.setMockMethodCallHandler(
+          const MethodChannel(channelName),
+          null,
+        );
+      });
+
+      // 1. Montar en RS Modern
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 360,
+                child: MultimediaSpectrumWidget(
+                  key: ValueKey<String>('spec_modern'),
+                  isActive: true,
+                  volumePercent: 0.8,
+                  isAttenuated: false,
+                  trackSeed: 11,
+                  reduceGpuEffects: false,
+                  cap30Fps: false,
+                  realtimeEnabled: true,
+                  primaryColor: Colors.orange,
+                  inkColor: Colors.white,
+                  retro: null,
+                  isDark: true,
+                  height: 44,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(listenCount, equals(1));
+      expect(cancelCount, equals(0));
+
+      // Inyectar trama FFT viva por el EventChannel simulado
+      final livePayload = Float64List(21);
+      for (var i = 0; i < 20; i++) {
+        livePayload[i] = 0.55;
+      }
+      livePayload[20] = 1.0;
+      await messenger.handlePlatformMessage(
+        channelName,
+        codec.encodeSuccessEnvelope(livePayload),
+        (_) {},
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+
+      // 2. Cambiar a R.S. Monitor con distinta key (simula swap de tema/workspace)
+      const retro = RsRetroPalette.rsMonitor;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 360,
+                child: MultimediaSpectrumWidget(
+                  key: const ValueKey<String>('spec_retro'),
+                  isActive: true,
+                  volumePercent: 0.8,
+                  isAttenuated: false,
+                  trackSeed: 11,
+                  reduceGpuEffects: true,
+                  cap30Fps: true,
+                  realtimeEnabled: true,
+                  primaryColor: retro.ink,
+                  inkColor: retro.ink,
+                  retro: retro,
+                  isDark: true,
+                  height: 44,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(listenCount, equals(1));
+      expect(cancelCount, equals(0));
+
+      // 3. Desmontar completamente y esperar debounce de liberación (200 ms)
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(cancelCount, equals(1));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 
